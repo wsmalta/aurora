@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.dist/
+build/
+*.egg
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Test / lint cache
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Generated output (regenerate with `python aurora.py all`)
+output/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Antigravity / backup artifacts
+*.bak.*
+*.bak
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Local overrides
+.env
+.env.*

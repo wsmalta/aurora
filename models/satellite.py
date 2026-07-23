@@ -1,0 +1,149 @@
+"""SAT — Satellite speaker model for Projeto Aurora 2.1."""
+
+from core.cabinet import Cabinet
+from core.panel import Panel, Cutout, Recess, Hole, screw_holes_on_pcd
+from core.material import MDF_ULTRA
+from core.cad import build_satellite_3d
+from config.master_spec import SatelliteSpec, MDF_NOMINAL
+
+
+class SatelliteCabinet(Cabinet):
+    def __init__(self, spec: SatelliteSpec | None = None):
+        spec = spec or SatelliteSpec()
+        super().__init__(name="Satélite S-165", code="SAT", spec=spec)
+        self.build_panels()
+        self._solid_3d = self.build_3d()
+
+    def build_3d(self):
+        from core.cad import build_satellite_3d as _build
+
+        return _build(self.spec)
+
+    def build_panels(self) -> None:
+        s = self.spec
+        cx = s.woofer_center_x
+        tweeter_y = s.tweeter_center_y
+        woofer_y = s.woofer_center_y
+        body_depth = s.depth - s.front
+
+        front_outer = Panel(
+            name="Frente externa",
+            width=s.width,
+            height=s.height,
+            thickness=MDF_NOMINAL,
+            quantity=1,
+            recesses=[
+                Recess(
+                    x=cx,
+                    y=tweeter_y,
+                    diameter=s.tweeter_recess_diameter,
+                    depth=s.tweeter_recess_depth,
+                ),
+                Recess(
+                    x=cx,
+                    y=woofer_y,
+                    diameter=s.woofer_recess_diameter,
+                    depth=s.woofer_recess_depth,
+                ),
+            ],
+            holes=screw_holes_on_pcd(cx, tweeter_y, s.tweeter_screw_pcd, s.tweeter_screw_count, 3.5)
+            + screw_holes_on_pcd(cx, woofer_y, s.woofer_screw_pcd, s.woofer_screw_count, 5.5),
+            corner_radius=s.corner_radius,
+            notes="Rebaixos dos transdutores",
+        )
+        self.add_panel(front_outer)
+
+        front_inner = Panel(
+            name="Frente interna",
+            width=s.width,
+            height=s.height,
+            thickness=MDF_NOMINAL,
+            quantity=1,
+            cutouts=[
+                Cutout(
+                    x=cx,
+                    y=tweeter_y,
+                    diameter=s.tweeter_cutout,
+                    description="Tweeter passante",
+                ),
+                Cutout(
+                    x=cx,
+                    y=woofer_y,
+                    diameter=s.woofer_cutout,
+                    description="Woofer passante",
+                ),
+            ],
+            chamfer=True,
+            notes="Furos passantes + chanfros",
+        )
+        self.add_panel(front_inner)
+
+        back = Panel(
+            name="Fundo",
+            width=s.internal_width,
+            height=s.internal_height,
+            thickness=MDF_NOMINAL,
+            quantity=1,
+            notes="Furo do borne",
+        )
+        self.add_panel(back)
+
+        side_l = Panel(
+            name="Lateral esquerda",
+            width=s.height,
+            height=body_depth,
+            thickness=MDF_NOMINAL,
+            quantity=1,
+            notes="Painel estrutural",
+        )
+        self.add_panel(side_l)
+
+        side_r = Panel(
+            name="Lateral direita",
+            width=s.height,
+            height=body_depth,
+            thickness=MDF_NOMINAL,
+            quantity=1,
+            notes="Painel estrutural",
+        )
+        self.add_panel(side_r)
+
+        top = Panel(
+            name="Topo",
+            width=s.internal_width,
+            height=body_depth,
+            thickness=MDF_NOMINAL,
+            quantity=1,
+            notes="Entre laterais",
+        )
+        self.add_panel(top)
+
+        bottom = Panel(
+            name="Base",
+            width=s.internal_width,
+            height=body_depth,
+            thickness=MDF_NOMINAL,
+            quantity=1,
+            notes="Entre laterais",
+        )
+        self.add_panel(bottom)
+
+        brace = Panel(
+            name="Travessa estrutural",
+            width=s.brace_width,
+            height=s.brace_height,
+            thickness=MDF_NOMINAL,
+            quantity=1,
+            notes="Quatro janelas ovais",
+        )
+        self.add_panel(brace)
+
+    def estimate_weight_kg(self) -> float:
+        mdf_mass = self.total_mdf_mass_kg
+        drivers_mass = 3.0
+        crossover_mass = 0.5
+        return round(mdf_mass + drivers_mass + crossover_mass, 1)
+
+    @property
+    def internal_volume_liters(self) -> float:
+        return round(self.spec.internal_volume_liters, 2)
