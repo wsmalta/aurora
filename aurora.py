@@ -1,19 +1,9 @@
 #!/usr/bin/env python3
-"""AuroraCAD — Programa principal do Projeto Aurora 2.1.
-
-Uso:
-    python aurora.py all          # Gera toda a documentação
-    python aurora.py sat          # Satélites apenas
-    python aurora.py sub          # Subwoofer apenas
-    python aurora.py mem          # Memorial (MEM-001…005)
-    python aurora.py sistema      # Planta de corte combinada
-    python aurora.py info         # Exibe resumo do projeto
-    python aurora.py step         # Exporta modelos 3D STEP
-    python aurora.py stl          # Exporta modelos 3D STL
-"""
+"""AuroraCAD — Programa principal do Projeto Aurora 2.1."""
 
 import sys
 import os
+import argparse
 from pathlib import Path
 
 OUTPUT = Path(__file__).parent / "output"
@@ -673,12 +663,29 @@ def export_stl_models():
     print(f"[STL] Modelos exportados para {base}")
 
 
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="aurora.py",
+        description="AuroraCAD — Sistema de documentação técnica para o Projeto Aurora 2.1",
+    )
+    parser.add_argument(
+        "comando",
+        nargs="?",
+        choices=["all", "sat", "sub", "gen", "mem", "sistema", "info", "step", "stl"],
+        help="all=tudo, sat=satélites, sub=subwoofer, gen=GEN, mem=MEM, sistema=combinado, info=resumo, step=STEP, stl=STL",
+    )
+    return parser
+
+
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
-        print(__doc__)
+    parser = build_parser()
+    args = parser.parse_args()
+
+    if args.comando is None:
+        parser.print_help()
         return
 
-    cmd = sys.argv[1]
+    cmd = args.comando
     if cmd == "all":
         generate_satellite_docs()
         print()
@@ -709,9 +716,6 @@ def main():
         export_step_models()
     elif cmd == "stl":
         export_stl_models()
-    else:
-        print(f"Comando desconhecido: {cmd}")
-        print(__doc__)
 
 
 if __name__ == "__main__":

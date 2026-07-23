@@ -147,11 +147,15 @@ output/
 - [x] `git init` + commit inicial (00650ee)
 - [x] Pipeline `python aurora.py all` verificado sem erros
 
+**Feito nesta sessão:**
+- [x] `black .` — 28 arquivos reformatados
+- [x] C8 — `test_frequency_response_monotonic` com asserção forte (monotonicidade, assíntota 0 dB)
+- [x] 64/64 testes | Pipeline `all` OK
+
 **Próxima sessão (sugerido):**
-1. Rodar `black .` para formatar todo o código
-2. Push para repositório remoto (GitHub)
-3. Verificar CI no GitHub Actions
-4. Melhorias: teste de resposta em frequência com asserção mais forte (C8)
+1. Push para repositório remoto (GitHub)
+2. Verificar CI no GitHub Actions
+3. Release v0.4.0
 
 ---
 

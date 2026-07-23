@@ -1,9 +1,12 @@
 """Base cabinet class — shared logic for satellite and subwoofer."""
 
+import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from core.panel import Panel
 from core.material import MDF_ULTRA, Material
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -53,7 +56,8 @@ class Cabinet(ABC):
         try:
             volume_mm3 = self._solid_3d.val().Volume()
             return round(volume_mm3 / 1_000_000, 2)
-        except Exception:
+        except Exception as e:
+            logger.warning("cad_volume_liters failed for %s: %s", self.name, e)
             return None
 
     @property
@@ -68,5 +72,6 @@ class Cabinet(ABC):
             h = self.spec.height
             outer_vol = d * w * h
             return round((outer_vol - solid_vol) / 1_000_000, 2)
-        except Exception:
+        except Exception as e:
+            logger.warning("cad_internal_volume_liters failed for %s: %s", self.name, e)
             return None
