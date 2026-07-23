@@ -135,11 +135,12 @@ def test_acoustic_response_generation(tmp_path):
         assert len(data.split(",")) == 2
 
 
-def test_info_command_runs():
+def test_info_command_runs(tmp_path, monkeypatch):
     """The info command executes without errors."""
-    from aurora import show_info
+    import aurora as aurora_mod
 
-    show_info()
+    monkeypatch.setattr(aurora_mod, "OUTPUT", tmp_path)
+    aurora_mod.show_info()
 
 
 def test_sistema_command_runs(tmp_path, monkeypatch):

@@ -149,8 +149,13 @@ output/
 
 **Feito nesta sessão:**
 - [x] `black .` — 28 arquivos reformatados
-- [x] C8 — `test_frequency_response_monotonic` com asserção forte (monotonicidade, assíntota 0 dB)
-- [x] 64/64 testes | Pipeline `all` OK
+- [x] C8 — `test_frequency_response_monotonic` com asserção forte
+- [x] C3 — `cabinet.py` agora faz `logging.warning` em vez de `return None` silencioso
+- [x] CLI migrado de `sys.argv` para `argparse` (com `--help`)
+- [x] `models/__init__.py` exporta classes principais
+- [x] Todos os `__init__.py` populados com `__all__` (core, config, models, exporters, drawings, acoustic, cut_plan)
+- [x] `test_info_command_runs` corrigido — usa `monkeypatch` em vez de gravar no `output/` real
+- [x] 64/64 testes | Pipeline `all` OK | 38 PDFs gerados | 5 commits git
 
 **Próxima sessão (sugerido):**
 1. Push para repositório remoto (GitHub)
