@@ -60,13 +60,33 @@ class TestSealedBox:
     def test_frequency_response_monotonic(self):
         driver = DRIVERS["DCS255-4"]
         r = sealed_box(driver, 30.09)
-        curve = frequency_response(r, 10, 200, 100)
+        curve = frequency_response(r, 10, 500, 200)
         dbs = [db for _, db in curve]
         peak_idx = dbs.index(max(dbs))
-        # Below peak: response rises with frequency (high-pass region)
-        if peak_idx > 5:
-            rising = all(dbs[i] <= dbs[i + 1] for i in range(peak_idx - 1, peak_idx))
-            assert rising or peak_idx >= len(dbs) - 3
+
+        # Below Fc: 2nd-order high-pass → monotonically rising SPL
+        if peak_idx > 2:
+            rising = all(dbs[i] < dbs[i + 1] for i in range(peak_idx - 1))
+            assert rising, "Response must rise monotonically below cutoff"
+
+        # Above peak: monotonically decreasing toward 0 dB
+        above = dbs[peak_idx:]
+        for i in range(len(above) - 2):
+            # Small wiggles of up to 0.3 dB are numerical noise
+            assert above[i] + 0.3 >= above[i + 1], (
+                f"Non-monotonic above peak at index {peak_idx + i}"
+            )
+
+        # High-frequency asymptote should approach 0 dB
+        assert abs(dbs[-1]) < 0.1, "High-freq response should approach 0 dB"
+
+        for driver_key, vol in [("DC160-8", 12.88), ("DCS255-4", 30.09)]:
+            d = DRIVERS[driver_key]
+            r2 = sealed_box(d, vol)
+            c2 = frequency_response(r2, 10, 500, 200)
+            dbs2 = [db for _, db in c2]
+            p2 = dbs2.index(max(dbs2))
+            assert p2 > 10, "Peak should not be at extreme low frequency"
 
     def test_system_summary_contains_key_values(self):
         driver = DRIVERS["DC160-8"]
