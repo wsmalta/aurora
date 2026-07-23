@@ -51,9 +51,7 @@ class TestCutPlan:
                 for j, (x3, y3, x4, y4) in enumerate(rects):
                     if i >= j:
                         continue
-                    overlap = max(0, min(x2, x4) - max(x1, x3)) * max(
-                        0, min(y2, y4) - max(y1, y3)
-                    )
+                    overlap = max(0, min(x2, x4) - max(x1, x3)) * max(0, min(y2, y4) - max(y1, y3))
                     assert overlap == 0, f"Overlap between rect {i} and {j}"
 
     def test_auto_selects_smallest_sheet(self, sat):

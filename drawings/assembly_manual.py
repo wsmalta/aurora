@@ -29,9 +29,7 @@ def _step(
         fill="#1a5276",
         font_family="Courier New",
     )
-    view.text(
-        x + 4, y + 17, detail, font_size=6.5, fill="#333", font_family="Courier New"
-    )
+    view.text(x + 4, y + 17, detail, font_size=6.5, fill="#333", font_family="Courier New")
     return y + h + 3
 
 
@@ -102,9 +100,7 @@ def generate_satellite_assembly() -> OrthoView:
     )
 
     # Woofer indicator
-    view.circle(
-        cx + cw / 2, cy + ch * 0.62, 10, fill="none", stroke="#000", stroke_width=0.4
-    )
+    view.circle(cx + cw / 2, cy + ch * 0.62, 10, fill="none", stroke="#000", stroke_width=0.4)
     view.text(
         cx + cw / 2,
         cy + ch * 0.62 + 3,
@@ -116,9 +112,7 @@ def generate_satellite_assembly() -> OrthoView:
     )
 
     # Tweeter indicator
-    view.circle(
-        cx + cw / 2, cy + ch * 0.18, 5, fill="none", stroke="#000", stroke_width=0.4
-    )
+    view.circle(cx + cw / 2, cy + ch * 0.18, 5, fill="none", stroke="#000", stroke_width=0.4)
     view.text(
         cx + cw / 2,
         cy + ch * 0.18 + 2,
@@ -213,9 +207,7 @@ def generate_satellite_assembly() -> OrthoView:
 
     # ── QC box below the illustration ─────────────────────────────────────
     qc_y = cy + ch + 8  # just below cabinet illustration
-    view.rect(
-        cx, qc_y, cw + 14, 52, fill="#fce4ec", stroke="#c00", stroke_width=0.5, rx=3
-    )
+    view.rect(cx, qc_y, cw + 14, 52, fill="#fce4ec", stroke="#c00", stroke_width=0.5, rx=3)
     view.text(
         cx + 4,
         qc_y + 9,
@@ -287,9 +279,7 @@ def generate_subwoofer_assembly() -> OrthoView:
 
     # Driver indicators
     for x_off in [cw * 0.25, cw * 0.75]:
-        view.circle(
-            cx + x_off, cy + ch / 2, 10, fill="none", stroke="#000", stroke_width=0.4
-        )
+        view.circle(cx + x_off, cy + ch / 2, 10, fill="none", stroke="#000", stroke_width=0.4)
         view.text(
             cx + x_off,
             cy + ch / 2 + 3,

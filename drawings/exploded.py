@@ -12,7 +12,9 @@ class ExplodedView:
     elements: list[DrawingElement] = field(default_factory=list)
 
     def rect(self, x, y, w, h, **kw):
-        self.elements.append(DrawingElement("rect", {"x": x, "y": y, "width": w, "height": h, **kw}))
+        self.elements.append(
+            DrawingElement("rect", {"x": x, "y": y, "width": w, "height": h, **kw})
+        )
 
     def text(self, x, y, text, **kw):
         self.elements.append(DrawingElement("text", {"x": x, "y": y, "text": text, **kw}))
@@ -26,6 +28,7 @@ class ExplodedView:
 
 def generate_satellite_exploded() -> ExplodedView:
     from config.master_spec import SatelliteSpec
+
     s = SatelliteSpec()
 
     ev = ExplodedView("Vista Explodida — Satélite", 480, 900)
@@ -33,20 +36,28 @@ def generate_satellite_exploded() -> ExplodedView:
 
     # Topo
     y = 20
-    ev.rect(cx - s.internal_width / 2, y, s.internal_width, 18, fill="#e8dcc8", stroke="#000", stroke_width=0.5)
+    ev.rect(
+        cx - s.internal_width / 2,
+        y,
+        s.internal_width,
+        18,
+        fill="#e8dcc8",
+        stroke="#000",
+        stroke_width=0.5,
+    )
     ev.text(cx, y + 25, "TOPO", font_size=8, text_anchor="middle", font_weight="bold")
 
     # Woofer
     y = 60
     ev.circle(cx, y + 25, 40, fill="#fff", stroke="#000", stroke_width=0.5)
     ev.circle(cx, y + 25, 15, fill="none", stroke="#000", stroke_width=0.3)
-    ev.text(cx, y + 70, "WOOFER 6.5\"", font_size=8, text_anchor="middle")
+    ev.text(cx, y + 70, 'WOOFER 6.5"', font_size=8, text_anchor="middle")
 
     # Tweeter
     y = 145
     ev.circle(cx, y + 12, 18, fill="#fff", stroke="#000", stroke_width=0.5)
     ev.circle(cx, y + 12, 8, fill="none", stroke="#000", stroke_width=0.3)
-    ev.text(cx, y + 38, "TWEETER 1\"", font_size=8, text_anchor="middle")
+    ev.text(cx, y + 38, 'TWEETER 1"', font_size=8, text_anchor="middle")
 
     # Frente dupla
     y = 200
@@ -61,35 +72,57 @@ def generate_satellite_exploded() -> ExplodedView:
     ev.text(cx * 2 - 70, ly + s.height / 2, "LAT D", font_size=7, text_anchor="middle")
 
     # Travessa
-    ev.rect(140, ly + 40, s.brace_width, s.brace_height, fill="#c8b898", stroke="#000", stroke_width=0.5)
+    ev.rect(
+        140, ly + 40, s.brace_width, s.brace_height, fill="#c8b898", stroke="#000", stroke_width=0.5
+    )
     ev.text(222, ly + 40 + s.brace_height / 2, "TRAVESSA", font_size=7, text_anchor="middle")
 
     # Base
     y_base = ly + s.height + 10
-    ev.rect(cx - s.internal_width / 2, y_base, s.internal_width, 18, fill="#e8dcc8", stroke="#000", stroke_width=0.5)
+    ev.rect(
+        cx - s.internal_width / 2,
+        y_base,
+        s.internal_width,
+        18,
+        fill="#e8dcc8",
+        stroke="#000",
+        stroke_width=0.5,
+    )
     ev.text(cx, y_base + 28, "BASE", font_size=8, text_anchor="middle", font_weight="bold")
 
     # Fundo
-    ev.rect(cx - s.internal_width / 2, y_base + 35, s.internal_width, 18, fill="#ddd0b8", stroke="#000", stroke_width=0.5)
+    ev.rect(
+        cx - s.internal_width / 2,
+        y_base + 35,
+        s.internal_width,
+        18,
+        fill="#ddd0b8",
+        stroke="#000",
+        stroke_width=0.5,
+    )
     ev.text(cx, y_base + 63, "FUNDO", font_size=8, text_anchor="middle", font_weight="bold")
 
     # Setas de montagem
-    ev.line(cx, y_base + 53, cx, y_base + 18, stroke="#999", stroke_width=0.3, stroke_dasharray="4,2")
+    ev.line(
+        cx, y_base + 53, cx, y_base + 18, stroke="#999", stroke_width=0.3, stroke_dasharray="4,2"
+    )
     ev.line(cx, y + 36, cx, y - 2, stroke="#999", stroke_width=0.3, stroke_dasharray="4,2")
 
     # Legenda (abaixo da base, com header no topo)
     legend_y = y_base + 100
     ev.text(10, legend_y, "ORDEM DE MONTAGEM:", font_size=7, font_weight="bold")
-    for i, step in enumerate([
-        "1. Base + laterais + divisoria",
-        "2. Topo",
-        "3. Fundo",
-        "4. Travessa pela abertura frontal",
-        "5. Frente dupla (pre-usinada)",
-        "6. Acabamento",
-        "7. Borne + crossover + manta",
-        "8. Woofer + tweeter",
-    ]):
+    for i, step in enumerate(
+        [
+            "1. Base + laterais + divisoria",
+            "2. Topo",
+            "3. Fundo",
+            "4. Travessa pela abertura frontal",
+            "5. Frente dupla (pre-usinada)",
+            "6. Acabamento",
+            "7. Borne + crossover + manta",
+            "8. Woofer + tweeter",
+        ]
+    ):
         ev.text(10, legend_y + 12 + i * 9, step, font_size=7, fill="#555")
 
     return ev
@@ -97,6 +130,7 @@ def generate_satellite_exploded() -> ExplodedView:
 
 def generate_subwoofer_exploded() -> ExplodedView:
     from config.master_spec import SubwooferSpec
+
     s = SubwooferSpec()
 
     ev = ExplodedView("Vista Explodida — Subwoofer", 700, 880)
@@ -104,17 +138,69 @@ def generate_subwoofer_exploded() -> ExplodedView:
 
     # Topo
     y = 20
-    ev.rect(cx - s.internal_width / 2, y, s.internal_width, 18, fill="#e8dcc8", stroke="#000", stroke_width=0.5)
+    ev.rect(
+        cx - s.internal_width / 2,
+        y,
+        s.internal_width,
+        18,
+        fill="#e8dcc8",
+        stroke="#000",
+        stroke_width=0.5,
+    )
     ev.text(cx, y + 28, "TOPO", font_size=8, text_anchor="middle", font_weight="bold")
 
     # Travessas
     y_br = 60
-    ev.rect(cx - s.chamber_width - 50, y_br, s.brace_actual_width, s.brace_height, fill="#c8b898", stroke="#000", stroke_width=0.5)
-    ev.text(cx - s.chamber_width / 2, y_br + s.brace_height + 10, "TRAVESSAS", font_size=7, text_anchor="middle")
-    ev.rect(cx + 50 - s.brace_actual_width, y_br, s.brace_actual_width, s.brace_height, fill="#c8b898", stroke="#000", stroke_width=0.5)
-    ev.rect(cx - s.chamber_width - 50, y_br + 80, s.brace_actual_width, s.brace_height, fill="#c8b898", stroke="#000", stroke_width=0.5)
-    ev.rect(cx + 50 - s.brace_actual_width, y_br + 80, s.brace_actual_width, s.brace_height, fill="#c8b898", stroke="#000", stroke_width=0.5)
-    ev.text(cx - s.chamber_width / 2, y_br + s.brace_height + 80 + 10, "(4 pecas)", font_size=7, text_anchor="middle")
+    ev.rect(
+        cx - s.chamber_width - 50,
+        y_br,
+        s.brace_actual_width,
+        s.brace_height,
+        fill="#c8b898",
+        stroke="#000",
+        stroke_width=0.5,
+    )
+    ev.text(
+        cx - s.chamber_width / 2,
+        y_br + s.brace_height + 10,
+        "TRAVESSAS",
+        font_size=7,
+        text_anchor="middle",
+    )
+    ev.rect(
+        cx + 50 - s.brace_actual_width,
+        y_br,
+        s.brace_actual_width,
+        s.brace_height,
+        fill="#c8b898",
+        stroke="#000",
+        stroke_width=0.5,
+    )
+    ev.rect(
+        cx - s.chamber_width - 50,
+        y_br + 80,
+        s.brace_actual_width,
+        s.brace_height,
+        fill="#c8b898",
+        stroke="#000",
+        stroke_width=0.5,
+    )
+    ev.rect(
+        cx + 50 - s.brace_actual_width,
+        y_br + 80,
+        s.brace_actual_width,
+        s.brace_height,
+        fill="#c8b898",
+        stroke="#000",
+        stroke_width=0.5,
+    )
+    ev.text(
+        cx - s.chamber_width / 2,
+        y_br + s.brace_height + 80 + 10,
+        "(4 pecas)",
+        font_size=7,
+        text_anchor="middle",
+    )
 
     # Frente dupla
     y_fr = 230
@@ -139,33 +225,77 @@ def generate_subwoofer_exploded() -> ExplodedView:
     ev.text(cx, y_lat + s.height / 2 + 10, "36 mm", font_size=7, text_anchor="middle")
 
     # Subwoofers
-    ev.circle(cx - s.chamber_width / 2, y_lat + s.driver_center_y, 50, fill="#fff", stroke="#000", stroke_width=0.5)
-    ev.text(cx - s.chamber_width / 2, y_lat + s.driver_center_y, "SUB A", font_size=8, text_anchor="middle")
-    ev.circle(cx + s.chamber_width / 2, y_lat + s.driver_center_y, 50, fill="#fff", stroke="#000", stroke_width=0.5)
-    ev.text(cx + s.chamber_width / 2, y_lat + s.driver_center_y, "SUB B", font_size=8, text_anchor="middle")
+    ev.circle(
+        cx - s.chamber_width / 2,
+        y_lat + s.driver_center_y,
+        50,
+        fill="#fff",
+        stroke="#000",
+        stroke_width=0.5,
+    )
+    ev.text(
+        cx - s.chamber_width / 2,
+        y_lat + s.driver_center_y,
+        "SUB A",
+        font_size=8,
+        text_anchor="middle",
+    )
+    ev.circle(
+        cx + s.chamber_width / 2,
+        y_lat + s.driver_center_y,
+        50,
+        fill="#fff",
+        stroke="#000",
+        stroke_width=0.5,
+    )
+    ev.text(
+        cx + s.chamber_width / 2,
+        y_lat + s.driver_center_y,
+        "SUB B",
+        font_size=8,
+        text_anchor="middle",
+    )
 
     # Base
     y_base = y_lat + s.height + 10
-    ev.rect(cx - s.internal_width / 2, y_base, s.internal_width, 18, fill="#e8dcc8", stroke="#000", stroke_width=0.5)
+    ev.rect(
+        cx - s.internal_width / 2,
+        y_base,
+        s.internal_width,
+        18,
+        fill="#e8dcc8",
+        stroke="#000",
+        stroke_width=0.5,
+    )
     ev.text(cx, y_base + 28, "BASE", font_size=8, text_anchor="middle", font_weight="bold")
 
     # Fundo
-    ev.rect(cx - s.internal_width / 2, y_base + 35, s.internal_width, 18, fill="#ddd0b8", stroke="#000", stroke_width=0.5)
+    ev.rect(
+        cx - s.internal_width / 2,
+        y_base + 35,
+        s.internal_width,
+        18,
+        fill="#ddd0b8",
+        stroke="#000",
+        stroke_width=0.5,
+    )
     ev.text(cx, y_base + 63, "FUNDO", font_size=8, text_anchor="middle", font_weight="bold")
 
     # Legenda (abaixo da base, com header no topo)
     legend_y = y_base + 100
     ev.text(20, legend_y, "ORDEM DE MONTAGEM:", font_size=7, font_weight="bold")
-    for i, step in enumerate([
-        "1. Base + laterais + divisoria",
-        "2. Topo",
-        "3. Fundo",
-        "4. Travessas (4x) pela abertura frontal",
-        "5. Frente dupla (pre-usinada)",
-        "6. Acabamento (lixar, selar, pintar)",
-        "7. Bornes + cabos + manta",
-        "8. Subwoofers (Sub A e Sub B)",
-    ]):
+    for i, step in enumerate(
+        [
+            "1. Base + laterais + divisoria",
+            "2. Topo",
+            "3. Fundo",
+            "4. Travessas (4x) pela abertura frontal",
+            "5. Frente dupla (pre-usinada)",
+            "6. Acabamento (lixar, selar, pintar)",
+            "7. Bornes + cabos + manta",
+            "8. Subwoofers (Sub A e Sub B)",
+        ]
+    ):
         ev.text(20, legend_y + 12 + i * 9, step, font_size=7, fill="#555")
 
     return ev

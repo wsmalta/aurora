@@ -16,6 +16,7 @@ from config.master_spec import SatelliteSpec, SubwooferSpec
 def generate_satellite_dxf(filepath: str) -> None:
     """Generate a professional DXF with orthographic views, sections, layers, and title block."""
     from config.master_spec import SatelliteSpec
+
     s = SatelliteSpec()
 
     views = generate_satellite_orthographic()
@@ -38,13 +39,14 @@ def generate_satellite_dxf(filepath: str) -> None:
 def generate_subwoofer_dxf(filepath: str) -> None:
     """Generate a professional DXF with orthographic views, sections, layers, and title block."""
     from config.master_spec import SubwooferSpec
+
     s = SubwooferSpec()
 
     views = generate_subwoofer_orthographic()
     sections = generate_subwoofer_sections()
 
     with DrawingContext() as ctx:
-        ctx.title_block.title = "SUBWOOFER DUAL 10\" — VISTAS ORTOGRAFICAS"
+        ctx.title_block.title = 'SUBWOOFER DUAL 10" — VISTAS ORTOGRAFICAS'
         ctx.title_block.drawing_number = "SUB-002"
         ctx.title_block.scale = "1:3"
         ctx.title_block.material = "MDF 18 mm"

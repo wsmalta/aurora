@@ -15,8 +15,8 @@ from dataclasses import dataclass
 @dataclass
 class LayerDef:
     name: str
-    color: int       # ACI color index
-    linetype: str    # e.g. 'CONTINUOUS', 'DASHED', 'CENTER', 'PHANTOM'
+    color: int  # ACI color index
+    linetype: str  # e.g. 'CONTINUOUS', 'DASHED', 'CENTER', 'PHANTOM'
     lineweight_mm: float
     plot: bool = True
     description: str = ""
@@ -46,10 +46,14 @@ BROWN = 34
 LAYERS: dict[str, LayerDef] = {
     "0": LayerDef("0", WHITE, LT_CONTINUOUS, 0.25, plot=False, description="Default"),
     "CONTORNO": LayerDef("CONTORNO", WHITE, LT_CONTINUOUS, 0.70, description="Visible outlines"),
-    "CONTORNO_FINO": LayerDef("CONTORNO_FINO", WHITE, LT_CONTINUOUS, 0.25, description="Fine outlines"),
+    "CONTORNO_FINO": LayerDef(
+        "CONTORNO_FINO", WHITE, LT_CONTINUOUS, 0.25, description="Fine outlines"
+    ),
     "HIDDEN": LayerDef("HIDDEN", YELLOW, LT_DASHED, 0.35, description="Hidden / edges not visible"),
     "CENTER": LayerDef("CENTER", RED, LT_CENTER, 0.18, description="Center lines"),
-    "DIM": LayerDef("DIM", GREEN, LT_CONTINUOUS, 0.25, description="Dimensions and extension lines"),
+    "DIM": LayerDef(
+        "DIM", GREEN, LT_CONTINUOUS, 0.25, description="Dimensions and extension lines"
+    ),
     "HATCH": LayerDef("HATCH", CYAN, LT_CONTINUOUS, 0.18, description="Section hatching"),
     "TEXT": LayerDef("TEXT", WHITE, LT_CONTINUOUS, 0.25, description="Text, notes, labels"),
     "TITLE": LayerDef("TITLE", WHITE, LT_CONTINUOUS, 0.50, description="Title block text"),
@@ -59,7 +63,9 @@ LAYERS: dict[str, LayerDef] = {
     "CUTOUT": LayerDef("CUTOUT", BLUE, LT_CONTINUOUS, 0.50, description="Cutouts for drivers"),
     "LEADER": LayerDef("LEADER", GREEN, LT_CONTINUOUS, 0.18, description="Leader lines"),
     "SYMBOL": LayerDef("SYMBOL", BROWN, LT_CONTINUOUS, 0.35, description="Symbols and marks"),
-    "HIDDEN_FINE": LayerDef("HIDDEN_FINE", YELLOW, LT_DASHED, 0.18, description="Fine hidden lines"),
+    "HIDDEN_FINE": LayerDef(
+        "HIDDEN_FINE", YELLOW, LT_DASHED, 0.18, description="Fine hidden lines"
+    ),
 }
 
 

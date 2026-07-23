@@ -71,9 +71,7 @@ def _row(
     return y + rh
 
 
-def _field(
-    view: OrthoView, label: str, value: str, x: float, y: float, lw: float = 60
-) -> float:
+def _field(view: OrthoView, label: str, value: str, x: float, y: float, lw: float = 60) -> float:
     view.text(
         x,
         y + 7,
@@ -121,9 +119,7 @@ def generate_gen001() -> OrthoView:
     y_l = 26
     y_l = _section(view, "Satelite S-165", 10, y_l, w=188)
     cw_l = [88, 40, 32, 28]
-    y_l = _table_header(
-        view, ["Descricao", "Valor", "Unidade", "ID"], 10, y_l, cw_l, w=188, rh=RH
-    )
+    y_l = _table_header(view, ["Descricao", "Valor", "Unidade", "ID"], 10, y_l, cw_l, w=188, rh=RH)
     for row in [
         ["Largura externa", f"{ss.width:.0f}", "mm", "SAT-EXT-W"],
         ["Altura externa", f"{ss.height:.0f}", "mm", "SAT-EXT-H"],
@@ -143,11 +139,9 @@ def generate_gen001() -> OrthoView:
 
     # ── Right column: Subwoofer + Materials (x=204, width=188) ────────────
     y_r = 26
-    y_r = _section(view, "Subwoofer Dual 10\"", 204, y_r, w=188)
+    y_r = _section(view, 'Subwoofer Dual 10"', 204, y_r, w=188)
     cw_r = [88, 40, 32, 28]
-    y_r = _table_header(
-        view, ["Descricao", "Valor", "Unidade", "ID"], 204, y_r, cw_r, w=188, rh=RH
-    )
+    y_r = _table_header(view, ["Descricao", "Valor", "Unidade", "ID"], 204, y_r, cw_r, w=188, rh=RH)
     for row in [
         ["Largura externa", f"{sw.width:.0f}", "mm", "SUB-EXT-W"],
         ["Altura externa", f"{sw.height:.0f}", "mm", "SUB-EXT-H"],
@@ -203,9 +197,7 @@ def generate_gen002() -> OrthoView:
         "Densidade: 760 kg/m3. Classe E1. Mesmo lote para todo o projeto",
         'Compensacao de corte: usar fresa de 3.175 mm (1/8") diametro minimo',
     ]:
-        view.text(
-            14, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New"
-        )
+        view.text(14, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New")
         y += 8
     y += 2
 
@@ -215,9 +207,7 @@ def generate_gen002() -> OrthoView:
         "Bordas sem lascamento. Serra circular com dentes de metal duro",
         "Corte CNC preferencial. Se manual, guia reta obrigatoria",
     ]:
-        view.text(
-            14, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New"
-        )
+        view.text(14, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New")
         y += 8
     y += 2
 
@@ -228,9 +218,7 @@ def generate_gen002() -> OrthoView:
         "Sem pregos/grampos metalicos estruturais",
         "Excesso de cola removido imediatamente com pano umido",
     ]:
-        view.text(
-            14, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New"
-        )
+        view.text(14, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New")
         y += 8
     y += 2
 
@@ -242,9 +230,7 @@ def generate_gen002() -> OrthoView:
         "Arestas: quebrar levemente (~0.5 mm) antes da pintura",
         "Travessas: cantos internos arredondados (raio ≥ 15 mm)",
     ]:
-        view.text(
-            14, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New"
-        )
+        view.text(14, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New")
         y += 8
     y += 2
 
@@ -254,9 +240,7 @@ def generate_gen002() -> OrthoView:
         "Tinta PU preto acetinado, 2 demaos, 48 h de cura entre demaos",
         "Temperatura ambiente: 20-25 graus C. Umidade < 70%",
     ]:
-        view.text(
-            14, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New"
-        )
+        view.text(14, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New")
         y += 8
     y += 2
 
@@ -268,9 +252,7 @@ def generate_gen002() -> OrthoView:
         "Cabo interno: OFC 2.5 mm² (woofer/sub), 1.5 mm² (tweeter)",
         "Material absorvente: manta poliester 40 mm (topo, laterais, fundo)",
     ]:
-        view.text(
-            14, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New"
-        )
+        view.text(14, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New")
         y += 8
 
     return view
@@ -296,9 +278,7 @@ def generate_gen003() -> OrthoView:
     y = 26
     y = _section(view, "MDF e Estrutura (por sistema completo 2.1)", 10, y)
     cw = [90, 70, 60, 80, 80]
-    y = _table_header(
-        view, ["Peca", "Dimensoes (mm)", "Qtde", "Material", "Obs"], 14, y, cw, rh=7
-    )
+    y = _table_header(view, ["Peca", "Dimensoes (mm)", "Qtde", "Material", "Obs"], 14, y, cw, rh=7)
     for row in [
         ["Frente ext SAT", "200x470x18", "2", "MDF Ultra", "Rebaixos"],
         ["Frente int SAT", "200x470x18", "2", "MDF Ultra", "Furos+chanfro"],
@@ -321,9 +301,7 @@ def generate_gen003() -> OrthoView:
     y += 2
     y = _section(view, "Transdutores e Eletronica", 10, y)
     cw2 = [120, 110, 60, 90]
-    y = _table_header(
-        view, ["Componente", "Especificacao", "Qtde", "Obs"], 14, y, cw2, rh=7
-    )
+    y = _table_header(view, ["Componente", "Especificacao", "Qtde", "Obs"], 14, y, cw2, rh=7)
     for row in [
         ['Woofer 6.5"', "Dayton Audio DC160-8", "2", "8 ohms"],
         ['Tweeter 1"', "Dome poliester", "2", "Compativel 2 vias"],
@@ -371,9 +349,7 @@ def generate_gen004() -> OrthoView:
     y = 26
     y = _section(view, "Documentos do Projeto Aurora 2.1", 10, y)
     cw = [70, 130, 80, 100]
-    y = _table_header(
-        view, ["Codigo", "Nome", "Revisao", "Data"], 14, y, cw, rh=7
-    )
+    y = _table_header(view, ["Codigo", "Nome", "Revisao", "Data"], 14, y, cw, rh=7)
     docs = [
         ("GEN-001", "Matriz Mestra de Dimensoes", "A", date.today().strftime("%d/%m/%Y")),
         ("GEN-002", "Especificacao Geral de Fabricacao", "A", date.today().strftime("%d/%m/%Y")),
@@ -407,8 +383,18 @@ def generate_gen004() -> OrthoView:
         ("MEM-004", "Posicionamento no ambiente", "A", date.today().strftime("%d/%m/%Y")),
         ("MEM-005", "Checklist final e manutencao", "A", date.today().strftime("%d/%m/%Y")),
         ("SISTEMA-001", "Planta de corte combinada", "A", date.today().strftime("%d/%m/%Y")),
-        ("SISTEMA-002", "Relatorio tecnico satelite (sistema)", "A", date.today().strftime("%d/%m/%Y")),
-        ("SISTEMA-003", "Relatorio tecnico subwoofer (sistema)", "A", date.today().strftime("%d/%m/%Y")),
+        (
+            "SISTEMA-002",
+            "Relatorio tecnico satelite (sistema)",
+            "A",
+            date.today().strftime("%d/%m/%Y"),
+        ),
+        (
+            "SISTEMA-003",
+            "Relatorio tecnico subwoofer (sistema)",
+            "A",
+            date.today().strftime("%d/%m/%Y"),
+        ),
     ]
     for doc in docs:
         y = _row(view, doc, 14, y, cw, rh=7)
@@ -416,9 +402,7 @@ def generate_gen004() -> OrthoView:
     y += 4
     y = _section(view, "Controle de Alteracoes", 10, y)
     cw2 = [50, 80, 80, 170]
-    y = _table_header(
-        view, ["Rev", "Documento", "Data", "Descricao"], 14, y, cw2, rh=7
-    )
+    y = _table_header(view, ["Rev", "Documento", "Data", "Descricao"], 14, y, cw2, rh=7)
     for row in [
         ["A", "Todos", date.today().strftime("%d/%m/%Y"), "Revisao inicial — geometria congelada"],
     ]:

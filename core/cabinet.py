@@ -35,8 +35,7 @@ class Cabinet(ABC):
         return self.total_mdf_volume_liters * self.material.density_kgm3 / 1000
 
     @abstractmethod
-    def build_panels(self) -> None:
-        ...
+    def build_panels(self) -> None: ...
 
     @abstractmethod
     def build_3d(self):
@@ -44,8 +43,7 @@ class Cabinet(ABC):
         ...
 
     @abstractmethod
-    def estimate_weight_kg(self) -> float:
-        ...
+    def estimate_weight_kg(self) -> float: ...
 
     @property
     def cad_volume_liters(self) -> float | None:

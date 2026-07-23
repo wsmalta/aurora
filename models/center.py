@@ -15,7 +15,7 @@ class CenterSpec(BaseModel):
     panel: float = Field(default=MDF_NOMINAL, description="Espessura dos painéis (mm)")
     front: float = Field(default=FRONT_THICKNESS, description="Espessura da frente dupla (mm)")
 
-    woofer_diameter: float = Field(default=100, description="Woofer 4\" diâmetro (mm)")
+    woofer_diameter: float = Field(default=100, description='Woofer 4" diâmetro (mm)')
     woofer_cutout: float = Field(default=85, description="Woofer furo passante (mm)")
     woofer_recess_diameter: float = Field(default=110, description="Woofer rebaixo diâmetro (mm)")
     woofer_recess_depth: float = Field(default=5, description="Woofer rebaixo profundidade (mm)")
@@ -23,7 +23,7 @@ class CenterSpec(BaseModel):
     woofer_screw_pcd: float = Field(default=95, description="Woofer PCD (mm)")
     woofer_center_x: float = Field(default=140, description="Woofer centro X (mm)")
 
-    tweeter_diameter: float = Field(default=25, description="Tweeter 1\" diâmetro (mm)")
+    tweeter_diameter: float = Field(default=25, description='Tweeter 1" diâmetro (mm)')
     tweeter_cutout: float = Field(default=74, description="Tweeter furo passante (mm)")
     tweeter_recess_diameter: float = Field(default=104, description="Tweeter rebaixo diâmetro (mm)")
     tweeter_recess_depth: float = Field(default=5, description="Tweeter rebaixo profundidade (mm)")
@@ -35,13 +35,16 @@ class CenterSpec(BaseModel):
     corner_radius: float = Field(default=8, description="Raio dos cantos (mm)")
 
     @property
-    def internal_width(self): return self.width - 2 * self.panel
+    def internal_width(self):
+        return self.width - 2 * self.panel
 
     @property
-    def internal_height(self): return self.height - 2 * self.panel
+    def internal_height(self):
+        return self.height - 2 * self.panel
 
     @property
-    def internal_depth(self): return self.depth - self.front - self.panel
+    def internal_depth(self):
+        return self.depth - self.front - self.panel
 
     @property
     def internal_volume_liters(self):
@@ -72,7 +75,9 @@ class CenterCabinet(Cabinet):
             quantity=1,
             recesses=[
                 Recess(x=cx, y=cy, diameter=s.woofer_recess_diameter, depth=s.woofer_recess_depth),
-                Recess(x=tx, y=cy, diameter=s.tweeter_recess_diameter, depth=s.tweeter_recess_depth),
+                Recess(
+                    x=tx, y=cy, diameter=s.tweeter_recess_diameter, depth=s.tweeter_recess_depth
+                ),
             ],
             holes=screw_holes_on_pcd(cx, cy, s.woofer_screw_pcd, s.woofer_screw_count, 3.5)
             + screw_holes_on_pcd(tx, cy, s.tweeter_screw_pcd, s.tweeter_screw_count, 3.5),

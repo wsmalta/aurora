@@ -328,9 +328,7 @@ def wrap_for_prancha(content: str, code: str = "", scale: str = "1:1") -> str:
     content = content.strip()
 
     lines = [_svg_header(W, H), _arrow_defs(), _svg_border(W, H)]
-    lines.append(
-        f'  <g transform="translate({ox:.1f}, {oy:.1f}) scale({vscale:.4f})">\n'
-    )
+    lines.append(f'  <g transform="translate({ox:.1f}, {oy:.1f}) scale({vscale:.4f})">\n')
     lines.append(content)
     lines.append("  </g>\n")
     lines.append(_svg_carimbo(W, H, code=code, scale=scale))

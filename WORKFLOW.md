@@ -5,7 +5,8 @@
 
 **Projeto:** Aurora 2.1 — Sistema Hi-Fi 2.1 passivo  
 **Versão:** 0.4.0  
-**Última atualização:** 2026-07-23
+**Última atualização:** 2026-07-23  
+**Git:** commit `00650ee` — 48 arquivos, 64 testes
 
 ---
 
@@ -15,7 +16,7 @@
 |-----------|-------|
 | Testes | `pytest tests/ -v` |
 | Pipeline completo | `python aurora.py all` |
-| Progresso estimado | ~97% → ajustes finos |
+| Progresso estimado | ~99% → maduro |
 
 ---
 
@@ -141,12 +142,16 @@ output/
 - [x] I5 — Dev deps (pytest, black) em `pyproject.toml`
 - [x] I6 — Config Black em `pyproject.toml`
 - [x] I7 — CI workflow `.github/workflows/ci.yml`
+- [x] PDF para SAT-008/SUB-008 (planta de corte) via `generate_cutplan_pdf()`
+- [x] PDF para SAT-010/SUB-010 (resposta em frequência) via `generate_response_pdf()`
+- [x] `git init` + commit inicial (00650ee)
+- [x] Pipeline `python aurora.py all` verificado sem erros
 
 **Próxima sessão (sugerido):**
-1. `git init` + commit inicial
-2. Rodar `black .` e ajustar formatação
-3. Considerar PDF para SAT-008 (planta de corte) e SAT-010 (resposta freq.)
-4. Testar pipeline `python aurora.py all` completo
+1. Rodar `black .` para formatar todo o código
+2. Push para repositório remoto (GitHub)
+3. Verificar CI no GitHub Actions
+4. Melhorias: teste de resposta em frequência com asserção mais forte (C8)
 
 ---
 

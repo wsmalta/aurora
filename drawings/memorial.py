@@ -46,9 +46,7 @@ def _field(
         fill="#222",
         font_family="Courier New",
     )
-    view.text(
-        x + lw, y + 7, value, font_size=7.5, fill="#444", font_family="Courier New"
-    )
+    view.text(x + lw, y + 7, value, font_size=7.5, fill="#444", font_family="Courier New")
     return y + rh
 
 
@@ -174,9 +172,7 @@ def generate_mem001() -> OrthoView:
         14,
         y,
     )
-    y = _field(
-        view, "Divisoria:", f"{sw.divider:.0f} mm (2x{sw.panel:.0f} coladas)", 14, y
-    )
+    y = _field(view, "Divisoria:", f"{sw.divider:.0f} mm (2x{sw.panel:.0f} coladas)", 14, y)
     y = _field(
         view,
         "Driver:",
@@ -198,9 +194,7 @@ def generate_mem001() -> OrthoView:
 
     y = _section(view, "Acustica — Comparativo", 10, y)
     cw = [130, 125, 125]
-    y = _table_header(
-        view, ["Parametro", "SAT DC160-8", 'SUB Bomber 10"'], 14, y, cw, 380
-    )
+    y = _table_header(view, ["Parametro", "SAT DC160-8", 'SUB Bomber 10"'], 14, y, cw, 380)
     for row in [
         ["Fs (livre)", f"{ds.fs:.0f} Hz", f"{dw.fs:.0f} Hz"],
         ["Qts", f"{ds.qts:.3f}", f"{dw.qts:.3f}"],
@@ -347,9 +341,7 @@ def generate_mem003() -> OrthoView:
     bx0 = 30
 
     # Terminal box
-    view.rect(
-        bx0, by - 8, 40, 16, fill="#e8f0fe", stroke="#1a5276", stroke_width=0.5, rx=3
-    )
+    view.rect(bx0, by - 8, 40, 16, fill="#e8f0fe", stroke="#1a5276", stroke_width=0.5, rx=3)
     view.text(
         bx0 + 20,
         by + 3,
@@ -373,9 +365,7 @@ def generate_mem003() -> OrthoView:
 
     # Crossover box
     cx0 = bx0 + 70
-    view.rect(
-        cx0, by - 12, 50, 24, fill="#fff3cd", stroke="#856404", stroke_width=0.5, rx=3
-    )
+    view.rect(cx0, by - 12, 50, 24, fill="#fff3cd", stroke="#856404", stroke_width=0.5, rx=3)
     view.text(
         cx0 + 25,
         by - 3,
@@ -397,19 +387,13 @@ def generate_mem003() -> OrthoView:
 
     # Two branches out
     view.line(cx0 + 50, by - 5, cx0 + 85, by - 5, stroke="#000", stroke_width=0.5)
-    view.text(
-        cx0 + 65, by - 15, "1.5mm2", font_size=5, fill="#888", font_family="Courier New"
-    )
+    view.text(cx0 + 65, by - 15, "1.5mm2", font_size=5, fill="#888", font_family="Courier New")
     view.line(cx0 + 50, by + 5, cx0 + 85, by + 5, stroke="#000", stroke_width=0.5)
-    view.text(
-        cx0 + 65, by + 11, "2.5mm2", font_size=5, fill="#888", font_family="Courier New"
-    )
+    view.text(cx0 + 65, by + 11, "2.5mm2", font_size=5, fill="#888", font_family="Courier New")
 
     # Tweeter
     tx0 = cx0 + 85
-    view.rect(
-        tx0, by - 14, 40, 18, fill="#fce4ec", stroke="#c00", stroke_width=0.5, rx=3
-    )
+    view.rect(tx0, by - 14, 40, 18, fill="#fce4ec", stroke="#c00", stroke_width=0.5, rx=3)
     view.text(
         tx0 + 20,
         by - 5,
@@ -432,9 +416,7 @@ def generate_mem003() -> OrthoView:
     # Woofer
     wx0 = cx0 + 85
     wy = by + 5
-    view.rect(
-        wx0, wy - 6, 40, 18, fill="#d4edda", stroke="#155724", stroke_width=0.5, rx=3
-    )
+    view.rect(wx0, wy - 6, 40, 18, fill="#d4edda", stroke="#155724", stroke_width=0.5, rx=3)
     view.text(
         wx0 + 20,
         wy + 3,
@@ -577,9 +559,7 @@ def generate_mem004() -> OrthoView:
         "Toe-in: 15 a 30 graus em direcao ao ponto de escuta",
     ]
     for r in recs:
-        view.text(
-            18, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New"
-        )
+        view.text(18, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New")
         y += 8
 
     _hr(view, 14, 386, y)
@@ -594,9 +574,7 @@ def generate_mem004() -> OrthoView:
         "Onde o grave soar mais uniforme = melhor local para o sub",
     ]
     for r in sub_recs:
-        view.text(
-            18, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New"
-        )
+        view.text(18, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New")
         y += 8
 
     _hr(view, 14, 386, y)
@@ -694,10 +672,7 @@ def generate_mem005() -> OrthoView:
         "Transporte: proteger frente dupla (usinagem sensivel)",
     ]
     for r in maint:
-        view.text(
-            18, y + 5, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New"
-        )
+        view.text(18, y + 5, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New")
         y += 7
 
     return view
-

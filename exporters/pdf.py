@@ -20,8 +20,7 @@ LIGHT_GREY = HexColor("#f0f0f0")
 MDF_COLOR = HexColor("#e8dcc8")
 
 
-def _draw_stamp(c: canvas.Canvas, code: str = "",
-                scale: str = "1:1") -> None:
+def _draw_stamp(c: canvas.Canvas, code: str = "", scale: str = "1:1") -> None:
     x = A3_W - MARGIN - STAMP_WIDTH
     y = MARGIN
     c.setStrokeColor(black)
@@ -55,8 +54,9 @@ def _draw_page_border(c: canvas.Canvas) -> None:
     c.rect(MARGIN, MARGIN, A3_W - 2 * MARGIN, A3_H - 2 * MARGIN)
     c.setStrokeColor(grey)
     c.setLineWidth(0.2)
-    c.rect(MARGIN + 5 * mm, MARGIN + 5 * mm,
-           A3_W - 2 * MARGIN - 10 * mm, A3_H - 2 * MARGIN - 10 * mm)
+    c.rect(
+        MARGIN + 5 * mm, MARGIN + 5 * mm, A3_W - 2 * MARGIN - 10 * mm, A3_H - 2 * MARGIN - 10 * mm
+    )
 
 
 def _draw_sheet_title(c: canvas.Canvas, text: str, subtitle: str = "") -> None:
@@ -71,8 +71,7 @@ def generate_cutlist_pdf(cabinet: Cabinet, filepath: str) -> None:
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     c = canvas.Canvas(filepath, pagesize=landscape(A3))
     _draw_page_border(c)
-    _draw_sheet_title(c, f"{cabinet.code} — LISTA DE CORTE",
-                      f"PROJETO AURORA 2.1 — {cabinet.name}")
+    _draw_sheet_title(c, f"{cabinet.code} — LISTA DE CORTE", f"PROJETO AURORA 2.1 — {cabinet.name}")
 
     rows = generate_bom(cabinet)
     c.setFont("Courier-Bold", 7)
@@ -91,7 +90,7 @@ def generate_cutlist_pdf(cabinet: Cabinet, filepath: str) -> None:
     c.setFont("Courier", 6.5)
     for r in rows:
         dims = f"{r['width']:.0f}x{r['height']:.0f}x{r['thickness']:.0f}"
-        vals = [r['code'], r['name'], str(r['qty']), dims, r['notes']]
+        vals = [r["code"], r["name"], str(r["qty"]), dims, r["notes"]]
         for i, v in enumerate(vals):
             c.drawString(x0 + sum(col_widths[:i]), y, v)
         y -= 9
@@ -113,9 +112,9 @@ def generate_cutlist_pdf(cabinet: Cabinet, filepath: str) -> None:
     c.save()
 
 
-def generate_document_pdf(view, filepath: str, code: str = "",
-                          title: str = "", subtitle: str = "",
-                          scale: str = "N/A") -> None:
+def generate_document_pdf(
+    view, filepath: str, code: str = "", title: str = "", subtitle: str = "", scale: str = "N/A"
+) -> None:
     """Render any OrthoView-based document into an A3 PDF with border and stamp."""
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     c = canvas.Canvas(filepath, pagesize=landscape(A3))
@@ -146,9 +145,13 @@ def generate_document_pdf(view, filepath: str, code: str = "",
 
 
 def generate_combined_views_pdf(
-    views: dict, filepath: str,
-    code: str = "", title: str = "", subtitle: str = "",
-    scale: str = "1:1", cols: int = 2,
+    views: dict,
+    filepath: str,
+    code: str = "",
+    title: str = "",
+    subtitle: str = "",
+    scale: str = "1:1",
+    cols: int = 2,
 ) -> None:
     """Render multiple views (OrthoView/SectionView/ExplodedView) into one A3 PDF page."""
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
@@ -172,7 +175,11 @@ def generate_combined_views_pdf(
     spacing = 8 * mm
 
     total_w = ncols * max_vw + (ncols - 1) * 8
-    scale_mm = min(content_w / (total_w * mm), content_h / ((rows_layout * max_vh + (rows_layout - 1) * 8) * mm), 1.0)
+    scale_mm = min(
+        content_w / (total_w * mm),
+        content_h / ((rows_layout * max_vh + (rows_layout - 1) * 8) * mm),
+        1.0,
+    )
     scale_mm = max(scale_mm, 0.01)
     scale_f = scale_mm * mm
 
@@ -199,8 +206,7 @@ def generate_combined_views_pdf(
     c.save()
 
 
-def generate_cutplan_pdf(cabinet: Cabinet, plan, filepath: str,
-                         code: str = "") -> None:
+def generate_cutplan_pdf(cabinet: Cabinet, plan, filepath: str, code: str = "") -> None:
     """Render a cut plan summary as a single A3 PDF page."""
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     c = canvas.Canvas(filepath, pagesize=landscape(A3))
@@ -257,9 +263,9 @@ def generate_cutplan_pdf(cabinet: Cabinet, plan, filepath: str,
     c.save()
 
 
-def generate_response_pdf(driver_data, volume_liters: float,
-                          filepath: str, code: str = "",
-                          cabinet_name: str = "") -> None:
+def generate_response_pdf(
+    driver_data, volume_liters: float, filepath: str, code: str = "", cabinet_name: str = ""
+) -> None:
     """Render frequency response data as a simple A3 PDF page."""
     from acoustic.calculator import sealed_box, frequency_response
 
@@ -319,8 +325,7 @@ def generate_response_pdf(driver_data, volume_liters: float,
     c.save()
 
 
-def generate_orthographic_pdf(cabinet: Cabinet, filepath: str,
-                              views_data: dict) -> None:
+def generate_orthographic_pdf(cabinet: Cabinet, filepath: str, views_data: dict) -> None:
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     c = canvas.Canvas(filepath, pagesize=landscape(A3))
     _draw_page_border(c)
@@ -346,8 +351,9 @@ def generate_orthographic_pdf(cabinet: Cabinet, filepath: str,
 
     total_w_mm = cols * max_vw + (cols - 1) * spacing_mm
     scale_mm = min((content_w / mm) / total_w_mm, 1.0)
-    scale_mm = min(scale_mm,
-                   ((content_h / mm) - (rows_layout - 1) * spacing_mm) / (rows_layout * max_vh))
+    scale_mm = min(
+        scale_mm, ((content_h / mm) - (rows_layout - 1) * spacing_mm) / (rows_layout * max_vh)
+    )
     scale_mm = max(scale_mm, 0.01)
     scale = scale_mm * mm
 

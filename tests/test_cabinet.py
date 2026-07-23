@@ -17,9 +17,7 @@ class TestSatelliteCabinet:
         assert cab.internal_volume_liters == pytest.approx(12.88, abs=0.1)
 
     def test_3d_volume_matches_formula(self, cab):
-        assert cab.cad_internal_volume_liters == pytest.approx(
-            cab.internal_volume_liters, abs=0.3
-        )
+        assert cab.cad_internal_volume_liters == pytest.approx(cab.internal_volume_liters, abs=0.3)
 
     def test_mdf_volume_positive(self, cab):
         assert cab.cad_volume_liters > 0

@@ -6,16 +6,18 @@ from core.cabinet import Cabinet
 def generate_bom(cabinet: Cabinet) -> list[dict]:
     rows = []
     for i, p in enumerate(cabinet.panels, 1):
-        rows.append({
-            "code": f"P{i:02d}",
-            "name": p.name,
-            "qty": p.quantity,
-            "width": p.width,
-            "height": p.height,
-            "thickness": p.thickness,
-            "material": cabinet.material.name,
-            "notes": p.notes,
-        })
+        rows.append(
+            {
+                "code": f"P{i:02d}",
+                "name": p.name,
+                "qty": p.quantity,
+                "width": p.width,
+                "height": p.height,
+                "thickness": p.thickness,
+                "material": cabinet.material.name,
+                "notes": p.notes,
+            }
+        )
     return rows
 
 

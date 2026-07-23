@@ -63,9 +63,7 @@ def generate_satellite_docs():
     )
 
     print("[SAT] Gerando PDF vistas ortográficas...")
-    generate_orthographic_pdf(
-        cab, str(base / "SAT-002_vistas_ortograficas.pdf"), ortho_views
-    )
+    generate_orthographic_pdf(cab, str(base / "SAT-002_vistas_ortograficas.pdf"), ortho_views)
 
     print("[SAT] Gerando cortes SVG/PDF...")
     sections = generate_satellite_sections()
@@ -75,8 +73,10 @@ def generate_satellite_docs():
         wrap_for_prancha(svg_sections, code="SAT-003", scale="1:2"),
     )
     generate_combined_views_pdf(
-        sections, str(base / "SAT-003_cortes.pdf"),
-        code="SAT-003", title="SAT-003 — CORTES A-A E B-B",
+        sections,
+        str(base / "SAT-003_cortes.pdf"),
+        code="SAT-003",
+        title="SAT-003 — CORTES A-A E B-B",
         subtitle="PROJETO AURORA 2.1 — SATELITE S-165",
         scale="1:2",
     )
@@ -89,8 +89,10 @@ def generate_satellite_docs():
         wrap_for_prancha(svg_ev, code="SAT-006", scale="1:3"),
     )
     generate_document_pdf(
-        ev, str(base / "SAT-006_vista_explodida.pdf"),
-        code="SAT-006", title="SAT-006 — VISTA EXPLODIDA",
+        ev,
+        str(base / "SAT-006_vista_explodida.pdf"),
+        code="SAT-006",
+        title="SAT-006 — VISTA EXPLODIDA",
         subtitle="PROJETO AURORA 2.1 — SATELITE S-165",
         scale="1:3",
     )
@@ -105,8 +107,7 @@ def generate_satellite_docs():
     plan = optimize(cab)
     plan_to_dxf(plan, str(base / "SAT-008_planta_de_corte.dxf"))
     (base / "SAT-008_planta_de_corte.txt").write_text(report(plan), encoding="utf-8")
-    generate_cutplan_pdf(cab, plan, str(base / "SAT-008_planta_de_corte.pdf"),
-                         code="SAT-008")
+    generate_cutplan_pdf(cab, plan, str(base / "SAT-008_planta_de_corte.pdf"), code="SAT-008")
 
     print("[SAT] Gerando painel frontal (usinagem)...")
     from drawings.front_panel import generate_satellite_front_panel
@@ -123,8 +124,10 @@ def generate_satellite_docs():
         ),
     )
     generate_document_pdf(
-        fp_view, str(base / "SAT-004_painel_frontal.pdf"),
-        code="SAT-004", title="SAT-004 — PAINEL FRONTAL (USINAGEM)",
+        fp_view,
+        str(base / "SAT-004_painel_frontal.pdf"),
+        code="SAT-004",
+        title="SAT-004 — PAINEL FRONTAL (USINAGEM)",
         subtitle="PROJETO AURORA 2.1 — SATELITE S-165",
         scale="1:2",
     )
@@ -149,8 +152,10 @@ def generate_satellite_docs():
         ),
     )
     generate_document_pdf(
-        sv_brace, str(base / "SAT-005_travamento_estrutural.pdf"),
-        code="SAT-005", title="SAT-005 — TRAVAMENTO ESTRUTURAL",
+        sv_brace,
+        str(base / "SAT-005_travamento_estrutural.pdf"),
+        code="SAT-005",
+        title="SAT-005 — TRAVAMENTO ESTRUTURAL",
         subtitle="PROJETO AURORA 2.1 — SATELITE S-165",
         scale="1:1",
     )
@@ -169,8 +174,10 @@ def generate_satellite_docs():
         ),
     )
     generate_document_pdf(
-        sv_assembly, str(base / "SAT-009_manual_montagem.pdf"),
-        code="SAT-009", title="SAT-009 — MANUAL DE MONTAGEM",
+        sv_assembly,
+        str(base / "SAT-009_manual_montagem.pdf"),
+        code="SAT-009",
+        title="SAT-009 — MANUAL DE MONTAGEM",
         subtitle="PROJETO AURORA 2.1 — SATELITE S-165",
         scale="N/A",
     )
@@ -190,9 +197,11 @@ def generate_satellite_docs():
         str(base / "SAT-010_resposta_frequencia.csv"),
     )
     generate_response_pdf(
-        DRIVERS["DC160-8"], cab.internal_volume_liters,
+        DRIVERS["DC160-8"],
+        cab.internal_volume_liters,
         str(base / "SAT-010_resposta_frequencia.pdf"),
-        code="SAT-010", cabinet_name="SATELITE S-165",
+        code="SAT-010",
+        cabinet_name="SATELITE S-165",
     )
 
     print("[SAT] Gerando capa SVG/PDF...")
@@ -204,8 +213,10 @@ def generate_satellite_docs():
         prancha_svg(sat_cover, "SAT-001 — CAPA", "SAT-001", "N/A"),
     )
     generate_document_pdf(
-        sat_cover, str(base / "SAT-001_capa.pdf"),
-        code="SAT-001", title="SAT-001 — CAPA",
+        sat_cover,
+        str(base / "SAT-001_capa.pdf"),
+        code="SAT-001",
+        title="SAT-001 — CAPA",
         subtitle="PROJETO AURORA 2.1 — SATELITE S-165",
         scale="N/A",
     )
@@ -264,9 +275,7 @@ def generate_subwoofer_docs():
     )
 
     print("[SUB] Gerando PDF vistas ortográficas...")
-    generate_orthographic_pdf(
-        cab, str(base / "SUB-002_vistas_ortograficas.pdf"), ortho_views
-    )
+    generate_orthographic_pdf(cab, str(base / "SUB-002_vistas_ortograficas.pdf"), ortho_views)
 
     print("[SUB] Gerando cortes SVG/PDF...")
     sections = generate_subwoofer_sections()
@@ -276,8 +285,10 @@ def generate_subwoofer_docs():
         wrap_for_prancha(svg_sections, code="SUB-003", scale="1:3"),
     )
     generate_combined_views_pdf(
-        sections, str(base / "SUB-003_cortes.pdf"),
-        code="SUB-003", title="SUB-003 — CORTES A-A E B-B",
+        sections,
+        str(base / "SUB-003_cortes.pdf"),
+        code="SUB-003",
+        title="SUB-003 — CORTES A-A E B-B",
         subtitle="PROJETO AURORA 2.1 — SUBWOOFER DUAL 10",
         scale="1:3",
     )
@@ -290,8 +301,10 @@ def generate_subwoofer_docs():
         wrap_for_prancha(svg_ev, code="SUB-006", scale="1:4"),
     )
     generate_document_pdf(
-        ev, str(base / "SUB-006_vista_explodida.pdf"),
-        code="SUB-006", title="SUB-006 — VISTA EXPLODIDA",
+        ev,
+        str(base / "SUB-006_vista_explodida.pdf"),
+        code="SUB-006",
+        title="SUB-006 — VISTA EXPLODIDA",
         subtitle="PROJETO AURORA 2.1 — SUBWOOFER DUAL 10",
         scale="1:4",
     )
@@ -305,8 +318,7 @@ def generate_subwoofer_docs():
     plan = optimize(cab)
     plan_to_dxf(plan, str(base / "SUB-008_planta_de_corte.dxf"))
     (base / "SUB-008_planta_de_corte.txt").write_text(report(plan), encoding="utf-8")
-    generate_cutplan_pdf(cab, plan, str(base / "SUB-008_planta_de_corte.pdf"),
-                         code="SUB-008")
+    generate_cutplan_pdf(cab, plan, str(base / "SUB-008_planta_de_corte.pdf"), code="SUB-008")
 
     print("[SUB] Gerando painel frontal (usinagem)...")
     from drawings.front_panel import generate_subwoofer_front_panel
@@ -318,8 +330,10 @@ def generate_subwoofer_docs():
         prancha_svg(sub_fp, "SUB-004 — PAINEL FRONTAL (USINAGEM)", "SUB-004", "1:3"),
     )
     generate_document_pdf(
-        sub_fp, str(base / "SUB-004_painel_frontal.pdf"),
-        code="SUB-004", title="SUB-004 — PAINEL FRONTAL (USINAGEM)",
+        sub_fp,
+        str(base / "SUB-004_painel_frontal.pdf"),
+        code="SUB-004",
+        title="SUB-004 — PAINEL FRONTAL (USINAGEM)",
         subtitle="PROJETO AURORA 2.1 — SUBWOOFER DUAL 10",
         scale="1:3",
     )
@@ -344,8 +358,10 @@ def generate_subwoofer_docs():
         ),
     )
     generate_document_pdf(
-        sv_brace, str(base / "SUB-005_travamento_estrutural.pdf"),
-        code="SUB-005", title="SUB-005 — TRAVAMENTO ESTRUTURAL",
+        sv_brace,
+        str(base / "SUB-005_travamento_estrutural.pdf"),
+        code="SUB-005",
+        title="SUB-005 — TRAVAMENTO ESTRUTURAL",
         subtitle="PROJETO AURORA 2.1 — SUBWOOFER DUAL 10",
         scale="1:2",
     )
@@ -364,8 +380,10 @@ def generate_subwoofer_docs():
         ),
     )
     generate_document_pdf(
-        sv_assembly, str(base / "SUB-009_manual_montagem.pdf"),
-        code="SUB-009", title="SUB-009 — MANUAL DE MONTAGEM",
+        sv_assembly,
+        str(base / "SUB-009_manual_montagem.pdf"),
+        code="SUB-009",
+        title="SUB-009 — MANUAL DE MONTAGEM",
         subtitle="PROJETO AURORA 2.1 — SUBWOOFER DUAL 10",
         scale="N/A",
     )
@@ -385,9 +403,11 @@ def generate_subwoofer_docs():
         str(base / "SUB-010_resposta_frequencia.csv"),
     )
     generate_response_pdf(
-        DRIVERS["DCS255-4"], cab.chamber_volume_liters,
+        DRIVERS["DCS255-4"],
+        cab.chamber_volume_liters,
         str(base / "SUB-010_resposta_frequencia.pdf"),
-        code="SUB-010", cabinet_name="SUBWOOFER DUAL 10",
+        code="SUB-010",
+        cabinet_name="SUBWOOFER DUAL 10",
     )
 
     print("[SUB] Gerando capa SVG/PDF...")
@@ -404,8 +424,10 @@ def generate_subwoofer_docs():
         ),
     )
     generate_document_pdf(
-        sub_cover, str(base / "SUB-001_capa.pdf"),
-        code="SUB-001", title="SUB-001 — ESPECIFICACAO GERAL",
+        sub_cover,
+        str(base / "SUB-001_capa.pdf"),
+        code="SUB-001",
+        title="SUB-001 — ESPECIFICACAO GERAL",
         subtitle="PROJETO AURORA 2.1 — SUBWOOFER DUAL 10",
         scale="N/A",
     )
@@ -427,7 +449,9 @@ def generate_combined_cut_plan():
     from models.center import CenterCabinet
     from cut_plan.optimizer import optimize, report, plan_to_dxf
 
-    print("[SISTEMA] Gerando planta de corte combinada (2 Satélites + 1 Subwoofer + 1 Canal Central)...")
+    print(
+        "[SISTEMA] Gerando planta de corte combinada (2 Satélites + 1 Subwoofer + 1 Canal Central)..."
+    )
     sat1 = SatelliteCabinet()
     sat2 = SatelliteCabinet()
     sub = SubwooferCabinet()
@@ -440,13 +464,12 @@ def generate_combined_cut_plan():
         str(base / "SISTEMA-001_planta_de_corte.dxf"),
         "SISTEMA AURORA 2.1 - PLANTA DE CORTE COMBINADA",
     )
-    (base / "SISTEMA-001_planta_de_corte.txt").write_text(
-        report(plan), encoding="utf-8"
-    )
+    (base / "SISTEMA-001_planta_de_corte.txt").write_text(report(plan), encoding="utf-8")
     print(f"      Chapas: {plan.sheet_count} | Aproveitamento: {plan.utilization:.1%}")
 
     print("[SISTEMA] Gerando STEP 3D...")
     from core.cad import export_step as _step
+
     _step(sat1.spec, str(base / "SISTEMA-004_satelite.step"))
     _step(sub.spec, str(base / "SISTEMA-005_subwoofer.step"))
     _step(cen.spec, str(base / "SISTEMA-006_center.step"))
@@ -477,9 +500,7 @@ def show_info():
     print("=" * 65)
     print()
     print("  [SATÉLITES]")
-    print(
-        f"  Dimensões externas: {sat.spec.width} x {sat.spec.height} x {sat.spec.depth} mm"
-    )
+    print(f"  Dimensões externas: {sat.spec.width} x {sat.spec.height} x {sat.spec.depth} mm")
     print(
         f"  Volume interno:     {sat.internal_volume_liters} L  (3D: {sat.cad_internal_volume_liters} L)"
     )
@@ -492,9 +513,7 @@ def show_info():
     print(system_summary(DRIVERS["DC160-8"], sat.internal_volume_liters))
     print()
     print("  [SUBWOOFER]")
-    print(
-        f"  Dimensões externas: {sub.spec.width} x {sub.spec.height} x {sub.spec.depth} mm"
-    )
+    print(f"  Dimensões externas: {sub.spec.width} x {sub.spec.height} x {sub.spec.depth} mm")
     print(
         f"  Volume total (3D):  {sub.cad_internal_volume_liters} L  (fórmula: {sub.chamber_volume_liters * 2:.1f} L)"
     )
@@ -509,9 +528,7 @@ def show_info():
     print()
     print()
     print("  [CANAL CENTRAL]")
-    print(
-        f"  Dimensões externas: {cen.spec.width} x {cen.spec.height} x {cen.spec.depth} mm"
-    )
+    print(f"  Dimensões externas: {cen.spec.width} x {cen.spec.height} x {cen.spec.depth} mm")
     print(f"  Volume interno:     {cen.internal_volume_liters} L")
     print(f"  Peso estimado:      {cen.estimate_weight_kg()} kg")
     print(f"  Painéis:            {len(cen.panels)}")
@@ -579,8 +596,10 @@ def generate_general_docs() -> None:
             prancha_svg(view, f"{code} — {title}", code, scale),
         )
         generate_document_pdf(
-            view, str(base / f"{code}.pdf"),
-            code=code, title=f"{code} — {title}",
+            view,
+            str(base / f"{code}.pdf"),
+            code=code,
+            title=f"{code} — {title}",
             subtitle="PROJETO AURORA 2.1 — DOCUMENTACAO GERAL",
             scale=scale,
         )
@@ -617,8 +636,10 @@ def generate_memorial_docs() -> None:
             prancha_svg(view, f"{code} — {title}", code, scale),
         )
         generate_document_pdf(
-            view, str(base / f"{code}.pdf"),
-            code=code, title=f"{code} — {title}",
+            view,
+            str(base / f"{code}.pdf"),
+            code=code,
+            title=f"{code} — {title}",
             subtitle="PROJETO AURORA 2.1 — VOLUME III — MEMORIAL",
             scale=scale,
         )

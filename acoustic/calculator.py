@@ -14,16 +14,17 @@ from math import sqrt, pi, log10
 @dataclass
 class DriverTS:
     """Thiele-Small parameters for a driver."""
+
     name: str
-    fs: float       # Free-air resonance (Hz)
-    qts: float      # Total Q
-    qes: float      # Electrical Q
-    qms: float      # Mechanical Q
-    vas: float      # Equivalent compliance volume (L)
-    sd_cm2: float   # Effective cone area (cm²)
-    xmax: float     # Linear excursion (mm, one-way)
-    re: float       # DC resistance (ohms)
-    le: float       # Voice coil inductance (mH)
+    fs: float  # Free-air resonance (Hz)
+    qts: float  # Total Q
+    qes: float  # Electrical Q
+    qms: float  # Mechanical Q
+    vas: float  # Equivalent compliance volume (L)
+    sd_cm2: float  # Effective cone area (cm²)
+    xmax: float  # Linear excursion (mm, one-way)
+    re: float  # DC resistance (ohms)
+    le: float  # Voice coil inductance (mH)
     sensitivity: float  # dB @ 2.83V/1m
     power_rms: int  # Rated power (W RMS)
     diameter_mm: float = 0
@@ -38,16 +39,32 @@ class DriverTS:
 DRIVERS: dict[str, DriverTS] = {
     "DC160-8": DriverTS(
         name="Dayton Audio DC160-8",
-        fs=47, qts=0.44, qes=0.48, qms=5.2,
-        vas=13.4, sd_cm2=89.0, xmax=5.5,
-        re=6.3, le=0.58, sensitivity=88.5, power_rms=50,
+        fs=47,
+        qts=0.44,
+        qes=0.48,
+        qms=5.2,
+        vas=13.4,
+        sd_cm2=89.0,
+        xmax=5.5,
+        re=6.3,
+        le=0.58,
+        sensitivity=88.5,
+        power_rms=50,
         diameter_mm=165,
     ),
     "DCS255-4": DriverTS(
         name="Dayton Audio DCS255-4",
-        fs=28, qts=0.45, qes=0.48, qms=5.2,
-        vas=86.0, sd_cm2=322.0, xmax=9.5,
-        re=3.2, le=1.10, sensitivity=88.0, power_rms=350,
+        fs=28,
+        qts=0.45,
+        qes=0.48,
+        qms=5.2,
+        vas=86.0,
+        sd_cm2=322.0,
+        xmax=9.5,
+        re=3.2,
+        le=1.10,
+        sensitivity=88.0,
+        power_rms=350,
         diameter_mm=250,
     ),
 }
@@ -56,11 +73,11 @@ DRIVERS: dict[str, DriverTS] = {
 @dataclass
 class SealedBoxResult:
     driver: DriverTS
-    vb_liters: float       # Box volume (L)
-    fc: float              # System resonance (Hz)
-    qtc: float             # System Q
-    f3: float              # -3 dB frequency (Hz)
-    alignment: str         # Butterworth / Chebyshev / Overdamped
+    vb_liters: float  # Box volume (L)
+    fc: float  # System resonance (Hz)
+    qtc: float  # System Q
+    f3: float  # -3 dB frequency (Hz)
+    alignment: str  # Butterworth / Chebyshev / Overdamped
 
     def __post_init__(self):
         if abs(self.qtc - 0.707) < 0.05:
@@ -91,6 +108,7 @@ def sealed_box(driver: DriverTS, vb_liters: float) -> SealedBoxResult:
     # F3 calculation: solve for the -3dB point
     # |H(f)|² = 1 / ((1 - f²/fc²)² + f²/(fc² * Qtc²))
     import math
+
     a = 1 / (2 * qtc**2) - 1
     f3 = fc * math.sqrt(a + math.sqrt(a**2 + 1))
 
@@ -117,6 +135,7 @@ def frequency_response(
       |H(f)|² = f⁴ / ((f² - fc²)² + f²*fc²/Qtc²)
     """
     import math
+
     fc = result.fc
     qtc = result.qtc
     curve: list[tuple[float, float]] = []
@@ -125,7 +144,7 @@ def frequency_response(
         f2 = f**2
         fc2 = fc**2
         num = f2**2
-        den = (f2 - fc2)**2 + f2 * fc2 / qtc**2
+        den = (f2 - fc2) ** 2 + f2 * fc2 / qtc**2
         h2 = num / den if den > 0 else 0
         db = 10 * math.log10(h2) if h2 > 0 else -100
         curve.append((round(f, 1), round(db, 2)))

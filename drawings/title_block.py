@@ -10,7 +10,6 @@ from dataclasses import dataclass, field
 from datetime import date
 from drawings.layers import setup_layers
 
-
 A3_W = 420  # mm
 A3_H = 297
 
@@ -49,10 +48,14 @@ def draw_title_block(doc, tb: TitleBlock = None) -> None:
 
     # ── Sheet border (inner margin) ─────────────────────────────────────────
     msp.add_lwpolyline(
-        [(MARGIN, MARGIN), (A3_W - MARGIN, MARGIN),
-         (A3_W - MARGIN, A3_H - MARGIN), (MARGIN, A3_H - MARGIN)],
+        [
+            (MARGIN, MARGIN),
+            (A3_W - MARGIN, MARGIN),
+            (A3_W - MARGIN, A3_H - MARGIN),
+            (MARGIN, A3_H - MARGIN),
+        ],
         close=True,
-        dxfattribs={"layer": "BORDER"}
+        dxfattribs={"layer": "BORDER"},
     )
 
     # ── Constants for the title block ───────────────────────────────────────
@@ -63,9 +66,7 @@ def draw_title_block(doc, tb: TitleBlock = None) -> None:
 
     def _rect(x, y, w, h, lay="CONTORNO"):
         msp.add_lwpolyline(
-            [(x, y), (x + w, y), (x + w, y + h), (x, y + h)],
-            close=True,
-            dxfattribs={"layer": lay}
+            [(x, y), (x + w, y), (x + w, y + h), (x, y + h)], close=True, dxfattribs={"layer": lay}
         )
 
     def _text(txt, x, y, w, h, style="TEXT"):
@@ -77,7 +78,7 @@ def draw_title_block(doc, tb: TitleBlock = None) -> None:
                 "insert": (x + w / 2, y + h / 2),
                 "halign": 1,
                 "valign": 2,
-            }
+            },
         )
 
     # ── Main title block frame ──────────────────────────────────────────────
@@ -147,10 +148,12 @@ def draw_title_block(doc, tb: TitleBlock = None) -> None:
     # ── Info column (above title block, same width) ─────────────────────────
     info_h = 12
     info_top = tb_y0 + tb_h + info_h
-    for i, (label, value) in enumerate([
-        ("PROJETO", tb.project),
-        ("CONTEUDO", tb.title),
-    ]):
+    for i, (label, value) in enumerate(
+        [
+            ("PROJETO", tb.project),
+            ("CONTEUDO", tb.title),
+        ]
+    ):
         y = info_top + i * info_h
         _rect(tb_x0, y, 180, info_h)
         _text(f"{label}: {value}", tb_x0, y, 180, info_h)
@@ -159,6 +162,7 @@ def draw_title_block(doc, tb: TitleBlock = None) -> None:
 def new_drawing() -> object:
     """Create a new ezdxf Drawing with layers and title block set up."""
     import ezdxf
+
     doc = ezdxf.new("AC1032")
     setup_layers(doc)
     return doc
@@ -166,5 +170,6 @@ def new_drawing() -> object:
 
 def save_dxf(doc, filepath: str) -> None:
     import os
+
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     doc.saveas(filepath)

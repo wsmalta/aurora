@@ -29,9 +29,7 @@ def build_satellite_3d(spec: SatelliteSpec) -> cq.Workplane:
     inner_h = h - 2 * pt
     inner_cx = (pt - ft) / 2  # shift cavity toward back
 
-    inner = (
-        cq.Workplane("XY").box(inner_d, inner_w, inner_h).translate((inner_cx, 0, 0))
-    )
+    inner = cq.Workplane("XY").box(inner_d, inner_w, inner_h).translate((inner_cx, 0, 0))
 
     return outer.cut(inner)
 
@@ -52,18 +50,12 @@ def build_subwoofer_3d(spec: SubwooferSpec) -> cq.Workplane:
     inner_h = h - 2 * pt
     inner_cx = (pt - ft) / 2
 
-    inner = (
-        cq.Workplane("XY").box(inner_d, inner_w, inner_h).translate((inner_cx, 0, 0))
-    )
+    inner = cq.Workplane("XY").box(inner_d, inner_w, inner_h).translate((inner_cx, 0, 0))
 
     shell = outer.cut(inner)
 
     # Central divider (double-layer) — reduces cavity to two sealed chambers
-    divider = (
-        cq.Workplane("XY")
-        .box(inner_d, spec.divider, inner_h)
-        .translate((inner_cx, 0, 0))
-    )
+    divider = cq.Workplane("XY").box(inner_d, spec.divider, inner_h).translate((inner_cx, 0, 0))
 
     return shell.union(divider)
 
@@ -77,6 +69,7 @@ def _build_for_export(spec):
 def export_step(spec, filepath: str) -> None:
     """Export the 3D model as STEP."""
     import os
+
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     solid = _build_for_export(spec)
     cq.exporters.export(solid, filepath, exportType="STEP")
@@ -85,6 +78,7 @@ def export_step(spec, filepath: str) -> None:
 def export_stl(spec, filepath: str) -> None:
     """Export the 3D model as STL."""
     import os
+
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     solid = _build_for_export(spec)
     cq.exporters.export(solid, filepath, exportType="STL")

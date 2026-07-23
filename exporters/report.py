@@ -85,8 +85,9 @@ def _section_title(c: canvas.Canvas, text: str, y: float) -> float:
     return y - 14 * mm
 
 
-def _field(c: canvas.Canvas, label: str, value: str, x: float, y: float,
-           label_w: float = 45 * mm) -> float:
+def _field(
+    c: canvas.Canvas, label: str, value: str, x: float, y: float, label_w: float = 45 * mm
+) -> float:
     c.setFont("Courier-Bold", 8)
     c.setFillColor(DARK)
     c.drawString(x, y, label)
@@ -144,16 +145,22 @@ def generate_report(cabinet: Cabinet, filepath: str) -> None:
     y -= 2 * mm
 
     if is_sat:
-        y = _field(c, "Woofer:", "Dayton Audio DC160-8 (6.5\")", x, y)
-        y = _field(c, "Tweeter:", "Dome 1\"", x, y)
+        y = _field(c, "Woofer:", 'Dayton Audio DC160-8 (6.5")', x, y)
+        y = _field(c, "Tweeter:", 'Dome 1"', x, y)
     else:
-        y = _field(c, "Driver:", "Dayton Audio DCS255-4 (10\")", x, y)
-        y = _field(c, "Configuracao:", "Dual 10\", 2 camaras seladas", x, y)
+        y = _field(c, "Driver:", 'Dayton Audio DCS255-4 (10")', x, y)
+        y = _field(c, "Configuracao:", 'Dual 10", 2 camaras seladas', x, y)
         y = _field(c, "Volume/camara:", f"{cabinet.chamber_volume_liters:.1f} L", x, y)
     y -= 2 * mm
 
     vol_formula = cabinet.internal_volume_liters if is_sat else cabinet.chamber_volume_liters * 2
-    y = _field(c, "Volume interno:", f"{vol_formula:.1f} L (3D: {cabinet.cad_internal_volume_liters:.1f} L)", x, y)
+    y = _field(
+        c,
+        "Volume interno:",
+        f"{vol_formula:.1f} L (3D: {cabinet.cad_internal_volume_liters:.1f} L)",
+        x,
+        y,
+    )
     y = _field(c, "Volume MDF (3D):", f"{cabinet.cad_volume_liters:.1f} L", x, y)
     y = _field(c, "Area MDF:", f"{cabinet.total_mdf_area_m2:.2f} m2", x, y)
     y = _field(c, "Massa MDF:", f"{cabinet.total_mdf_mass_kg:.1f} kg", x, y)
@@ -212,7 +219,9 @@ def generate_report(cabinet: Cabinet, filepath: str) -> None:
     cab_to_list = cabinet
     panel_list = cab_to_list.panels
     for p in panel_list:
-        label = f"  {p.name:25s} {p.width:5.0f}x{p.height:<5.0f}x{p.thickness:.0f} mm  x{p.quantity}"
+        label = (
+            f"  {p.name:25s} {p.width:5.0f}x{p.height:<5.0f}x{p.thickness:.0f} mm  x{p.quantity}"
+        )
         c.drawString(x + 3 * mm, y, label)
         y -= 3.5 * mm
         if y < 40 * mm:
@@ -294,8 +303,8 @@ def generate_system_report(filepath: str) -> None:
         ("Altura:", f"{s.height:.0f} mm"),
         ("Profundidade:", f"{s.depth:.0f} mm"),
         ("Volume interno:", f"{sat.internal_volume_liters:.1f} L"),
-        ("Woofer:", "Dayton Audio DC160-8 (6.5\")"),
-        ("Tweeter:", "Dome 1\" poliester"),
+        ("Woofer:", 'Dayton Audio DC160-8 (6.5")'),
+        ("Tweeter:", 'Dome 1" poliester'),
         ("Massa total:", f"{sat.estimate_weight_kg():.1f} kg"),
         ("Painéis:", str(len(sat.panels))),
     ]:
@@ -324,7 +333,7 @@ def generate_system_report(filepath: str) -> None:
         ("Altura:", f"{s.height:.0f} mm"),
         ("Profundidade:", f"{s.depth:.0f} mm"),
         ("Volume por camara:", f"{sub.chamber_volume_liters:.1f} L"),
-        ("Driver:", "Dayton Audio DCS255-4 (10\")"),
+        ("Driver:", 'Dayton Audio DCS255-4 (10")'),
         ("Configuracao:", "2 camaras seladas, divisoria dupla 36 mm"),
         ("Massa total:", f"{sub.estimate_weight_kg():.1f} kg"),
         ("Paineis:", str(len(sub.panels))),
@@ -389,6 +398,7 @@ def generate_system_report(filepath: str) -> None:
     y = _section_title(c, "Planta de Corte Combinada — Sistema 2.1", y)
     y -= 3 * mm
     from cut_plan.optimizer import optimize
+
     plan = optimize([sat, SatelliteCabinet(), sub])
     for row in [
         ("Chapa:", f"{plan.stock_width:.0f}x{plan.stock_height:.0f} mm"),

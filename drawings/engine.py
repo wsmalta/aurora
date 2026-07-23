@@ -15,18 +15,20 @@ from drawings.orthographic import OrthoView, DrawingElement
 
 @dataclass
 class DrawingContext:
-    doc: object = None            # ezdxf Drawing
-    msp: object = None            # Model space
+    doc: object = None  # ezdxf Drawing
+    msp: object = None  # Model space
     title_block: TitleBlock = field(default_factory=TitleBlock)
     _initialized: bool = False
 
     def __enter__(self) -> Self:
         import ezdxf
+
         self.doc = ezdxf.new("AC1032")
         self.msp = self.doc.modelspace()
 
         # Setup layers and title block
         from drawings.layers import setup_layers
+
         setup_layers(self.doc)
         draw_title_block(self.doc, self.title_block)
 
@@ -38,7 +40,9 @@ class DrawingContext:
 
     def _check(self):
         if not self._initialized:
-            raise RuntimeError("DrawingContext not initialized. Use 'with DrawingContext() as ctx:'")
+            raise RuntimeError(
+                "DrawingContext not initialized. Use 'with DrawingContext() as ctx:'"
+            )
 
     # ── Primitive entity helpers ─────────────────────────────────────────────
 
@@ -53,20 +57,21 @@ class DrawingContext:
     def rect(self, x, y, w, h, lay="CONTORNO") -> None:
         self._check()
         self.msp.add_lwpolyline(
-            [(x, y), (x + w, y), (x + w, y + h), (x, y + h)],
-            close=True,
-            dxfattribs={"layer": lay}
+            [(x, y), (x + w, y), (x + w, y + h), (x, y + h)], close=True, dxfattribs={"layer": lay}
         )
 
     def text(self, txt, x, y, height=2.5, lay="TEXT") -> None:
         self._check()
-        self.msp.add_text(txt, dxfattribs={
-            "layer": lay,
-            "height": height,
-            "insert": (x, y),
-            "halign": 1,
-            "valign": 2,
-        })
+        self.msp.add_text(
+            txt,
+            dxfattribs={
+                "layer": lay,
+                "height": height,
+                "insert": (x, y),
+                "halign": 1,
+                "valign": 2,
+            },
+        )
 
     # ── High-level helpers ──────────────────────────────────────────────────
 
@@ -135,9 +140,11 @@ class DrawingContext:
                 self.circle(cx, cy, r, lay=lay)
             elif el.type == "line":
                 self.line(
-                    p.get("x1", 0) + offset_x, p.get("y1", 0) + offset_y,
-                    p.get("x2", 0) + offset_x, p.get("y2", 0) + offset_y,
-                    lay=lay
+                    p.get("x1", 0) + offset_x,
+                    p.get("y1", 0) + offset_y,
+                    p.get("x2", 0) + offset_x,
+                    p.get("y2", 0) + offset_y,
+                    lay=lay,
                 )
 
     def _svg_to_layer(self, el: DrawingElement) -> str:
@@ -165,6 +172,7 @@ class DrawingContext:
 
     def save_dxf(self, filepath: str) -> None:
         import os
+
         os.makedirs(os.path.dirname(filepath), exist_ok=True)
         self.doc.saveas(filepath)
 
@@ -172,6 +180,7 @@ class DrawingContext:
         """Export as SVG via ezdxf (limited, use the SVG pipeline for rich output)."""
         import os
         import logging
+
         os.makedirs(os.path.dirname(filepath), exist_ok=True)
         try:
             self.doc.saveas(filepath)

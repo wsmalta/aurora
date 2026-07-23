@@ -138,6 +138,7 @@ def test_acoustic_response_generation(tmp_path):
 def test_info_command_runs():
     """The info command executes without errors."""
     from aurora import show_info
+
     show_info()
 
 
@@ -236,10 +237,27 @@ def test_gen_mem_pdf_generation(tmp_path):
     """GEN and MEM PDF documents generate without errors."""
     from exporters.pdf import generate_document_pdf
     from drawings.general import generate_gen001, generate_gen002, generate_gen003, generate_gen004
-    from drawings.memorial import generate_mem001, generate_mem002, generate_mem003, generate_mem004, generate_mem005
+    from drawings.memorial import (
+        generate_mem001,
+        generate_mem002,
+        generate_mem003,
+        generate_mem004,
+        generate_mem005,
+    )
 
-    for i, gen in enumerate([generate_gen001, generate_gen002, generate_gen003, generate_gen004,
-                             generate_mem001, generate_mem002, generate_mem003, generate_mem004, generate_mem005]):
+    for i, gen in enumerate(
+        [
+            generate_gen001,
+            generate_gen002,
+            generate_gen003,
+            generate_gen004,
+            generate_mem001,
+            generate_mem002,
+            generate_mem003,
+            generate_mem004,
+            generate_mem005,
+        ]
+    ):
         view = gen()
         path = str(tmp_path / f"doc_{i}.pdf")
         generate_document_pdf(view, path, code="TEST", title="TEST")
@@ -249,12 +267,25 @@ def test_gen_mem_pdf_generation(tmp_path):
 def test_all_gen_mem_generators():
     """All 9 GEN/MEM SVG generators produce valid content."""
     from drawings.general import generate_gen001, generate_gen002, generate_gen003, generate_gen004
-    from drawings.memorial import generate_mem001, generate_mem002, generate_mem003, generate_mem004, generate_mem005
+    from drawings.memorial import (
+        generate_mem001,
+        generate_mem002,
+        generate_mem003,
+        generate_mem004,
+        generate_mem005,
+    )
     from exporters.svg import prancha_svg
 
     generators = [
-        generate_gen001, generate_gen002, generate_gen003, generate_gen004,
-        generate_mem001, generate_mem002, generate_mem003, generate_mem004, generate_mem005,
+        generate_gen001,
+        generate_gen002,
+        generate_gen003,
+        generate_gen004,
+        generate_mem001,
+        generate_mem002,
+        generate_mem003,
+        generate_mem004,
+        generate_mem005,
     ]
     for gen in generators:
         svg = prancha_svg(gen(), "TEST", "T-001", "N/A")
@@ -284,9 +315,13 @@ def test_satellite_pdf_generation(tmp_path):
     from drawings.exploded import generate_satellite_exploded
     from drawings.covers import generate_satellite_cover
 
-    for view in [generate_satellite_front_panel(), generate_satellite_brace(),
-                  generate_satellite_assembly(), generate_satellite_exploded(),
-                  generate_satellite_cover()]:
+    for view in [
+        generate_satellite_front_panel(),
+        generate_satellite_brace(),
+        generate_satellite_assembly(),
+        generate_satellite_exploded(),
+        generate_satellite_cover(),
+    ]:
         path = str(tmp_path / f"{view.name.replace(' ', '_')}.pdf")
         generate_document_pdf(view, path, code="TEST", title="TEST")
         assert os.path.getsize(path) > 200

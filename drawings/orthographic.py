@@ -22,19 +22,13 @@ class OrthoView:
         )
 
     def circle(self, cx, cy, r, **kw):
-        self.elements.append(
-            DrawingElement("circle", {"cx": cx, "cy": cy, "r": r, **kw})
-        )
+        self.elements.append(DrawingElement("circle", {"cx": cx, "cy": cy, "r": r, **kw}))
 
     def line(self, x1, y1, x2, y2, **kw):
-        self.elements.append(
-            DrawingElement("line", {"x1": x1, "y1": y1, "x2": x2, "y2": y2, **kw})
-        )
+        self.elements.append(DrawingElement("line", {"x1": x1, "y1": y1, "x2": x2, "y2": y2, **kw}))
 
     def text(self, x, y, text, **kw):
-        self.elements.append(
-            DrawingElement("text", {"x": x, "y": y, "text": text, **kw})
-        )
+        self.elements.append(DrawingElement("text", {"x": x, "y": y, "text": text, **kw}))
 
     def centerline(self, x1, y1, x2, y2):
         self.line(
@@ -176,12 +170,8 @@ def generate_satellite_orthographic() -> dict[str, OrthoView]:
     )
     front.section_mark(cx + p, p, "A")
     front.section_mark(cx + p + 30, p, "B")
-    front.note(
-        5, s.height + p + 28, "Corte A-A / B-B: ver SAT-003", font_size=7, fill="#666"
-    )
-    front.note(
-        5, s.height + p + 37, "Usinagem frente: ver SAT-004", font_size=7, fill="#666"
-    )
+    front.note(5, s.height + p + 28, "Corte A-A / B-B: ver SAT-003", font_size=7, fill="#666")
+    front.note(5, s.height + p + 37, "Usinagem frente: ver SAT-004", font_size=7, fill="#666")
     front.note(5, s.height + p + 46, "Travessa: ver SAT-005", font_size=7, fill="#666")
 
     top = OrthoView("Vista Superior", s.depth + 40, s.width + 40)
@@ -208,19 +198,13 @@ def generate_subwoofer_orthographic() -> dict[str, OrthoView]:
     cy = s.driver_center_y + p
 
     front = OrthoView("Vista Frontal", s.width + 70, s.height + 70)
-    front.rect(
-        p, p, s.width, s.height, rx=8, fill="#fafafa", stroke="#000", stroke_width=0.6
-    )
+    front.rect(p, p, s.width, s.height, rx=8, fill="#fafafa", stroke="#000", stroke_width=0.6)
     front.centerline(s.width / 2 + p, p, s.width / 2 + p, s.height + p)
     front.centerline(s.driver_left_x + p, p, s.driver_left_x + p, s.height + p)
     front.centerline(s.driver_right_x + p, p, s.driver_right_x + p, s.height + p)
     front.centerline(p, cy, s.width + p, cy)
-    front.circle(
-        lx, cy, s.driver_cutout / 2, fill="none", stroke="#000", stroke_width=0.5
-    )
-    front.circle(
-        rx, cy, s.driver_cutout / 2, fill="none", stroke="#000", stroke_width=0.5
-    )
+    front.circle(lx, cy, s.driver_cutout / 2, fill="none", stroke="#000", stroke_width=0.5)
+    front.circle(rx, cy, s.driver_cutout / 2, fill="none", stroke="#000", stroke_width=0.5)
     front.circle(
         lx,
         cy,
@@ -256,12 +240,8 @@ def generate_subwoofer_orthographic() -> dict[str, OrthoView]:
     )
     front.section_mark(s.driver_left_x + p, p, "A")
     front.section_mark(s.driver_right_x + p, s.height + p, "B")
-    front.note(
-        5, s.height + p + 62, "Corte A-A / B-B: ver SUB-003", font_size=7, fill="#666"
-    )
-    front.note(
-        5, s.height + p + 71, "Usinagem frente: ver SUB-004", font_size=7, fill="#666"
-    )
+    front.note(5, s.height + p + 62, "Corte A-A / B-B: ver SUB-003", font_size=7, fill="#666")
+    front.note(5, s.height + p + 71, "Usinagem frente: ver SUB-004", font_size=7, fill="#666")
     front.note(5, s.height + p + 80, "Travessas: ver SUB-005", font_size=7, fill="#666")
 
     top = OrthoView("Vista Superior", s.depth + 40, s.width + 40)
@@ -312,9 +292,7 @@ def generate_subwoofer_orthographic() -> dict[str, OrthoView]:
     side.dim_v(p, p, s.height + p, f"{s.height:.0f}", offset=14)
 
     rear = OrthoView("Vista Traseira", s.width + 40, s.height + 40)
-    rear.rect(
-        p, p, s.width, s.height, rx=8, fill="#fafafa", stroke="#000", stroke_width=0.6
-    )
+    rear.rect(p, p, s.width, s.height, rx=8, fill="#fafafa", stroke="#000", stroke_width=0.6)
     rear.centerline(s.width / 2 + p, p, s.width / 2 + p, s.height + p)
     bx1 = p + s.chamber_width / 2
     bx2 = p + s.width - s.chamber_width / 2
