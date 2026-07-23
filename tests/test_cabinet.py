@@ -94,3 +94,63 @@ class TestSubwooferCabinet:
     def test_dividers_count(self, cab):
         dividers = [p for p in cab.panels if "ivis" in p.name]
         assert len(dividers) == 2
+
+
+class TestCenterCabinet:
+    @pytest.fixture
+    def cab(self):
+        from models.center import CenterCabinet
+
+        return CenterCabinet()
+
+    def test_panel_count(self, cab):
+        assert len(cab.panels) == 7
+
+    def test_internal_volume(self, cab):
+        expected = (
+            (cab.spec.internal_width * cab.spec.internal_height * cab.spec.internal_depth)
+            / 1_000_000
+        )
+        assert cab.internal_volume_liters == pytest.approx(expected, abs=0.01)
+
+    def test_3d_volume_positive(self, cab):
+        assert cab.cad_internal_volume_liters is not None
+        assert cab.cad_internal_volume_liters > 0
+        assert cab.cad_volume_liters > 0
+
+    def test_3d_volume_matches_formula(self, cab):
+        assert cab.cad_internal_volume_liters == pytest.approx(
+            cab.internal_volume_liters, abs=0.3
+        )
+
+    def test_mass_reasonable(self, cab):
+        mass = cab.estimate_weight_kg()
+        assert 4 < mass < 15
+
+    def test_mdf_area_positive(self, cab):
+        assert cab.total_mdf_area_m2 > 0.1
+
+    def test_build_3d_returns_solid(self, cab):
+        assert cab._solid_3d is not None
+        vol = cab._solid_3d.val().Volume()
+        assert vol > 0
+
+    def test_woofer_and_tweeter_on_front(self, cab):
+        front = [p for p in cab.panels if "Frente" in p.name]
+        assert len(front) == 2
+        assert all(len(p.cutouts) > 0 or len(p.recesses) > 0 for p in front)
+
+    def test_side_panels_height(self, cab):
+        sides = [p for p in cab.panels if "Lateral" in p.name]
+        assert len(sides) == 2
+        body_depth = cab.spec.depth - cab.spec.front
+        for s in sides:
+            assert s.height == body_depth
+
+    def test_internal_panels_fit_inside(self, cab):
+        s = cab.spec
+        top = [p for p in cab.panels if p.name == "Topo"][0]
+        assert top.width == s.internal_width
+        back = [p for p in cab.panels if p.name == "Fundo"][0]
+        assert back.width == s.internal_width
+        assert back.height == s.internal_height

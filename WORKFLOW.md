@@ -158,14 +158,20 @@ output/
 - [x] 64/64 testes | Pipeline `all` OK | 38 PDFs gerados | 5 commits git
 
 **Feito nesta sessão:**
-- [x] Push para `https://github.com/wsmalta/aurora.git` — 6 commits no `master`
-- [x] `_build_for_export` type-safe — levanta TypeError para CenterSpec
-- [x] Skip centro STEP com aviso no `sistema` command
+- [x] Push — 7 commits no `master` (GitHub: https://github.com/wsmalta/aurora)
+- [x] Modelo 3D do Canal Central (`build_center_3d` em `core/cad.py`)
+- [x] `CenterCabinet.build_3d()` agora retorna sólido CadQuery
+- [x] `_build_for_export` trata `CenterSpec` corretamente
+- [x] CI corrigido: branches `main` + `master`
+- [x] `test_step_stl_export` testa CenterSpec STEP/STL
+- [x] `test_sistema_command_runs` verifica center STEP
+- [x] `test_cad_3d_model` verifica `CenterCabinet._solid_3d is not None`
+- [x] 64/64 testes | `sistema` sem avisos | 3 STEPs gerados
 
 **Próxima sessão (sugerido):**
 1. Verificar CI no GitHub Actions
-2. Adicionar modelo 3D do Canal Central (`CenterCabinet.build_3d`)
-3. Release v0.4.0 (tag + GitHub Release)
+2. Release v0.4.0 (`git tag v0.4.0 && git push --tags`)
+3. Criar GitHub Release com changelog
 
 ---
 
