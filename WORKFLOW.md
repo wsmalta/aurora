@@ -157,10 +157,15 @@ output/
 - [x] `test_info_command_runs` corrigido — usa `monkeypatch` em vez de gravar no `output/` real
 - [x] 64/64 testes | Pipeline `all` OK | 38 PDFs gerados | 5 commits git
 
+**Feito nesta sessão:**
+- [x] Push para `https://github.com/wsmalta/aurora.git` — 6 commits no `master`
+- [x] `_build_for_export` type-safe — levanta TypeError para CenterSpec
+- [x] Skip centro STEP com aviso no `sistema` command
+
 **Próxima sessão (sugerido):**
-1. Push para repositório remoto (GitHub)
-2. Verificar CI no GitHub Actions
-3. Release v0.4.0
+1. Verificar CI no GitHub Actions
+2. Adicionar modelo 3D do Canal Central (`CenterCabinet.build_3d`)
+3. Release v0.4.0 (tag + GitHub Release)
 
 ---
 

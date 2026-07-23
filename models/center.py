@@ -56,9 +56,12 @@ class CenterCabinet(Cabinet):
         spec = spec or CenterSpec()
         super().__init__(name="Canal Central C-100", code="CEN", spec=spec)
         self.build_panels()
+        self._solid_3d = self.build_3d()
 
     def build_3d(self):
-        return None
+        from core.cad import build_center_3d
+
+        return build_center_3d(self.spec)
 
     def build_panels(self) -> None:
         s = self.spec

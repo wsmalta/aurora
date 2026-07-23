@@ -10,6 +10,7 @@ The box is centered at origin. Front face is at X=+depth/2, back face at X=-dept
 
 import cadquery as cq
 from config.master_spec import SatelliteSpec, SubwooferSpec
+from models.center import CenterSpec
 
 
 def build_satellite_3d(spec: SatelliteSpec) -> cq.Workplane:
@@ -60,11 +61,29 @@ def build_subwoofer_3d(spec: SubwooferSpec) -> cq.Workplane:
     return shell.union(divider)
 
 
+def build_center_3d(spec: CenterSpec) -> cq.Workplane:
+    d, w, h = spec.depth, spec.width, spec.height
+    ft, pt = spec.front, spec.panel
+
+    outer = cq.Workplane("XY").box(d, w, h)
+
+    inner_d = d - ft - pt
+    inner_w = w - 2 * pt
+    inner_h = h - 2 * pt
+    inner_cx = (pt - ft) / 2
+
+    inner = cq.Workplane("XY").box(inner_d, inner_w, inner_h).translate((inner_cx, 0, 0))
+
+    return outer.cut(inner)
+
+
 def _build_for_export(spec):
     if isinstance(spec, SubwooferSpec):
         return build_subwoofer_3d(spec)
     if isinstance(spec, SatelliteSpec):
         return build_satellite_3d(spec)
+    if isinstance(spec, CenterSpec):
+        return build_center_3d(spec)
     raise TypeError(f"No 3D model for {type(spec).__name__}")
 
 

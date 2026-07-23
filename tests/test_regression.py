@@ -158,7 +158,7 @@ def test_sistema_command_runs(tmp_path, monkeypatch):
     assert (combinado / "SISTEMA-007_relatorio_unificado.pdf").exists()
     assert (combinado / "SISTEMA-004_satelite.step").exists()
     assert (combinado / "SISTEMA-005_subwoofer.step").exists()
-    # SISTEMA-006_center.step is skipped — center has no 3D model yet
+    assert (combinado / "SISTEMA-006_center.step").exists()
 
 
 def test_gen_mem_generators():
@@ -205,7 +205,8 @@ def test_cad_3d_model():
         assert cab.cad_volume_liters > 0
 
     cen = CenterCabinet()
-    assert cen._solid_3d is None  # center has no 3D model yet
+    assert cen._solid_3d is not None
+    assert cen.cad_volume_liters > 0
 
 
 def test_center_cabinet():
@@ -294,9 +295,10 @@ def test_all_gen_mem_generators():
 
 
 def test_step_stl_export(tmp_path):
-    """STEP and STL export work for satellite and subwoofer."""
+    """STEP and STL export work for satellite, subwoofer, and center."""
     from core.cad import export_step, export_stl
     from config.master_spec import SatelliteSpec, SubwooferSpec
+    from models.center import CenterSpec
 
     step_path = str(tmp_path / "test.step")
     stl_path = str(tmp_path / "test.stl")
@@ -304,6 +306,13 @@ def test_step_stl_export(tmp_path):
     export_stl(SubwooferSpec(), stl_path)
     assert os.path.getsize(step_path) > 100
     assert os.path.getsize(stl_path) > 100
+
+    cen_step = str(tmp_path / "test_center.step")
+    cen_stl = str(tmp_path / "test_center.stl")
+    export_step(CenterSpec(), cen_step)
+    export_stl(CenterSpec(), cen_stl)
+    assert os.path.getsize(cen_step) > 100
+    assert os.path.getsize(cen_stl) > 100
 
 
 def test_satellite_pdf_generation(tmp_path):
