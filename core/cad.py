@@ -63,7 +63,9 @@ def build_subwoofer_3d(spec: SubwooferSpec) -> cq.Workplane:
 def _build_for_export(spec):
     if isinstance(spec, SubwooferSpec):
         return build_subwoofer_3d(spec)
-    return build_satellite_3d(spec)
+    if isinstance(spec, SatelliteSpec):
+        return build_satellite_3d(spec)
+    raise TypeError(f"No 3D model for {type(spec).__name__}")
 
 
 def export_step(spec, filepath: str) -> None:

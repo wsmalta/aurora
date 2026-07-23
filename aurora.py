@@ -462,7 +462,10 @@ def generate_combined_cut_plan():
 
     _step(sat1.spec, str(base / "SISTEMA-004_satelite.step"))
     _step(sub.spec, str(base / "SISTEMA-005_subwoofer.step"))
-    _step(cen.spec, str(base / "SISTEMA-006_center.step"))
+    try:
+        _step(cen.spec, str(base / "SISTEMA-006_center.step"))
+    except TypeError:
+        print("      [AVISO] Canal Central sem modelo 3D — STEP não gerado")
     print("      Modelos STEP salvos em output/combinado/")
 
     print("[SISTEMA] Gerando relatório técnico combinado...")
