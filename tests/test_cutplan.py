@@ -86,4 +86,6 @@ class TestCutPlan:
         plan = optimize(sat)
         svg = _render_cutplan_svg(plan, "TEST", interactive=False)
         assert "<svg" in svg
-        assert "drg-panel" not in svg
+        # drg-panel e data-* attributes now always present; non-interactive
+        # mode controls the wrapper's data-manual-mode instead.
+        assert "drg-panel" in svg

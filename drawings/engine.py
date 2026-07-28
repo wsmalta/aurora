@@ -6,11 +6,15 @@ Provides a DrawingContext that wraps ezdxf with:
   - High-level helpers for common CAD entities
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
-from typing import Self
+from typing import Self, TYPE_CHECKING
 from drawings.layers import LAYERS
 from drawings.title_block import TitleBlockData, draw_title_block
-from drawings.orthographic import OrthoView, DrawingElement
+
+if TYPE_CHECKING:
+    from drawings.orthographic import OrthoView, DrawingElement
 
 
 @dataclass

@@ -1,12 +1,16 @@
+from __future__ import annotations
+
 import os
 import math
 import re
-from typing import Optional
-from drawings.orthographic import OrthoView, DrawingElement as OrthoElement
-from drawings.sections import SectionView, DrawingElement as SectionElement
-from drawings.exploded import ExplodedView
+from typing import Optional, TYPE_CHECKING
 from exporters.output_config import DEFAULT_CONFIG
 from drawings.config import OrthoStyle, SectionStyle, ExplodedStyle, BaseDrawingStyle
+
+if TYPE_CHECKING:
+    from drawings.orthographic import OrthoView, DrawingElement as OrthoElement
+    from drawings.sections import SectionView, DrawingElement as SectionElement
+    from drawings.exploded import ExplodedView
 
 
 def _svg_styles() -> str:

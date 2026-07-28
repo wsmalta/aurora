@@ -266,7 +266,6 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
     margin = 10
     colors = style.colors
     panel_meta = []
-
     for sheet_idx, sheet in enumerate(plan.sheets):
         sw, sh = sheet.sheet_width, sheet.sheet_height
         scale = min((ca_w - margin) / sw, (ca_h - 5 - margin) / sh, 1.0)
@@ -297,19 +296,16 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
             ph = p.height * scale
             color = colors[pi % len(colors)]
 
-            rect = dwg.rect((px, py), (pw, ph), fill=color, fill_opacity=style.fill_opacity,
-                            stroke=color, stroke_width=style.stroke_width)
-            if interactive:
-                rect.attribs['class'] = 'drg-panel'
-            dwg.add(rect)
-            panel_meta.append((sheet_idx, pi, f"{ox:.1f}", f"{oy:.1f}", f"{scale:.4f}", f"{p.x}", f"{p.y}"))
-
+            g = dwg.g(transform=f"translate({px}, {py})")
+            g.attribs['class'] = 'drg-panel'
+            g.add(dwg.rect((0, 0), (pw, ph), fill=color, fill_opacity=style.fill_opacity,
+                           stroke=color, stroke_width=style.stroke_width))
             label = p.name
-            if style.show_labels and pw > 15 and ph > 5:
-                dwg.add(
+            if style.show_labels and pw > 25 and ph > 18:
+                g.add(
                     dwg.text(
                         label[:20],
-                        insert=(px + pw / 2, py + ph / 2),
+                        insert=(pw / 2, ph / 2 - 4),
                         text_anchor="middle",
                         dominant_baseline="central",
                         font_size=style.font_size_label,
@@ -317,6 +313,31 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
                         style="pointer-events: none;",
                     )
                 )
+                g.add(
+                    dwg.text(
+                        f"{p.width:.0f}×{p.height:.0f} mm",
+                        insert=(pw / 2, ph / 2 + 7),
+                        text_anchor="middle",
+                        dominant_baseline="central",
+                        font_size=style.font_size_label * 0.85,
+                        fill=color,
+                        style="pointer-events: none;",
+                    )
+                )
+            elif style.show_labels and pw > 15 and ph > 8:
+                g.add(
+                    dwg.text(
+                        label[:20],
+                        insert=(pw / 2, ph / 2),
+                        text_anchor="middle",
+                        dominant_baseline="central",
+                        font_size=style.font_size_label,
+                        fill=color,
+                        style="pointer-events: none;",
+                    )
+                )
+            dwg.add(g)
+            panel_meta.append((sheet_idx, pi, f"{ox:.1f}", f"{oy:.1f}", f"{scale:.4f}", str(p.x), str(p.y), str(p.width), str(p.height), str(sw), str(sh)))
 
         y_offset += display_h + style.sheet_spacing
         if y_offset > ca_h - 10:
@@ -351,15 +372,14 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
         )
 
     svg_str = dwg.tostring()
-    if interactive:
-        # assign unique attributes per panel via panel counter
-        count = 0
-        def _add_panel_attrs(m):
-            nonlocal count
-            s, i, ox, oy, sc, px, py = panel_meta[count]
-            count += 1
-            return f'<rect class="drg-panel" style="cursor:grab" data-sheet="{s}" data-idx="{i}" data-ox="{ox}" data-oy="{oy}" data-scale="{sc}" data-x="{px}" data-y="{py}"'
-        svg_str = re.sub(r'<rect class="drg-panel"', _add_panel_attrs, svg_str)
+    count = 0
+    def _add_panel_attrs(m):
+        nonlocal count
+        s, i, ox, oy, sc, px, py, pw, ph, sw, sh = panel_meta[count]
+        count += 1
+        tag = m.group(0)
+        return tag[:-1] + f' data-sheet="{s}" data-idx="{i}" data-ox="{ox}" data-oy="{oy}" data-scale="{sc}" data-x="{px}" data-y="{py}" data-width="{pw}" data-height="{ph}" data-sheet-width="{sw}" data-sheet-height="{sh}" >'
+    svg_str = re.sub(r'<g\s[^>]*class="drg-panel"[^>]*>', _add_panel_attrs, svg_str)
     return svg_str
 
 
