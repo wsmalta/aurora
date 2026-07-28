@@ -1372,27 +1372,23 @@ def configure_page():
         with ui.column().classes("flex-1 p-6 gap-4 overflow-hidden min-w-0"):
             with ui.row().classes("w-full items-center gap-1 flex-nowrap"):
                 with ui.tabs(on_change=lambda e: current_tab.__setitem__(0, e.value)).classes("flex-shrink-0") as tabs:
-                    ui.tab("Corte", icon="content_cut").tooltip("Planta de corte — nesting de painéis")
-                    ui.tab("Vistas", icon="visibility").tooltip("Vistas ortográficas do móvel")
-                    ui.tab("Cortes", icon="call_split").tooltip("Cortes transversais e longitudinais")
-                    ui.tab("Explodida", icon="open_in_full").tooltip("Vista explodida 3D")
-                    ui.tab("Técnico", icon="description").tooltip("Documentação técnica (em breve)")
+                    ui.tab("Corte", icon="content_cut").props('title="Planta de corte — nesting de painéis"')
+                    ui.tab("Vistas", icon="visibility").props('title="Vistas ortográficas do móvel"')
+                    ui.tab("Cortes", icon="call_split").props('title="Cortes transversais e longitudinais"')
+                    ui.tab("Explodida", icon="open_in_full").props('title="Vista explodida 3D"')
+                    ui.tab("Técnico", icon="description").props('title="Documentação técnica (em breve)"')
                 ui.button("MANUAL", icon="pan_tool",
-                          on_click=lambda: _call("manual")).props("flat dense color=black stack")\
-                    .classes("manual-btn")\
-                    .tooltip("Alternar modo manual — arrastar painéis individualmente")
+                          on_click=lambda: _call("manual")).props('flat dense color=black stack title="Alternar modo manual — arrastar painéis individualmente"')\
+                    .classes("manual-btn ml-6")
                 ui.button("CONFIG", icon="tune",
-                          on_click=lambda: _call("config")).props("flat dense color=black stack")\
-                    .tooltip("Abrir configurações de estilo")
+                          on_click=lambda: _call("config")).props('flat dense color=black stack title="Abrir configurações de estilo"')
                 ui.button("PREVIEW", icon="refresh",
-                          on_click=lambda: _call("preview")).props("flat dense color=black stack")\
-                    .tooltip("Atualizar pré-visualização")
+                          on_click=lambda: _call("preview")).props('flat dense color=black stack title="Atualizar pré-visualização"')
                 ui.button("SALVAR", icon="save",
-                          on_click=lambda: _call("perfil")).props("flat dense color=black stack")\
-                    .tooltip("Salvar estilo no perfil")
+                          on_click=lambda: _call("perfil")).props('flat dense color=black stack title="Salvar estilo no perfil"')
                 ui.button("ZOOM", icon="fit_screen",
                           on_click=lambda: ui.run_javascript("confViewerReset()"))\
-                    .props("flat dense color=black stack").tooltip("Resetar zoom/posição")
+                    .props('flat dense color=black stack title="Resetar zoom/posição"')
                 ui.label("").classes("w-[45px]")
                 _status_labels.clear()
                 refresh_preview = [None]
@@ -1609,7 +1605,7 @@ def viewer_page():
                     .props("label-always").classes("flex-1 viewer-zoom-slider")\
                     .on("update:model-value", lambda e: ui.run_javascript(f"viewerZoom({float(e.args):.2f})"))
                 ui.button(icon="fit_screen", on_click=lambda: ui.run_javascript("viewerReset()"))\
-                    .props("flat dense").tooltip("Resetar zoom/posição")
+                    .props('flat dense title="Resetar zoom/posição"')
                 ui.button("Navegar...", icon="folder_open",
                           on_click=_open_nav).props("outline")
             preview_card = ui.card().props("flat bordered").classes("w-full flex-1 overflow-hidden")\
