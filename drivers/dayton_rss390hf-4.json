@@ -1,0 +1,22 @@
+{
+  "key": "RSS390HF-4",
+  "manufacturer": "Dayton Audio",
+  "model": "RSS390HF-4",
+  "diameter": "15 in",
+  "fs": 18.0,
+  "qts": 0.42,
+  "qes": 0.46,
+  "qms": 5.0,
+  "vas": 251.0,
+  "sd_cm2": 855.0,
+  "xmax": 15.0,
+  "re": 3.0,
+  "le": 2.50,
+  "sensitivity": 87.0,
+  "power_rms": 600,
+  "impedance": 4,
+  "cone_material": "Aluminum",
+  "surround_material": "Rubber",
+  "frame_material": "Aluminum",
+  "notes": "Dayton Audio RSS390HF-4 — subwoofer 15\" alta excursão, graves profundos"
+}

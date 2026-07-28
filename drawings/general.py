@@ -12,6 +12,7 @@ from config.master_spec import (
     DIVIDER_THICKNESS,
 )
 from acoustic.calculator import DRIVERS, sealed_box
+from exporters.output_config import _SVG_FONTS as FONTS
 
 
 def _hr(view: OrthoView, x1: float, x2: float, y: float) -> None:
@@ -25,7 +26,7 @@ def _section(view: OrthoView, title: str, x: float, y: float, w: float = 380) ->
         x + 4,
         y + 7,
         title.upper(),
-        font_size=8,
+        font_size=FONTS.section_heading,
         font_weight="bold",
         fill="white",
         font_family="Courier New",
@@ -55,7 +56,7 @@ def _row(
     header: bool = False,
     rh: float = 9,
 ) -> float:
-    fs = 6.5 if header else 6
+    fs = FONTS.table_header if header else FONTS.table_cell
     fw = "bold" if header else "normal"
     fc = "#fff" if header else "#222"
     for i, (text, cw) in enumerate(zip(cols, col_widths)):
@@ -76,21 +77,21 @@ def _field(view: OrthoView, label: str, value: str, x: float, y: float, lw: floa
         x,
         y + 7,
         label,
-        font_size=7,
+        font_size=FONTS.note,
         font_weight="bold",
         fill="#222",
         font_family="Courier New",
     )
-    view.text(x + lw, y + 7, value, font_size=7, fill="#444", font_family="Courier New")
+    view.text(x + lw, y + 7, value, font_size=FONTS.note, fill="#444", font_family="Courier New")
     return y + 9
 
 
 # ── GEN-001 ──────────────────────────────────────────────────────────────────
 
 
-def generate_gen001() -> OrthoView:
-    ss = SatelliteSpec()
-    sw = SubwooferSpec()
+def generate_gen001(sat_spec=None, sub_spec=None, sat_driver_key="BOMBER6-100-4", sub_driver_key="BOMBER10-4") -> OrthoView:
+    ss = sat_spec if sat_spec is not None else SatelliteSpec()
+    sw = sub_spec if sub_spec is not None else SubwooferSpec()
     view = OrthoView("GEN-001 — Matriz Mestra de Dimensões", 400, 277)
 
     # Title at top
@@ -98,7 +99,7 @@ def generate_gen001() -> OrthoView:
         200,
         12,
         "MATRIZ MESTRA DE DIMENSOES — GEN-001",
-        font_size=11,
+        font_size=FONTS.gen_title,
         font_weight="bold",
         fill="#1a5276",
         text_anchor="middle",
@@ -108,7 +109,7 @@ def generate_gen001() -> OrthoView:
         200,
         20,
         "Fonte unica oficial para todas as dimensoes do projeto",
-        font_size=7,
+        font_size=FONTS.note,
         fill="#888",
         text_anchor="middle",
         font_family="Courier New",
@@ -117,7 +118,7 @@ def generate_gen001() -> OrthoView:
     # ── Left column: Satellite (x=10, width=188) ──────────────────────────
     RH = 7  # compact row height to fit all content in 277 mm
     y_l = 26
-    y_l = _section(view, "Satelite S-165", 10, y_l, w=188)
+    y_l = _section(view, f"Satelite ({DRIVERS[sat_driver_key].name})", 10, y_l, w=188)
     cw_l = [88, 40, 32, 28]
     y_l = _table_header(view, ["Descricao", "Valor", "Unidade", "ID"], 10, y_l, cw_l, w=188, rh=RH)
     for row in [
@@ -139,7 +140,7 @@ def generate_gen001() -> OrthoView:
 
     # ── Right column: Subwoofer + Materials (x=204, width=188) ────────────
     y_r = 26
-    y_r = _section(view, 'Subwoofer Dual 10"', 204, y_r, w=188)
+    y_r = _section(view, f'Subwoofer Dual 10" ({DRIVERS[sub_driver_key].name})', 204, y_r, w=188)
     cw_r = [88, 40, 32, 28]
     y_r = _table_header(view, ["Descricao", "Valor", "Unidade", "ID"], 204, y_r, cw_r, w=188, rh=RH)
     for row in [
@@ -157,7 +158,7 @@ def generate_gen001() -> OrthoView:
         ["Centro driver dir", f"{sw.driver_right_x:.0f}", "mm", "SUB-SPK-R-X"],
         ["CC drivers", f"{sw.driver_center_cc:.0f}", "mm", "SUB-SPK-CC"],
         ["Travessa altura", f"{sw.brace_height:.0f}", "mm", "SUB-BR-H"],
-        ["Travessa largura", f"{sw.brace_actual_width:.0f}", "mm", "SUB-BR-W"],
+        ["Travessa largura", f"{sw.brace_width:.0f}", "mm", "SUB-BR-W"],
     ]:
         y_r = _row(view, row, 204, y_r, cw_r, rh=RH)
 
@@ -183,7 +184,7 @@ def generate_gen002() -> OrthoView:
         200,
         12,
         "ESPECIFICACAO GERAL DE FABRICACAO — GEN-002",
-        font_size=11,
+        font_size=FONTS.gen_title,
         font_weight="bold",
         fill="#1a5276",
         text_anchor="middle",
@@ -197,7 +198,7 @@ def generate_gen002() -> OrthoView:
         "Densidade: 760 kg/m3. Classe E1. Mesmo lote para todo o projeto",
         'Compensacao de corte: usar fresa de 3.175 mm (1/8") diametro minimo',
     ]:
-        view.text(14, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New")
+        view.text(14, y + 6, f"- {r}", font_size=FONTS.note_bullet, fill="#222", font_family="Courier New")
         y += 8
     y += 2
 
@@ -207,7 +208,7 @@ def generate_gen002() -> OrthoView:
         "Bordas sem lascamento. Serra circular com dentes de metal duro",
         "Corte CNC preferencial. Se manual, guia reta obrigatoria",
     ]:
-        view.text(14, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New")
+        view.text(14, y + 6, f"- {r}", font_size=FONTS.note_bullet, fill="#222", font_family="Courier New")
         y += 8
     y += 2
 
@@ -218,7 +219,7 @@ def generate_gen002() -> OrthoView:
         "Sem pregos/grampos metalicos estruturais",
         "Excesso de cola removido imediatamente com pano umido",
     ]:
-        view.text(14, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New")
+        view.text(14, y + 6, f"- {r}", font_size=FONTS.note_bullet, fill="#222", font_family="Courier New")
         y += 8
     y += 2
 
@@ -230,7 +231,7 @@ def generate_gen002() -> OrthoView:
         "Arestas: quebrar levemente (~0.5 mm) antes da pintura",
         "Travessas: cantos internos arredondados (raio ≥ 15 mm)",
     ]:
-        view.text(14, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New")
+        view.text(14, y + 6, f"- {r}", font_size=FONTS.note_bullet, fill="#222", font_family="Courier New")
         y += 8
     y += 2
 
@@ -240,7 +241,7 @@ def generate_gen002() -> OrthoView:
         "Tinta PU preto acetinado, 2 demaos, 48 h de cura entre demaos",
         "Temperatura ambiente: 20-25 graus C. Umidade < 70%",
     ]:
-        view.text(14, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New")
+        view.text(14, y + 6, f"- {r}", font_size=FONTS.note_bullet, fill="#222", font_family="Courier New")
         y += 8
     y += 2
 
@@ -248,11 +249,11 @@ def generate_gen002() -> OrthoView:
     for r in [
         "Gabinete hermetico. Verificar estanqueidade apos montagem",
         "Parafusos: aco zincado, porcas-garra M5 para alto-falantes",
-        'Torque: 2.0 Nm (woofer 6.5"), 2.5 Nm (sub 10"), 1.0 Nm (tweeter)',
+        'Torque: 2.0 Nm (woofer 6"), 2.5 Nm (subwoofer 10"), 1.0 Nm (tweeter)',
         "Cabo interno: OFC 2.5 mm² (woofer/sub), 1.5 mm² (tweeter)",
         "Material absorvente: manta poliester 40 mm (topo, laterais, fundo)",
     ]:
-        view.text(14, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New")
+        view.text(14, y + 6, f"- {r}", font_size=FONTS.note_bullet, fill="#222", font_family="Courier New")
         y += 8
 
     return view
@@ -261,14 +262,19 @@ def generate_gen002() -> OrthoView:
 # ── GEN-003 ──────────────────────────────────────────────────────────────────
 
 
-def generate_gen003() -> OrthoView:
+def generate_gen003(sat_driver_key="BOMBER6-100-4", sub_driver_key="BOMBER10-4") -> OrthoView:
     view = OrthoView("GEN-003 — Lista Geral de Materiais (BOM)", 400, 277)
+    from config.master_spec import SatelliteSpec, SubwooferSpec
+    ss = SatelliteSpec()
+    sw = SubwooferSpec()
+    sat_drv = DRIVERS[sat_driver_key]
+    sub_drv = DRIVERS[sub_driver_key]
 
     view.text(
         200,
         12,
         "LISTA GERAL DE MATERIAIS — GEN-003",
-        font_size=11,
+        font_size=FONTS.gen_title,
         font_weight="bold",
         fill="#1a5276",
         text_anchor="middle",
@@ -286,7 +292,7 @@ def generate_gen003() -> OrthoView:
         ["Lateral SAT", "470x235x18", "4", "MDF Ultra", "Estrutural"],
         ["Topo SAT", "164x235x18", "2", "MDF Ultra", "Entre laterais"],
         ["Base SAT", "164x235x18", "2", "MDF Ultra", "Entre laterais"],
-        ["Travessa SAT", "164x160x18", "2", "MDF Ultra", "4 janelas"],
+        ["Travessa SAT", f"{ss.brace_width:.0f}x{ss.brace_height:.0f}x18", "2", "MDF Ultra", f"1 janela {ss.brace_window_w:.0f}x{ss.brace_window_h:.0f}"],
         ["Frente ext SUB", "620x420x18", "1", "MDF Ultra", "Rebaixos"],
         ["Frente int SUB", "620x420x18", "1", "MDF Ultra", "Furos+chanfro"],
         ["Fundo SUB", "584x384x18", "1", "MDF Ultra", "2 furos borne"],
@@ -294,7 +300,7 @@ def generate_gen003() -> OrthoView:
         ["Topo SUB", "584x340x18", "1", "MDF Ultra", "Entre laterais"],
         ["Base SUB", "584x340x18", "1", "MDF Ultra", "Entre laterais"],
         ["Divisoria A/B", "384x286x18", "2", "MDF Ultra", "Coladas=36mm"],
-        ["Travessa SUB", "274x70x18", "4", "MDF Ultra", "2 janelas"],
+        ["Travessa SUB", f"{sw.brace_width:.0f}x{sw.brace_height:.0f}x18", "4", "MDF Ultra", f"1 janela {sw.brace_window_w:.0f}x{sw.brace_window_h:.0f} — horizontal"],
     ]:
         y = _row(view, row, 14, y, cw, rh=7)
 
@@ -303,9 +309,9 @@ def generate_gen003() -> OrthoView:
     cw2 = [120, 110, 60, 90]
     y = _table_header(view, ["Componente", "Especificacao", "Qtde", "Obs"], 14, y, cw2, rh=7)
     for row in [
-        ['Woofer 6.5"', "Dayton Audio DC160-8", "2", "8 ohms"],
+        [f'Woofer 6" ({sat_drv.name})', sat_driver_key, "2", f'{sat_drv.power_rms}W RMS, {sat_drv.re:.1f} ohms'],
         ['Tweeter 1"', "Dome poliester", "2", "Compativel 2 vias"],
-        ['Subwoofer 10"', "Bomber Upgrade", "2", "350W RMS, 4 ohms"],
+        [f'Subwoofer 10" ({sub_drv.name})', sub_driver_key, "2", f'{sub_drv.power_rms}W RMS, {sub_drv.re:.1f} ohms'],
         ["Crossover", "Passivo 2 vias ~2.5 kHz", "2", "Sob encomenda"],
         ["Borne bananeira", "Duplo, prata/ouro", "4", "2 SAT + 2 SUB"],
         ["Cabo OFC", "2.5 mm2 (preto/vermelho)", "10 m", "Woofer/sub"],
@@ -339,7 +345,7 @@ def generate_gen004() -> OrthoView:
         200,
         12,
         "INDICE E CONTROLE DE REVISOES — GEN-004",
-        font_size=11,
+        font_size=FONTS.gen_title,
         font_weight="bold",
         fill="#1a5276",
         text_anchor="middle",
@@ -413,7 +419,7 @@ def generate_gen004() -> OrthoView:
         14,
         y + 6,
         "Proximo numero de revisao: B",
-        font_size=7,
+        font_size=FONTS.note,
         fill="#888",
         font_family="Courier New",
     )

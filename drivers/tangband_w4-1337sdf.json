@@ -1,0 +1,22 @@
+{
+  "key": "W4-1337SDF",
+  "manufacturer": "Tang Band",
+  "model": "W4-1337SDF",
+  "diameter": "4 in",
+  "fs": 70.0,
+  "qts": 0.42,
+  "qes": 0.46,
+  "qms": 4.5,
+  "vas": 4.1,
+  "sd_cm2": 57.0,
+  "xmax": 3.5,
+  "re": 6.0,
+  "le": 0.30,
+  "sensitivity": 84.0,
+  "power_rms": 25,
+  "impedance": 8,
+  "cone_material": "Paper",
+  "surround_material": "Foam",
+  "frame_material": "Steel",
+  "notes": "Tang Band W4-1337SDF — midrange 4\" para projetos compactos"
+}

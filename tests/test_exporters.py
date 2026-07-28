@@ -143,3 +143,99 @@ class TestReport:
         path = str(tmp_path / "system.pdf")
         generate_system_report(path)
         assert os.path.getsize(path) > 1000
+
+
+class TestDrawingStyles:
+    """Drawing style dataclasses serialize/deserialize correctly."""
+
+    def test_cutplan_style_defaults(self):
+        from drawings.config import CutPlanStyle
+
+        s = CutPlanStyle()
+        assert s.fill_opacity > 0
+        assert s.stroke_width > 0
+        assert s.margin > 0
+        assert len(s.colors) >= 5
+        assert s.color_scheme.lower() in ("default", "monotone", "pastel", "high_contrast")
+
+    def test_ortho_style_defaults(self):
+        from drawings.config import OrthoStyle
+
+        s = OrthoStyle()
+        assert s.spacing >= 0
+        assert s.scale > 0
+        assert s.pad >= 0
+        assert s.page_size in ("A3", "A4")
+        assert s.margin >= 0
+
+    def test_section_style_defaults(self):
+        from drawings.config import SectionStyle
+
+        s = SectionStyle()
+        assert s.columns >= 1
+        assert s.spacing >= 0
+        assert s.pad >= 0
+        assert s.page_size in ("A3", "A4")
+
+    def test_exploded_style_defaults(self):
+        from drawings.config import ExplodedStyle
+
+        s = ExplodedStyle()
+        assert s.pad >= 0
+        assert s.balloon_radius > 0
+        assert s.balloon_fill.startswith("#")
+
+    def test_technical_style_defaults(self):
+        from drawings.config import TechnicalStyle
+
+        s = TechnicalStyle()
+        assert s.table_header_bg.startswith("#")
+        assert s.section_bg.startswith("#")
+        assert s.body_text.startswith("#")
+
+    def test_cutplan_style_roundtrip(self):
+        from dataclasses import asdict
+        from drawings.config import CutPlanStyle
+
+        s1 = CutPlanStyle(fill_opacity=0.5, stroke_width=2.0, margin=20)
+        d = asdict(s1)
+        s2 = CutPlanStyle(**d)
+        assert s2.fill_opacity == 0.5
+        assert s2.stroke_width == 2.0
+        assert s2.margin == 20
+        assert s2.color_scheme == s1.color_scheme
+
+
+class TestSvgStyles:
+    """SVG generators accept optional style parameter."""
+
+    def test_ortho_svg_with_style(self):
+        from drawings.orthographic import generate_satellite_orthographic
+        from exporters.svg import svg_from_ortho
+        from drawings.config import OrthoStyle
+
+        view = generate_satellite_orthographic()
+        style = OrthoStyle(spacing=8, page_size="A4")
+        svg = svg_from_ortho(view, "TEST", style=style)
+        assert "<svg" in svg
+        assert "A4" in svg or "TEST" in svg
+
+    def test_section_svg_with_style(self):
+        from drawings.sections import generate_satellite_sections
+        from exporters.svg import svg_from_section
+        from drawings.config import SectionStyle
+
+        view = generate_satellite_sections()
+        style = SectionStyle(columns=1, spacing=30)
+        svg = svg_from_section(view, "CORTES", style=style)
+        assert "<svg" in svg
+
+    def test_exploded_svg_with_style(self):
+        from drawings.exploded import generate_satellite_exploded
+        from exporters.svg import svg_from_exploded
+        from drawings.config import ExplodedStyle
+
+        view = generate_satellite_exploded()
+        style = ExplodedStyle(pad=10, balloon_radius=6)
+        svg = svg_from_exploded(view, "EXPLODIDA", style=style)
+        assert "<svg" in svg

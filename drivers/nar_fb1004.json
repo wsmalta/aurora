@@ -1,0 +1,22 @@
+{
+  "key": "FB-1004",
+  "manufacturer": "Nar Audio",
+  "model": "1004-SW-2",
+  "diameter": "10 in",
+  "fs": 29.0,
+  "qts": 0.52,
+  "qes": 0.58,
+  "qms": 5.0,
+  "vas": 42.0,
+  "sd_cm2": 330.0,
+  "xmax": 10.0,
+  "re": 3.0,
+  "le": 2.00,
+  "sensitivity": 85.0,
+  "power_rms": 350,
+  "impedance": 4,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Steel",
+  "notes": "Nar Audio 1004-SW-2 — subwoofer 10\" versátil, bom para selada e reflex"
+}

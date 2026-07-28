@@ -1,0 +1,22 @@
+{
+  "key": "FE166NV",
+  "manufacturer": "Fostex",
+  "model": "FE166NV",
+  "diameter": "6.5 in",
+  "fs": 52.5,
+  "qts": 0.29,
+  "qes": 0.32,
+  "qms": 3.5,
+  "vas": 30.0,
+  "sd_cm2": 132.7,
+  "xmax": 2.5,
+  "re": 6.0,
+  "le": 0.30,
+  "sensitivity": 90.0,
+  "power_rms": 20,
+  "impedance": 8,
+  "cone_material": "Paper",
+  "surround_material": "Foam",
+  "frame_material": "Steel",
+  "notes": "Fostex FE166NV — full-range 6.5\" papel, alta sensibilidade, ideal para bass-reflex"
+}

@@ -1,0 +1,22 @@
+{
+  "key": "SB15NRXC30-8",
+  "manufacturer": "SB Acoustics",
+  "model": "SB15NRXC30-8",
+  "diameter": "5 in",
+  "fs": 37.5,
+  "qts": 0.35,
+  "qes": 0.38,
+  "qms": 4.5,
+  "vas": 19.4,
+  "sd_cm2": 82.0,
+  "xmax": 5.0,
+  "re": 6.0,
+  "le": 0.50,
+  "sensitivity": 87.0,
+  "power_rms": 50,
+  "impedance": 8,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Aluminum",
+  "notes": "SB Acoustics SB15NRXC30-8 — midwoofer 5\" cone papel, alta definição"
+}

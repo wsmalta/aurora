@@ -1,110 +1,149 @@
-"""PDF exporter — generates professional A3 technical drawings via ReportLab."""
-
 import os
-from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
-from reportlab.lib.colors import HexColor, black, grey, red, white
+from reportlab.lib.colors import HexColor, black, white
 
 from core.cabinet import Cabinet
 from exporters.bom import generate_bom
+from exporters.pdf_styles import (
+    PAGE_A3_W, PAGE_A3_H, PAGE_A4_W, PAGE_A4_H, LINE_HEIGHT, FONT_MONO, FONT_MONO_BOLD,
+    RED, GREY, LIGHT_GREY, MDF_COLOR, BLACK, BLUE, SOFT_YELLOW,
+    A3_MARGIN, A4_MARGIN, PAGE_BREAK_MARGIN, GAP, GRID,
+)
+from reportlab.lib.pagesizes import A3, A4, landscape
+from drawings.title_block import TitleBlockData, draw_pdf_stamp
+from drawings.layout_engine import A3_LAYOUT, A4_LAYOUT
+from exporters.fonts import use
+from exporters.table import Table, Column, TableRenderer
+from exporters.output_config import DEFAULT_CONFIG
 
-A3_W, A3_H = landscape(A3)
-MARGIN = 10 * mm
-STAMP_WIDTH = 130 * mm
-STAMP_HEIGHT = 60 * mm
+PAGE_SIZE = DEFAULT_CONFIG.page_size
+MARGIN = A3_MARGIN
+A3_W = PAGE_A3_W
+A3_H = PAGE_A3_H
+_LAYOUT = A3_LAYOUT
 
-RED = HexColor("#cc0000")
-GREY = HexColor("#999999")
-LIGHT_GREY = HexColor("#f0f0f0")
-MDF_COLOR = HexColor("#e8dcc8")
+
+def set_page_size(size: str = "A3") -> None:
+    global MARGIN, A3_W, A3_H, _LAYOUT, PAGE_SIZE
+    PAGE_SIZE = size
+    if size == "A4":
+        MARGIN = A4_MARGIN
+        A3_W = PAGE_A4_W
+        A3_H = PAGE_A4_H
+        _LAYOUT = A4_LAYOUT
+    else:
+        MARGIN = A3_MARGIN
+        A3_W = PAGE_A3_W
+        A3_H = PAGE_A3_H
+        _LAYOUT = A3_LAYOUT
+
+
+def advance(y: float, lines: int = 1) -> float:
+    return y - lines * LINE_HEIGHT
+
+
+def estimate_table_height(rows: list, header_lines: int = 2) -> float:
+    return (len(rows) + header_lines) * LINE_HEIGHT
+
+
+def _check_page_break(c: canvas.Canvas, y: float, margin: float = None) -> float:
+    if margin is None:
+        margin = PAGE_BREAK_MARGIN
+    if y < margin:
+        _draw_page_border(c)
+        tb = TitleBlockData()
+        draw_pdf_stamp(c, tb, A3_W)
+        c.showPage()
+        y = A3_H - MARGIN - 4 * GRID
+    return y
+
+
+def _check_page_break_table(c: canvas.Canvas, y: float, table_rows: list, row_height: float = None) -> float:
+    if row_height is None:
+        row_height = LINE_HEIGHT
+    total = len(table_rows) * row_height + 2 * LINE_HEIGHT
+    if y - total < PAGE_BREAK_MARGIN:
+        _draw_page_border(c)
+        tb = TitleBlockData()
+        draw_pdf_stamp(c, tb, A3_W)
+        c.showPage()
+        y = A3_H - MARGIN - 4 * GRID
+    return y
 
 
 def _draw_stamp(c: canvas.Canvas, code: str = "", scale: str = "1:1") -> None:
-    x = A3_W - MARGIN - STAMP_WIDTH
-    y = MARGIN
-    c.setStrokeColor(black)
-    c.setLineWidth(0.6)
-    c.rect(x, y, STAMP_WIDTH, STAMP_HEIGHT)
-    rows = [
-        ("PROJETO:", "AURORA 2.1"),
-        ("PRANCHA:", code),
-        ("REVISAO:", "A"),
-        ("ESCALA:", scale),
-        ("FORMATO:", "A3"),
-        ("UNIDADE:", "mm"),
-    ]
-    row_h = STAMP_HEIGHT / len(rows)
-    c.setFont("Courier-Bold", 6)
-    for i, (label, value) in enumerate(rows):
-        ry = y + i * row_h
-        if i > 0:
-            c.setStrokeColor(black)
-            c.setLineWidth(0.2)
-            c.line(x, ry, x + STAMP_WIDTH, ry)
-        c.drawString(x + 3, ry + row_h * 0.3, label)
-        c.setFont("Courier", 6)
-        c.drawString(x + STAMP_WIDTH * 0.45, ry + row_h * 0.3, value)
-        c.setFont("Courier-Bold", 6)
+    tb = TitleBlockData(drawing_number=code, scale=scale)
+    draw_pdf_stamp(c, tb, A3_W)
 
 
 def _draw_page_border(c: canvas.Canvas) -> None:
     c.setStrokeColor(black)
     c.setLineWidth(0.5)
     c.rect(MARGIN, MARGIN, A3_W - 2 * MARGIN, A3_H - 2 * MARGIN)
-    c.setStrokeColor(grey)
-    c.setLineWidth(0.2)
-    c.rect(
-        MARGIN + 5 * mm, MARGIN + 5 * mm, A3_W - 2 * MARGIN - 10 * mm, A3_H - 2 * MARGIN - 10 * mm
-    )
 
 
-def _draw_sheet_title(c: canvas.Canvas, text: str, subtitle: str = "") -> None:
-    c.setFont("Courier-Bold", 18)
-    c.drawCentredString(A3_W / 2, A3_H - 25 * mm, text)
+def _draw_sheet_title(c: canvas.Canvas, text: str, subtitle: str = "",
+                      title_color=None, subtitle_color=None) -> None:
+    if title_color:
+        use.raw(c, FONT_MONO_BOLD, 16, title_color)
+    else:
+        use.title(c)
+    c.drawCentredString(A3_W / 2, A3_H - 5 * GRID, text)
     if subtitle:
-        c.setFont("Courier", 10)
-        c.drawCentredString(A3_W / 2, A3_H - 35 * mm, subtitle)
+        if subtitle_color:
+            use.raw(c, FONT_MONO, 12, subtitle_color)
+        else:
+            use.subtitle(c)
+        c.drawCentredString(A3_W / 2, A3_H - 7 * GRID, subtitle)
 
 
-def generate_cutlist_pdf(cabinet: Cabinet, filepath: str) -> None:
+def _make_canvas(filepath: str) -> canvas.Canvas:
+    ps = landscape(A4) if PAGE_SIZE == "A4" else landscape(A3)
+    return canvas.Canvas(filepath, pagesize=ps)
+
+
+def generate_cutlist_pdf(cabinet: Cabinet, filepath: str, project_name: str = "PROJETO AURORA 2.1") -> None:
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
-    c = canvas.Canvas(filepath, pagesize=landscape(A3))
+    c = _make_canvas(filepath)
     _draw_page_border(c)
-    _draw_sheet_title(c, f"{cabinet.code} — LISTA DE CORTE", f"PROJETO AURORA 2.1 — {cabinet.name}")
+    _draw_sheet_title(c, f"{cabinet.code} — LISTA DE CORTE", f"{project_name} — {cabinet.name}")
 
-    rows = generate_bom(cabinet)
-    c.setFont("Courier-Bold", 7)
-    x0 = MARGIN + 8 * mm
-    y_start = A3_H - 55 * mm
-    y = y_start
-    headers = ["CODIGO", "PECA", "QTD", "DIMENSOES (mm)", "OBSERVACOES"]
-    col_widths = [180, 600, 80, 500, 500]
-    for i, h in enumerate(headers):
-        c.drawString(x0 + sum(col_widths[:i]), y, h)
-    c.setStrokeColor(black)
-    c.setLineWidth(0.3)
-    c.line(x0, y - 3, x0 + sum(col_widths), y - 3)
-    y -= 12
+    rows_data = generate_bom(cabinet)
+    x0 = MARGIN + GAP
+    y = A3_H - 11 * GRID
 
-    c.setFont("Courier", 6.5)
-    for r in rows:
-        dims = f"{r['width']:.0f}x{r['height']:.0f}x{r['thickness']:.0f}"
-        vals = [r["code"], r["name"], str(r["qty"]), dims, r["notes"]]
-        for i, v in enumerate(vals):
-            c.drawString(x0 + sum(col_widths[:i]), y, v)
-        y -= 9
-        if y < 35 * mm:
-            c.showPage()
-            _draw_page_border(c)
-            y = A3_H - 40 * mm
+    table = Table(
+        columns=[
+            Column("CODIGO", 180),
+            Column("PECA", 600),
+            Column("QTD", 80),
+            Column("DIMENSOES (mm)", 500),
+            Column("OBSERVACOES", 500),
+        ],
+        rows=[
+            [
+                r["code"],
+                r["name"],
+                str(r["qty"]),
+                f"{r['width']:.0f}x{r['height']:.0f}x{r['thickness']:.0f}",
+                r["notes"],
+            ]
+            for r in rows_data
+        ],
+    )
+    y = _check_page_break_table(c, y, rows_data)
+    tr = TableRenderer(c, x0, y)
+    tr.draw(table)
+    y = tr.y
 
-    y -= 15
-    c.setFont("Courier-Bold", 8)
+    y = _check_page_break(c, y)
+    y = advance(y, 3)
+    use.body_bold(c, 9)
     c.drawString(x0, y, f"Area total de MDF: {cabinet.total_mdf_area_m2:.2f} m2")
-    y -= 10
+    y = advance(y, 2)
     c.drawString(x0, y, f"Massa estimada do MDF: {cabinet.total_mdf_mass_kg:.1f} kg")
-    y -= 10
+    y = advance(y, 2)
     c.drawString(x0, y, f"Massa total estimada: {cabinet.estimate_weight_kg():.1f} kg")
 
     _draw_stamp(c, code=f"{cabinet.code}-007", scale="N/A")
@@ -113,26 +152,17 @@ def generate_cutlist_pdf(cabinet: Cabinet, filepath: str) -> None:
 
 
 def generate_document_pdf(
-    view, filepath: str, code: str = "", title: str = "", subtitle: str = "", scale: str = "N/A"
+    view, filepath: str, code: str = "", title: str = "", subtitle: str = "", scale: str = "N/A",
+    title_color=None, subtitle_color=None,
 ) -> None:
-    """Render any OrthoView-based document into an A3 PDF with border and stamp."""
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
-    c = canvas.Canvas(filepath, pagesize=landscape(A3))
+    c = _make_canvas(filepath)
     _draw_page_border(c)
     if title:
-        _draw_sheet_title(c, title, subtitle)
+        _draw_sheet_title(c, title, subtitle, title_color, subtitle_color)
 
-    content_x = MARGIN + 8 * mm
-    content_y = STAMP_HEIGHT + 15 * mm
-    content_w = A3_W - 2 * MARGIN - 2 * 8 * mm
-    content_h = A3_H - content_y - MARGIN - 15 * mm - 8 * mm
-
-    vscale = min(content_w / view.width, content_h / view.height, 1.0)
-    vscale = max(vscale, 0.01)
-    scale_f = vscale * mm
-
-    ox = content_x + (content_w - view.width * scale_f) / 2
-    oy = content_y + (content_h - view.height * scale_f) / 2
+    scale_f = _LAYOUT.compute_scale(view.width, view.height) * mm
+    ox, oy = _LAYOUT.center_offset(view.width, view.height, scale_f)
 
     c.saveState()
     c.translate(ox, oy)
@@ -153,17 +183,16 @@ def generate_combined_views_pdf(
     scale: str = "1:1",
     cols: int = 2,
 ) -> None:
-    """Render multiple views (OrthoView/SectionView/ExplodedView) into one A3 PDF page."""
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
-    c = canvas.Canvas(filepath, pagesize=landscape(A3))
+    c = _make_canvas(filepath)
     _draw_page_border(c)
     if title:
         _draw_sheet_title(c, title, subtitle)
 
-    content_x = MARGIN + 8 * mm
-    content_y = STAMP_HEIGHT + 15 * mm
-    content_w = A3_W - 2 * MARGIN - 2 * 8 * mm
-    content_h = A3_H - content_y - MARGIN - 15 * mm - 8 * mm
+    cw = _LAYOUT.content_w
+    ch = _LAYOUT.content_h
+    cx = _LAYOUT.content_x
+    cy = _LAYOUT.content_y
 
     vw_list = [v.width for v in views.values()]
     vh_list = [v.height for v in views.values()]
@@ -172,12 +201,12 @@ def generate_combined_views_pdf(
     n = len(views)
     ncols = min(n, cols)
     rows_layout = (n + ncols - 1) // ncols
-    spacing = 8 * mm
+    spacing = GAP
 
     total_w = ncols * max_vw + (ncols - 1) * 8
     scale_mm = min(
-        content_w / (total_w * mm),
-        content_h / ((rows_layout * max_vh + (rows_layout - 1) * 8) * mm),
+        cw / (total_w * mm),
+        ch / ((rows_layout * max_vh + (rows_layout - 1) * 8) * mm),
         1.0,
     )
     scale_mm = max(scale_mm, 0.01)
@@ -188,15 +217,15 @@ def generate_combined_views_pdf(
         view = views[name]
         col = idx % ncols
         row = idx // ncols
-        ox = content_x + col * (max_vw * scale_f + spacing)
-        oy = content_y + (rows_layout - 1 - row) * (max_vh * scale_f + spacing)
+        ox = cx + col * (max_vw * scale_f + spacing)
+        oy = cy + (rows_layout - 1 - row) * (max_vh * scale_f + spacing)
 
         c.saveState()
         c.translate(ox, oy)
         _draw_view_on_canvas(c, view, scale_f)
         c.restoreState()
 
-        c.setFont("Courier-Bold", 8)
+        use.body_bold(c, 8)
         label_x = ox + view.width * scale_f / 2
         label_y = oy + view.height * scale_f + 3
         c.drawCentredString(label_x, label_y, view.name)
@@ -206,23 +235,22 @@ def generate_combined_views_pdf(
     c.save()
 
 
-def generate_cutplan_pdf(cabinet: Cabinet, plan, filepath: str, code: str = "") -> None:
-    """Render a cut plan summary as a single A3 PDF page."""
+def generate_cutplan_pdf(cabinet: Cabinet, plan, filepath: str, code: str = "", project_name: str = "PROJETO AURORA 2.1") -> None:
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
-    c = canvas.Canvas(filepath, pagesize=landscape(A3))
+    c = _make_canvas(filepath)
     _draw_page_border(c)
     title = f"{code} — PLANTA DE CORTE"
-    subtitle = f"PROJETO AURORA 2.1 — {cabinet.name}"
+    subtitle = f"{project_name} — {cabinet.name}"
     _draw_sheet_title(c, title, subtitle)
 
-    x = MARGIN + 10 * mm
-    y = A3_H - MARGIN - 20 * mm
+    x = MARGIN + 2 * GRID
+    y = A3_H - MARGIN - 4 * GRID
 
-    c.setFont("Courier-Bold", 10)
+    use.heading(c)
     c.drawString(x, y, "RESUMO DO PLANO DE CORTE")
-    y -= 8 * mm
+    y = advance(y, 2)
 
-    c.setFont("Courier", 8)
+    use.body(c, 9)
     for row in [
         f"Chapa: {plan.stock_width:.0f} x {plan.stock_height:.0f} mm",
         f"Chapas necessarias: {plan.sheet_count}",
@@ -230,33 +258,37 @@ def generate_cutplan_pdf(cabinet: Cabinet, plan, filepath: str, code: str = "") 
         f"Aproveitamento: {plan.utilization:.1%}",
         f"Perda: {plan.waste_m2:.2f} m2 ({plan.waste_percent:.1f}%)",
     ]:
+        y = _check_page_break(c, y)
         c.drawString(x, y, row)
-        y -= 6 * mm
+        y = advance(y, 1.5)
 
-    y -= 4 * mm
-    c.setFont("Courier-Bold", 10)
+    y = _check_page_break(c, y)
+    y = advance(y, 1)
+    use.heading(c)
     c.drawString(x, y, "LISTA DE PECAS")
-    y -= 6 * mm
+    y = advance(y, 2)
 
-    c.setFont("Courier", 6.5)
-    headers = ["Peca", "Dimensoes (mm)", "Qtd", "Area (m2)"]
-    for i, h in enumerate(headers):
-        c.drawString(x + i * 60, y, h)
-    y -= 4 * mm
-    c.line(x, y, x + 240, y)
-    y -= 3 * mm
-
-    for p in cabinet.panels:
-        dims = f"{p.width:.0f}x{p.height:.0f}x{p.thickness:.0f}"
-        c.drawString(x, y, p.name[:30])
-        c.drawString(x + 60, y, dims)
-        c.drawString(x + 130, y, str(p.quantity))
-        c.drawString(x + 170, y, f"{p.area_m2 * p.quantity:.3f}")
-        y -= 4 * mm
-        if y < 35 * mm:
-            c.showPage()
-            _draw_page_border(c)
-            y = A3_H - 40 * mm
+    table = Table(
+        columns=[
+            Column("Peca", 120),
+            Column("Dimensoes (mm)", 70),
+            Column("Qtd", 40),
+            Column("Area (m2)", 70),
+        ],
+        rows=[
+            [
+                p.name[:30],
+                f"{p.width:.0f}x{p.height:.0f}x{p.thickness:.0f}",
+                str(p.quantity),
+                f"{p.area_m2 * p.quantity:.3f}",
+            ]
+            for p in cabinet.panels
+        ],
+    )
+    y = _check_page_break_table(c, y, cabinet.panels)
+    tr = TableRenderer(c, x, y)
+    tr.draw(table)
+    y = tr.y
 
     _draw_stamp(c, code=code, scale="N/A")
     c.showPage()
@@ -264,26 +296,27 @@ def generate_cutplan_pdf(cabinet: Cabinet, plan, filepath: str, code: str = "") 
 
 
 def generate_response_pdf(
-    driver_data, volume_liters: float, filepath: str, code: str = "", cabinet_name: str = ""
+    driver_data, volume_liters: float, filepath: str, code: str = "", cabinet_name: str = "", project_name: str = "PROJETO AURORA 2.1"
 ) -> None:
-    """Render frequency response data as a simple A3 PDF page."""
     from acoustic.calculator import sealed_box, frequency_response
 
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     ac_r = sealed_box(driver_data, volume_liters)
     curve = frequency_response(ac_r, f_start=10, f_end=500, points=60)
-    c = canvas.Canvas(filepath, pagesize=landscape(A3))
+    c = _make_canvas(filepath)
     _draw_page_border(c)
     title = f"{code} — RESPOSTA EM FREQUENCIA"
-    _draw_sheet_title(c, title, f"PROJETO AURORA 2.1 — {cabinet_name}")
+    _draw_sheet_title(c, title, f"{project_name} — {cabinet_name}")
 
-    x = MARGIN + 10 * mm
-    y = A3_H - MARGIN - 20 * mm
+    x_left = MARGIN + 2 * GRID
+    x_right = x_left + 290
+    y0 = A3_H - MARGIN - 4 * GRID - 48
 
-    c.setFont("Courier-Bold", 10)
-    c.drawString(x, y, "PARAMETROS DO SISTEMA")
-    y -= 7 * mm
-    c.setFont("Courier", 8)
+    # ── Left column: system parameters ──────────────────────────────────────
+    use.heading(c)
+    c.drawString(x_left, y0, "PARAMETROS DO SISTEMA")
+    y = advance(y0, 2)
+    use.body(c, 9)
     for row in [
         f"Driver: {driver_data.name}",
         f"Volume: {volume_liters:.1f} L",
@@ -292,67 +325,65 @@ def generate_response_pdf(
         f"F3: {ac_r.f3:.1f} Hz",
         f"Alinhamento: {ac_r.alignment}",
     ]:
-        c.drawString(x, y, row)
-        y -= 5 * mm
+        c.drawString(x_left, y, row)
+        y = advance(y, 1.8)
 
-    y -= 4 * mm
-    c.setFont("Courier-Bold", 10)
-    c.drawString(x, y, "RESPOSTA EM FREQUENCIA (10 Hz - 500 Hz)")
-    y -= 6 * mm
-    c.setFont("Courier", 6.5)
-    cols_x = [x, x + 80, x + 160]
-    c.drawString(cols_x[0], y, "Freq (Hz)")
-    c.drawString(cols_x[1], y, "SPL (dB)")
-    c.drawString(cols_x[2], y, "Freq (Hz)")
-    c.drawString(cols_x[1] + 80, y, "SPL (dB)")
-    y -= 4 * mm
-    c.line(x, y, cols_x[2] + 80, y)
-    y -= 3 * mm
-
+    # ── Right column: frequency table ──────────────────────────────────────
     half = len(curve) // 2
+    freq_rows = []
     for i in range(half):
         f1, spl1 = curve[i]
-        f2, spl2 = curve[half + i] if half + i < len(curve) else (0, 0)
-        c.drawString(cols_x[0], y, f"{f1:.0f}")
-        c.drawString(cols_x[1], y, f"{spl1:.1f}")
-        if f2:
-            c.drawString(cols_x[2], y, f"{f2:.0f}")
-            c.drawString(cols_x[1] + 80, y, f"{spl2:.1f}")
-        y -= 3.5 * mm
+        f2, spl2 = curve[half + i] if half + i < len(curve) else ("", "")
+        freq_rows.append([f"{f1:.0f}", f"{spl1:.1f}", f"{f2:.0f}", f"{spl2:.1f}" if f2 else ""])
+
+    use.heading(c)
+    c.drawString(x_right, y0, "RESPOSTA EM FREQUENCIA (10 Hz - 500 Hz)")
+    y2 = advance(y0, 2)
+
+    table = Table(
+        columns=[
+            Column("Freq (Hz)", 27, align="right"),
+            Column("SPL (dB)", 27, align="right"),
+            Column("Freq (Hz)", 27, align="right"),
+            Column("SPL (dB)", 27, align="right"),
+        ],
+        rows=freq_rows,
+    )
+    tr = TableRenderer(c, x_right, y2, row_height=3.5 * mm)
+    tr.draw(table)
 
     _draw_stamp(c, code=code, scale="N/A")
     c.showPage()
     c.save()
 
 
-def generate_orthographic_pdf(cabinet: Cabinet, filepath: str, views_data: dict) -> None:
+def generate_orthographic_pdf(cabinet: Cabinet, filepath: str, views_data: dict, project_name: str = "PROJETO AURORA 2.1", material: str = "MDF Ultra Premium 18 mm") -> None:
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
-    c = canvas.Canvas(filepath, pagesize=landscape(A3))
+    c = _make_canvas(filepath)
     _draw_page_border(c)
 
     title = f"{cabinet.code} — VISTAS ORTOGRAFICAS"
-    subtitle = f"PROJETO AURORA 2.1 — {cabinet.name}"
+    subtitle = f"{project_name} — {cabinet.name}"
     _draw_sheet_title(c, title, subtitle)
 
-    content_x = MARGIN + 8 * mm
-    content_y = STAMP_HEIGHT + 15 * mm
-    content_w = A3_W - 2 * MARGIN - 2 * 8 * mm
-    content_h = A3_H - content_y - MARGIN - 15 * mm - 8 * mm
+    cw = _LAYOUT.content_w
+    ch = _LAYOUT.content_h
+    cx = _LAYOUT.content_x
+    cy = _LAYOUT.content_y
 
+    row_gap = 14 * mm
     vw_list = [v.width for v in views_data.values()]
     vh_list = [v.height for v in views_data.values()]
     max_vw = max(vw_list)
     max_vh = max(vh_list)
     n = len(views_data)
-    cols = min(n, 2)
-    rows_layout = (n + cols - 1) // cols
-    spacing_mm = 8
-    spacing = spacing_mm * mm
+    ncols = min(n, 2)
+    rows_layout = (n + ncols - 1) // ncols
 
-    total_w_mm = cols * max_vw + (cols - 1) * spacing_mm
-    scale_mm = min((content_w / mm) / total_w_mm, 1.0)
+    total_w_mm = ncols * max_vw + (ncols - 1) * GAP / mm
+    scale_mm = min((cw / mm) / total_w_mm, 1.0)
     scale_mm = min(
-        scale_mm, ((content_h / mm) - (rows_layout - 1) * spacing_mm) / (rows_layout * max_vh)
+        scale_mm, ((ch / mm) - (rows_layout - 1) * row_gap / mm) / (rows_layout * max_vh)
     )
     scale_mm = max(scale_mm, 0.01)
     scale = scale_mm * mm
@@ -362,33 +393,33 @@ def generate_orthographic_pdf(cabinet: Cabinet, filepath: str, views_data: dict)
 
     for idx, name in enumerate(available):
         view = views_data[name]
-        col = idx % cols
-        row = idx // cols
-        ox = content_x + col * (max_vw * scale + spacing)
-        oy = content_y + (rows_layout - 1 - row) * (max_vh * scale + spacing)
+        col = idx % ncols
+        row = idx // ncols
+        ox = cx + col * (max_vw * scale + GAP)
+        oy = cy + (rows_layout - 1 - row) * (max_vh * scale + row_gap)
 
         c.saveState()
         c.translate(ox, oy)
         _draw_view_on_canvas(c, view, scale)
         c.restoreState()
 
-        c.setFont("Courier-Bold", 8)
+        use.body_bold(c, 8)
         label_x = ox + view.width * scale / 2
         label_y = oy + view.height * scale + 3
         c.drawCentredString(label_x, label_y, view.name)
 
     spec = cabinet.spec
-    notes_y = content_y - 3 * mm
-    c.setFont("Courier-Bold", 8)
-    c.drawString(MARGIN + 8 * mm, notes_y, "NOTAS TECNICAS:")
-    c.setFont("Courier", 7)
+    notes_y = cy - 6 * mm
+    use.body_bold(c, 8)
+    c.drawString(MARGIN + GAP, notes_y, "NOTAS TECNICAS:")
+    use.note(c)
     note_lines = [
-        f"MDF Ultra Premium 18 mm | Frente dupla: {spec.front:.0f} mm",
+        f"{material} | Frente dupla: {spec.front:.0f} mm",
         f"Unidade: mm | Tolerancia geral: +/- 0.3 mm | Esquadro: +/- 0.5 mm",
         f"ESTA PRANCHA SUBSTITUI QUALQUER VERSAO ANTERIOR",
     ]
     for i, line in enumerate(note_lines):
-        c.drawString(MARGIN + 8 * mm, notes_y - 10 - i * 8, line)
+        c.drawString(MARGIN + GAP, notes_y - 10 - i * 9, line)
 
     _draw_stamp(c, code=f"{cabinet.code}-002", scale="1:2")
     c.showPage()
@@ -410,15 +441,18 @@ def _draw_view_on_canvas(c: canvas.Canvas, view, scale: float) -> None:
             fill = p.get("fill", "none")
             stroke = p.get("stroke", "#000")
             sw = float(p.get("stroke_width", 0.5))
-            c.setStrokeColor(HexColor(stroke) if stroke.startswith("#") else black)
             if fill == "#fafafa":
                 c.setFillColor(LIGHT_GREY)
             elif fill == "#e8dcc8" or fill.startswith("url(#"):
                 c.setFillColor(MDF_COLOR)
             else:
                 c.setFillColor(HexColor(fill) if fill.startswith("#") else white)
-            c.setLineWidth(sw)
-            c.rect(x, y, w, h, fill=1, stroke=1)
+            if stroke != "none":
+                c.setStrokeColor(HexColor(stroke) if stroke.startswith("#") else black)
+                c.setLineWidth(sw)
+                c.rect(x, y, w, h, fill=1, stroke=1)
+            else:
+                c.rect(x, y, w, h, fill=1, stroke=0)
 
         elif t == "circle":
             cx = p["cx"] * scale
@@ -454,7 +488,7 @@ def _draw_view_on_canvas(c: canvas.Canvas, view, scale: float) -> None:
             text = p.get("text", "")
             fs = int(p.get("font_size", 10))
             fill = p.get("fill", "#000")
-            c.setFont("Courier", max(fs - 2, 6))
+            use.raw(c, FONT_MONO, fs)
             c.setFillColor(HexColor(fill) if fill.startswith("#") else black)
             if p.get("text_anchor") == "middle":
                 c.drawCentredString(x, y, text)

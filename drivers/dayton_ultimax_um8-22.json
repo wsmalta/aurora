@@ -1,0 +1,22 @@
+{
+  "key": "UM8-22",
+  "manufacturer": "Dayton Audio",
+  "model": "Ultimax UM8-22",
+  "diameter": "8 in",
+  "fs": 31.6,
+  "qts": 0.43,
+  "qes": 0.47,
+  "qms": 5.0,
+  "vas": 14.2,
+  "sd_cm2": 211.2,
+  "xmax": 11.0,
+  "re": 3.0,
+  "le": 1.20,
+  "sensitivity": 83.0,
+  "power_rms": 250,
+  "impedance": 4,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Steel",
+  "notes": "Dayton Audio Ultimax UM8-22 — subwoofer 8\" alta excursão, referência home theater compacto"
+}

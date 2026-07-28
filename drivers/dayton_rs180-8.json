@@ -1,0 +1,22 @@
+{
+  "key": "RS180-8",
+  "manufacturer": "Dayton Audio",
+  "model": "RS180-8",
+  "diameter": "7 in",
+  "fs": 35.7,
+  "qts": 0.31,
+  "qes": 0.33,
+  "qms": 4.0,
+  "vas": 24.3,
+  "sd_cm2": 124.7,
+  "xmax": 5.5,
+  "re": 6.2,
+  "le": 0.65,
+  "sensitivity": 88.0,
+  "power_rms": 60,
+  "impedance": 8,
+  "cone_material": "Polypropylene",
+  "surround_material": "Rubber",
+  "frame_material": "Steel",
+  "notes": "Dayton Audio RS180-8 — woofer 7\" referência, baixa distorção"
+}

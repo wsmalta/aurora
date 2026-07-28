@@ -6,6 +6,7 @@ Volume III: technical specs, materials, wiring, positioning, QA/QC.
 from drawings.orthographic import OrthoView
 from config.master_spec import SatelliteSpec, SubwooferSpec
 from acoustic.calculator import DRIVERS, sealed_box
+from exporters.output_config import _SVG_FONTS as FONTS
 
 # ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -16,7 +17,7 @@ def _header(view: OrthoView, w: float, title: str) -> None:
         w / 2,
         12,
         title,
-        font_size=12,
+        font_size=FONTS.memorial_title,
         font_weight="bold",
         fill="#1a5276",
         text_anchor="middle",
@@ -41,12 +42,12 @@ def _field(
         x,
         y + 7,
         label,
-        font_size=7.5,
+        font_size=FONTS.field_label,
         font_weight="bold",
         fill="#222",
         font_family="Courier New",
     )
-    view.text(x + lw, y + 7, value, font_size=7.5, fill="#444", font_family="Courier New")
+    view.text(x + lw, y + 7, value, font_size=FONTS.field_label, fill="#444", font_family="Courier New")
     return y + rh
 
 
@@ -57,7 +58,7 @@ def _section(view: OrthoView, title: str, x: float, y: float, w: float = 380) ->
         x + 4,
         y + 7,
         title.upper(),
-        font_size=8,
+        font_size=FONTS.section_heading,
         font_weight="bold",
         fill="white",
         font_family="Courier New",
@@ -74,7 +75,7 @@ def _table_row(
     header: bool = False,
     rh: float = 9,
 ) -> float:
-    fs = 6.5 if header else 6
+    fs = FONTS.table_header if header else FONTS.table_cell
     fw = "bold" if header else "normal"
     fc = "#fff" if header else "#222"
     for i, (text, cw) in enumerate(zip(cols, col_widths)):
@@ -106,11 +107,11 @@ def _table_header(
 # ── MEM-001 ──────────────────────────────────────────────────────────────────
 
 
-def generate_mem001() -> OrthoView:
-    ss = SatelliteSpec()
-    sw = SubwooferSpec()
-    ds = DRIVERS["DC160-8"]
-    dw = DRIVERS["DCS255-4"]
+def generate_mem001(sat_spec=None, sub_spec=None, sat_driver_key="BOMBER6-100-4", sub_driver_key="BOMBER10-4", project_name="Aurora 2.1", project_subtitle="Sistema Hi-Fi 2.1 Passivo", material_name="MDF Ultra Premium 18 mm (760 kg/m3)", finish="PU Preto Acetinado") -> OrthoView:
+    ss = sat_spec if sat_spec is not None else SatelliteSpec()
+    sw = sub_spec if sub_spec is not None else SubwooferSpec()
+    ds = DRIVERS[sat_driver_key]
+    dw = DRIVERS[sub_driver_key]
     rs = sealed_box(ds, ss.internal_volume_liters)
     rw = sealed_box(dw, sw.internal_volume_liters_per_chamber)
 
@@ -119,15 +120,15 @@ def generate_mem001() -> OrthoView:
     y = 22  # flow downward from here
 
     y = _section(view, "Sistema", 10, y)
-    y = _field(view, "Projeto:", "Aurora 2.1 — Sistema Hi-Fi 2.1 Passivo", 14, y)
+    y = _field(view, "Projeto:", f"{project_name} — {project_subtitle}", 14, y)
     y = _field(view, "Configuracao:", "2 satelites + 1 subwoofer dual-camara", 14, y)
     y = _field(view, "Tipo:", "Selado (acusticamente), amplificacao externa", 14, y)
-    y = _field(view, "Material:", "MDF Ultra Premium 18 mm (760 kg/m3)", 14, y)
-    y = _field(view, "Acabamento:", "PU Preto Acetinado", 14, y)
+    y = _field(view, "Material:", material_name, 14, y)
+    y = _field(view, "Acabamento:", finish, 14, y)
     _hr(view, 14, 386, y)
     y += 2
 
-    y = _section(view, "Satelite S-165", 10, y)
+    y = _section(view, f"Satelite ({ds.name})", 10, y)
     y = _field(
         view,
         "Dimensoes (LxAxP):",
@@ -140,7 +141,7 @@ def generate_mem001() -> OrthoView:
     y = _field(
         view,
         "Woofer:",
-        f'Dayton DC160-8 (6.5") / fs={ds.fs:.0f} Hz / Qts={ds.qts:.3f} / Vas={ds.vas:.1f} L',
+        f'{ds.name} / fs={ds.fs:.0f} Hz / Qts={ds.qts:.3f} / Vas={ds.vas:.1f} L',
         14,
         y,
     )
@@ -176,7 +177,7 @@ def generate_mem001() -> OrthoView:
     y = _field(
         view,
         "Driver:",
-        f'Bomber Upgrade 10" / fs={dw.fs:.0f} Hz / Qts={dw.qts:.3f} / Vas={dw.vas:.1f} L',
+        f'{dw.name} / fs={dw.fs:.0f} Hz / Qts={dw.qts:.3f} / Vas={dw.vas:.1f} L',
         14,
         y,
     )
@@ -194,7 +195,7 @@ def generate_mem001() -> OrthoView:
 
     y = _section(view, "Acustica — Comparativo", 10, y)
     cw = [130, 125, 125]
-    y = _table_header(view, ["Parametro", "SAT DC160-8", 'SUB Bomber 10"'], 14, y, cw, 380)
+    y = _table_header(view, ["Parametro", "SAT BOMBER6-100-4", 'SUB BOMBER10-4'], 14, y, cw, 380)
     for row in [
         ["Fs (livre)", f"{ds.fs:.0f} Hz", f"{dw.fs:.0f} Hz"],
         ["Qts", f"{ds.qts:.3f}", f"{dw.qts:.3f}"],
@@ -211,7 +212,7 @@ def generate_mem001() -> OrthoView:
         14,
         y + 6,
         "Observacao: Qtc SAT otimizado para resposta rapida (underdamped leve).",
-        font_size=6,
+        font_size=FONTS.note_small,
         fill="#888",
         font_family="Courier New",
     )
@@ -261,19 +262,9 @@ def generate_mem002() -> OrthoView:
     y += 2
     y = _section(view, "Transdutores e Eletronica", 10, y)
     for row in [
-        [
-            'Woofer 6.5"',
-            "Dayton Audio DC160-8",
-            "Dayton Audio / Parts Express",
-            "8 ohms",
-        ],
-        [
-            'Tweeter 1"',
-            "Dome poliester",
-            "Dayton Audio / Parts Express",
-            "Compativel 2 vias",
-        ],
-        ['Subwoofer 10"', "Bomber Upgrade", "Nacional / Bomber", "350 W RMS, 4 ohms"],
+        ['Woofer 6"', "Kit Upgrade 100W (1.07.022)", "Bomber Speakers", "100 W RMS, 4 ohms"],
+        ['Tweeter 1"', "Dome poliester", "Dayton Audio / Parts Express", "Compativel 2 vias"],
+        ['Subwoofer 10"', "Upgrade PRO 400W (1.04.149)", "Bomber Speakers", "400 W RMS, 4 ohms"],
         ["Crossover", "Passivo 2 vias ~2.5 kHz", "Soma / Mondial", "Sob encomenda"],
         ["Borne", "Terminal bananeira duplo", "Som Innov / Navo", "Bornes prata/ouro"],
         [
@@ -318,7 +309,7 @@ def generate_mem002() -> OrthoView:
         14,
         y + 6,
         "Nota: todos os fornecedores sao sugestoes — verificar disponibilidade local.",
-        font_size=6,
+        font_size=FONTS.note_small,
         fill="#888",
         font_family="Courier New",
     )
@@ -346,7 +337,7 @@ def generate_mem003() -> OrthoView:
         bx0 + 20,
         by + 3,
         "BORNE",
-        font_size=6,
+        font_size=FONTS.diagram_label,
         fill="#1a5276",
         text_anchor="middle",
         font_family="Courier New",
@@ -357,8 +348,8 @@ def generate_mem003() -> OrthoView:
     view.text(
         bx0 + 55,
         by - 9,
-        "2x2.5mm2",
-        font_size=5,
+                "2x2.5mm2",
+        font_size=FONTS.diagram_sublabel,
         fill="#888",
         font_family="Courier New",
     )
@@ -370,7 +361,7 @@ def generate_mem003() -> OrthoView:
         cx0 + 25,
         by - 3,
         "CROSSOVER",
-        font_size=6,
+        font_size=FONTS.diagram_label,
         fill="#856404",
         text_anchor="middle",
         font_family="Courier New",
@@ -379,7 +370,7 @@ def generate_mem003() -> OrthoView:
         cx0 + 25,
         by + 6,
         "2 vias ~2.5 kHz",
-        font_size=5,
+        font_size=FONTS.diagram_sublabel,
         fill="#856404",
         text_anchor="middle",
         font_family="Courier New",
@@ -387,9 +378,9 @@ def generate_mem003() -> OrthoView:
 
     # Two branches out
     view.line(cx0 + 50, by - 5, cx0 + 85, by - 5, stroke="#000", stroke_width=0.5)
-    view.text(cx0 + 65, by - 15, "1.5mm2", font_size=5, fill="#888", font_family="Courier New")
+    view.text(cx0 + 65, by - 15, "1.5mm2", font_size=FONTS.diagram_sublabel, fill="#888", font_family="Courier New")
     view.line(cx0 + 50, by + 5, cx0 + 85, by + 5, stroke="#000", stroke_width=0.5)
-    view.text(cx0 + 65, by + 11, "2.5mm2", font_size=5, fill="#888", font_family="Courier New")
+    view.text(cx0 + 65, by + 11, "2.5mm2", font_size=FONTS.diagram_sublabel, fill="#888", font_family="Courier New")
 
     # Tweeter
     tx0 = cx0 + 85
@@ -398,7 +389,7 @@ def generate_mem003() -> OrthoView:
         tx0 + 20,
         by - 5,
         "TWEETER",
-        font_size=6,
+        font_size=FONTS.diagram_label,
         fill="#c00",
         text_anchor="middle",
         font_family="Courier New",
@@ -407,7 +398,7 @@ def generate_mem003() -> OrthoView:
         tx0 + 20,
         by + 3,
         '1" dome',
-        font_size=5,
+        font_size=FONTS.diagram_sublabel,
         fill="#c00",
         text_anchor="middle",
         font_family="Courier New",
@@ -421,7 +412,7 @@ def generate_mem003() -> OrthoView:
         wx0 + 20,
         wy + 3,
         "WOOFER",
-        font_size=6,
+        font_size=FONTS.diagram_label,
         fill="#155724",
         text_anchor="middle",
         font_family="Courier New",
@@ -429,8 +420,8 @@ def generate_mem003() -> OrthoView:
     view.text(
         wx0 + 20,
         wy + 11,
-        '6.5"',
-        font_size=5,
+        '6"',
+        font_size=FONTS.diagram_sublabel,
         fill="#155724",
         text_anchor="middle",
         font_family="Courier New",
@@ -459,7 +450,7 @@ def generate_mem003() -> OrthoView:
             cx + 18,
             by2 + 3,
             "BORNE",
-            font_size=6,
+            font_size=FONTS.diagram_label,
             fill="#1a5276",
             text_anchor="middle",
             font_family="Courier New",
@@ -469,7 +460,7 @@ def generate_mem003() -> OrthoView:
             cx + 40,
             by2 - 8,
             "2.5mm2",
-            font_size=5,
+            font_size=FONTS.diagram_sublabel,
             fill="#888",
             font_family="Courier New",
         )
@@ -486,17 +477,17 @@ def generate_mem003() -> OrthoView:
         view.text(
             cx + 76,
             by2 + 2,
-            'SUB 10"',
-            font_size=6,
-            fill="#155724",
-            text_anchor="middle",
-            font_family="Courier New",
-        )
-        view.text(
-            cx + 76,
-            by2 + 10,
-            f"Camara {'A' if ch == 0 else 'B'}",
-            font_size=5,
+        'SUB 10"',
+        font_size=FONTS.diagram_label,
+        fill="#155724",
+        text_anchor="middle",
+        font_family="Courier New",
+    )
+    view.text(
+        cx + 76,
+        by2 + 10,
+        f"Camara {'A' if ch == 0 else 'B'}",
+        font_size=FONTS.diagram_sublabel,
             fill="#155724",
             text_anchor="middle",
             font_family="Courier New",
@@ -533,7 +524,7 @@ def generate_mem003() -> OrthoView:
         14,
         y + 6,
         "Polaridade: fase (+) no borne positivo. Subwoofer A = canal esquerdo, B = direito.",
-        font_size=6,
+        font_size=FONTS.note_small,
         fill="#888",
         font_family="Courier New",
     )
@@ -559,7 +550,7 @@ def generate_mem004() -> OrthoView:
         "Toe-in: 15 a 30 graus em direcao ao ponto de escuta",
     ]
     for r in recs:
-        view.text(18, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New")
+        view.text(18, y + 6, f"- {r}", font_size=FONTS.note_bullet, fill="#222", font_family="Courier New")
         y += 8
 
     _hr(view, 14, 386, y)
@@ -574,7 +565,7 @@ def generate_mem004() -> OrthoView:
         "Onde o grave soar mais uniforme = melhor local para o sub",
     ]
     for r in sub_recs:
-        view.text(18, y + 6, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New")
+        view.text(18, y + 6, f"- {r}", font_size=FONTS.note_bullet, fill="#222", font_family="Courier New")
         y += 8
 
     _hr(view, 14, 386, y)
@@ -599,7 +590,7 @@ def generate_mem004() -> OrthoView:
         14,
         y + 6,
         "Nota: o tratamento acustico (absorcao/difusao) melhora significativamente a resposta.",
-        font_size=6,
+        font_size=FONTS.note_small,
         fill="#888",
         font_family="Courier New",
     )
@@ -672,7 +663,7 @@ def generate_mem005() -> OrthoView:
         "Transporte: proteger frente dupla (usinagem sensivel)",
     ]
     for r in maint:
-        view.text(18, y + 5, f"- {r}", font_size=6.5, fill="#222", font_family="Courier New")
+        view.text(18, y + 5, f"- {r}", font_size=FONTS.note_bullet, fill="#222", font_family="Courier New")
         y += 7
 
     return view

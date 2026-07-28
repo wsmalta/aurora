@@ -13,7 +13,7 @@ from drawings.sections import (
 from config.master_spec import SatelliteSpec, SubwooferSpec
 
 
-def generate_satellite_dxf(filepath: str) -> None:
+def generate_satellite_dxf(filepath: str, cabinet_name: str = "SATELITE S-165", drawing_code: str = "SAT-002") -> None:
     """Generate a professional DXF with orthographic views, sections, layers, and title block."""
     from config.master_spec import SatelliteSpec
 
@@ -23,8 +23,8 @@ def generate_satellite_dxf(filepath: str) -> None:
     sections = generate_satellite_sections()
 
     with DrawingContext() as ctx:
-        ctx.title_block.title = "SATELITE S-165 — VISTAS ORTOGRAFICAS"
-        ctx.title_block.drawing_number = "SAT-002"
+        ctx.title_block.title = f"{cabinet_name} — VISTAS ORTOGRAFICAS"
+        ctx.title_block.drawing_number = drawing_code
         ctx.title_block.scale = "1:2"
         ctx.title_block.material = "MDF 18 mm"
 
@@ -36,7 +36,7 @@ def generate_satellite_dxf(filepath: str) -> None:
         ctx.save_dxf(filepath)
 
 
-def generate_subwoofer_dxf(filepath: str) -> None:
+def generate_subwoofer_dxf(filepath: str, cabinet_name: str = 'SUBWOOFER DUAL 10"', drawing_code: str = "SUB-002") -> None:
     """Generate a professional DXF with orthographic views, sections, layers, and title block."""
     from config.master_spec import SubwooferSpec
 
@@ -46,8 +46,8 @@ def generate_subwoofer_dxf(filepath: str) -> None:
     sections = generate_subwoofer_sections()
 
     with DrawingContext() as ctx:
-        ctx.title_block.title = 'SUBWOOFER DUAL 10" — VISTAS ORTOGRAFICAS'
-        ctx.title_block.drawing_number = "SUB-002"
+        ctx.title_block.title = f'{cabinet_name} — VISTAS ORTOGRAFICAS'
+        ctx.title_block.drawing_number = drawing_code
         ctx.title_block.scale = "1:3"
         ctx.title_block.material = "MDF 18 mm"
 

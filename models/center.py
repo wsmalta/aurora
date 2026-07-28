@@ -52,9 +52,9 @@ class CenterSpec(BaseModel):
 
 
 class CenterCabinet(Cabinet):
-    def __init__(self, spec: CenterSpec | None = None):
+    def __init__(self, spec: CenterSpec | None = None, name: str = "Canal Central C-100", code: str = "CEN"):
         spec = spec or CenterSpec()
-        super().__init__(name="Canal Central C-100", code="CEN", spec=spec)
+        super().__init__(name=name, code=code, spec=spec)
         self.build_panels()
         self._solid_3d = self.build_3d()
 

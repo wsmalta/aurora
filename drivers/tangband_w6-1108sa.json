@@ -1,0 +1,22 @@
+{
+  "key": "W6-1108SA",
+  "manufacturer": "Tang Band",
+  "model": "W6-1108SA",
+  "diameter": "6.5 in",
+  "fs": 38.0,
+  "qts": 0.37,
+  "qes": 0.40,
+  "qms": 4.5,
+  "vas": 18.0,
+  "sd_cm2": 140.0,
+  "xmax": 5.0,
+  "re": 6.0,
+  "le": 0.50,
+  "sensitivity": 86.0,
+  "power_rms": 40,
+  "impedance": 8,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Steel",
+  "notes": "Tang Band W6-1108SA — subwoofer 6.5\" compacto, boa resposta em sub-graves"
+}

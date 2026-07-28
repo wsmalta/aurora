@@ -1,0 +1,22 @@
+{
+  "key": "18W-8434G00",
+  "manufacturer": "Scan-Speak",
+  "model": "Discovery 18W/8434G00",
+  "diameter": "7 in",
+  "fs": 50.0,
+  "qts": 0.43,
+  "qes": 0.47,
+  "qms": 5.0,
+  "vas": 19.5,
+  "sd_cm2": 137.0,
+  "xmax": 5.0,
+  "re": 6.2,
+  "le": 0.70,
+  "sensitivity": 88.0,
+  "power_rms": 60,
+  "impedance": 8,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Steel",
+  "notes": "Scan-Speak Discovery 18W/8434G00 — woofer 7\" alta fidelidade dinamarquês"
+}

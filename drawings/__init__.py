@@ -8,7 +8,7 @@ from drawings.covers import generate_satellite_cover, generate_subwoofer_cover
 from drawings.general import generate_gen001, generate_gen002, generate_gen003, generate_gen004
 from drawings.memorial import generate_mem001, generate_mem002, generate_mem003, generate_mem004, generate_mem005
 from drawings.layers import LayerDef
-from drawings.title_block import TitleBlock
+from drawings.title_block import TitleBlockData
 from drawings.engine import DrawingContext
 
 __all__ = [
@@ -36,6 +36,6 @@ __all__ = [
     "generate_mem004",
     "generate_mem005",
     "LayerDef",
-    "TitleBlock",
+    "TitleBlockData",
     "DrawingContext",
 ]

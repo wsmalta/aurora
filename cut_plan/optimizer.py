@@ -1,4 +1,4 @@
-"""Cut plan optimizer — nests cabinet panels onto standard MDF sheets.
+﻿"""Cut plan optimizer â€” nests cabinet panels onto standard MDF sheets.
 
 Uses rectpack with MaxRects BSSF algorithm. Produces:
   - Optimised nesting layout
@@ -231,12 +231,300 @@ def optimize(
     return best
 
 
+def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=False) -> str:
+    """Render a CutPlan to SVG string. Returns SVG XML content."""
+    import svgwrite
+    import re
+    from drawings.config import CutPlanStyle
+
+    if style is None:
+        style = CutPlanStyle()
+
+    W = style.output_width
+    H = style.output_height
+    mx = style.margin
+    ca_x, ca_y = mx, 32
+    ca_w = W - 2 * mx
+    ca_h = H - ca_y - 10 - 60 - 4
+
+    dwg = svgwrite.Drawing(size=(f"{W}mm", f"{H}mm"), viewBox=f"0 0 {W} {H}")
+    dwg.defs.add(dwg.style("text { font-family: Courier New, monospace; }"))
+
+    dwg.add(dwg.rect((mx, mx), (W - 2 * mx, H - 2 * mx), fill="none", stroke="#000", stroke_width=0.5))
+
+    dwg.add(
+        dwg.text(
+            title or f"PLANTA DE CORTE â€” {plan.cabinet_name}",
+            insert=(W / 2, 22),
+            text_anchor="middle",
+            font_size=style.font_size_title,
+            font_weight="bold",
+        )
+    )
+
+    y_offset = ca_y
+    margin = 10
+    colors = style.colors
+    panel_meta = []
+
+    for sheet_idx, sheet in enumerate(plan.sheets):
+        sw, sh = sheet.sheet_width, sheet.sheet_height
+        scale = min((ca_w - margin) / sw, (ca_h - 5 - margin) / sh, 1.0)
+        display_w = sw * scale
+        display_h = sh * scale
+        ox = ca_x
+        oy = y_offset
+
+        dwg.add(dwg.rect((ox, oy), (display_w, display_h), fill="none", stroke="#000", stroke_width=0.8))
+
+        header_txt = (
+            f"Chapa {sheet_idx + 1}: {sw:.0f}x{sh:.0f} mm"
+            f"  |  {sheet.part_count} pecas  |  {sheet.utilization:.1%}"
+        )
+        dwg.add(
+            dwg.text(
+                header_txt,
+                insert=(ox + display_w / 2, oy + display_h + 4),
+                text_anchor="middle",
+                font_size=style.font_size_header,
+            )
+        )
+
+        for pi, p in enumerate(sheet.panels):
+            px = ox + p.x * scale
+            py = oy + p.y * scale
+            pw = p.width * scale
+            ph = p.height * scale
+            color = colors[pi % len(colors)]
+
+            rect = dwg.rect((px, py), (pw, ph), fill=color, fill_opacity=style.fill_opacity,
+                            stroke=color, stroke_width=style.stroke_width)
+            if interactive:
+                rect.attribs['class'] = 'drg-panel'
+            dwg.add(rect)
+            panel_meta.append((sheet_idx, pi, f"{ox:.1f}", f"{oy:.1f}", f"{scale:.4f}", f"{p.x}", f"{p.y}"))
+
+            label = p.name
+            if style.show_labels and pw > 15 and ph > 5:
+                dwg.add(
+                    dwg.text(
+                        label[:20],
+                        insert=(px + pw / 2, py + ph / 2),
+                        text_anchor="middle",
+                        dominant_baseline="central",
+                        font_size=style.font_size_label,
+                        fill=color,
+                        style="pointer-events: none;",
+                    )
+                )
+
+        y_offset += display_h + style.sheet_spacing
+        if y_offset > ca_h - 10:
+            break
+
+    tb_w = 130
+    tb_h = 60
+    x0 = W - mx - tb_w - 4
+    y0 = H - mx - tb_h - 4
+    dwg.add(dwg.rect((x0, y0), (tb_w, tb_h), fill="white", stroke="#000", stroke_width=0.4))
+    rows = [
+        ("PROJETO:", "AURORA 2.1"),
+        ("PRANCHA:", title or f"CORTE-{plan.cabinet_name}"),
+        ("CHAPAS:", str(plan.sheet_count)),
+        ("APROVEIT.:", f"{plan.utilization:.1%}"),
+        ("PERDA:", f"{plan.waste_percent:.1f}%"),
+        ("FORMATO:", "A3"),
+    ]
+    row_h = tb_h / len(rows)
+    label_col_w = tb_w * 0.38
+    for i, (label, value) in enumerate(rows):
+        ry = y0 + i * row_h
+        if i > 0:
+            dwg.add(dwg.line((x0, ry), (x0 + tb_w, ry), stroke="#000", stroke_width=0.15))
+        dwg.add(
+            dwg.text(label, insert=(x0 + 2, ry + row_h * 0.65),
+                     font_size=style.font_size_stamp, font_weight="bold")
+        )
+        dwg.add(
+            dwg.text(value, insert=(x0 + label_col_w + 2, ry + row_h * 0.65),
+                     font_size=style.font_size_stamp)
+        )
+
+    svg_str = dwg.tostring()
+    if interactive:
+        # assign unique attributes per panel via panel counter
+        count = 0
+        def _add_panel_attrs(m):
+            nonlocal count
+            s, i, ox, oy, sc, px, py = panel_meta[count]
+            count += 1
+            return f'<rect class="drg-panel" style="cursor:grab" data-sheet="{s}" data-idx="{i}" data-ox="{ox}" data-oy="{oy}" data-scale="{sc}" data-x="{px}" data-y="{py}"'
+        svg_str = re.sub(r'<rect class="drg-panel"', _add_panel_attrs, svg_str)
+    return svg_str
+
+
+def plan_to_svg(plan: CutPlan, filepath: str, title: str = "", style=None) -> None:
+    """Export a CutPlan to SVG file."""
+    svg_content = _render_cutplan_svg(plan, title, style)
+    import os
+    os.makedirs(os.path.dirname(filepath), exist_ok=True)
+    with open(filepath, "w", encoding="utf-8") as f:
+        f.write(svg_content)
+
+
+def plan_to_png(plan: CutPlan, filepath: str, title: str = "") -> None:
+    """Export a CutPlan to PNG using Pillow."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    W, H = 1200, 900
+    mx = 30
+    img = Image.new("RGB", (W, H), "white")
+    draw = ImageDraw.Draw(img)
+    colors = [
+        "#e74c3c", "#3498db", "#2ecc71", "#f39c12", "#9b59b6",
+        "#1abc9c", "#e67e22", "#2c3e50", "#c0392b", "#16a085",
+    ]
+    try:
+        font_sm = ImageFont.truetype("cour.ttf", 10)
+        font_md = ImageFont.truetype("cour.ttf", 12)
+        font_lg = ImageFont.truetype("cour.ttf", 14)
+    except Exception:
+        font_sm = ImageFont.load_default()
+        font_md = font_sm
+        font_lg = font_sm
+
+    if title:
+        tx = W / 2
+        bb = draw.textbbox((0, 0), title, font=font_lg)
+        draw.text((tx - (bb[2] - bb[0]) / 2, 8), title, fill="black", font=font_lg)
+
+    y_offset = 45
+    margin = 20
+    ca_w = W - 2 * mx
+    ca_h = H - 60
+
+    for sheet_idx, sheet in enumerate(plan.sheets):
+        sw, sh = sheet.sheet_width, sheet.sheet_height
+        scale = min((ca_w - margin) / sw, (ca_h - 5 - margin) / sh, 1.0)
+        display_w = sw * scale
+        display_h = sh * scale
+        ox = mx
+        oy = y_offset
+
+        draw.rectangle([ox, oy, ox + display_w, oy + display_h], outline="black", width=2)
+
+        header = f"Chapa {sheet_idx + 1}: {sw:.0f}x{sh:.0f} mm  |  {sheet.part_count} pecas  |  {sheet.utilization:.1%}"
+        hx = ox + display_w / 2
+        bb = draw.textbbox((0, 0), header, font=font_md)
+        draw.text((hx - (bb[2] - bb[0]) / 2, oy + display_h + 4), header, fill="black", font=font_md)
+
+        for pi, p in enumerate(sheet.panels):
+            px = ox + p.x * scale
+            py = oy + p.y * scale
+            pw = p.width * scale
+            ph = p.height * scale
+            color = colors[pi % len(colors)]
+
+            draw.rectangle([px, py, px + pw, py + ph], fill=None, outline=color, width=2)
+            draw.rectangle([px + 1, py + 1, px + pw - 1, py + ph - 1], fill=color, outline=None)
+
+            label = p.name[:20]
+            if pw > 30 and ph > 12:
+                bb = draw.textbbox((0, 0), label, font=font_sm)
+                lw = bb[2] - bb[0]
+                lh = bb[3] - bb[1]
+                lx = px + (pw - lw) / 2
+                ly = py + (ph - lh) / 2
+                draw.text((lx, ly), label, fill=color, font=font_sm)
+
+        y_offset += display_h + 30
+        if y_offset > H - 30:
+            break
+
+    img.save(filepath)
+
+
+def plan_to_pdf_visual(plan: CutPlan, filepath: str, title: str = "") -> None:
+    """Export a CutPlan to visual PDF using reportlab."""
+    from reportlab.lib.pagesizes import A3
+    from reportlab.pdfgen import canvas
+    from reportlab.lib.colors import HexColor
+
+    W, H = A3
+    mx = 20
+    c = canvas.Canvas(filepath, pagesize=A3)
+    c.setFont("Courier", 8)
+    c.setStrokeColor(HexColor("#000000"))
+
+    if title:
+        c.setFont("Courier", 10)
+        c.drawCentredString(W / 2, H - 18, title)
+
+    y_offset = H - 40
+    margin = 20
+    ca_w = W - 2 * mx
+    ca_h = H - 80
+    colors = [
+        HexColor("#e74c3c"), HexColor("#3498db"), HexColor("#2ecc71"),
+        HexColor("#f39c12"), HexColor("#9b59b6"), HexColor("#1abc9c"),
+        HexColor("#e67e22"), HexColor("#2c3e50"), HexColor("#c0392b"),
+        HexColor("#16a085"),
+    ]
+
+    for sheet_idx, sheet in enumerate(plan.sheets):
+        sw, sh = sheet.sheet_width, sheet.sheet_height
+        scale = min((ca_w - margin) / sw, (ca_h - 5 - margin) / sh, 1.0)
+        display_w = sw * scale
+        display_h = sh * scale
+        ox = mx
+        oy = y_offset - display_h
+
+        if oy < 40:
+            c.showPage()
+            c.setFont("Courier", 8)
+            y_offset = H - 40
+            oy = y_offset - display_h
+
+        c.setStrokeColor(HexColor("#000000"))
+        c.setFillColor(HexColor("#ffffff"))
+        c.setLineWidth(1.5)
+        c.rect(ox, oy, display_w, display_h)
+
+        c.setFont("Courier", 7)
+        header = f"Chapa {sheet_idx + 1}: {sw:.0f}x{sh:.0f} mm  |  {sheet.part_count} pecas  |  {sheet.utilization:.1%}"
+        c.drawCentredString(ox + display_w / 2, oy + display_h + 2, header)
+
+        for pi, p in enumerate(sheet.panels):
+            px = ox + p.x * scale
+            py = oy + p.y * scale
+            pw = p.width * scale
+            ph = p.height * scale
+            color = colors[pi % len(colors)]
+
+            c.setStrokeColor(color)
+            c.setFillColor(color)
+            c.setLineWidth(1)
+            c.rect(px, py, pw, ph, fill=1, stroke=1)
+
+            label = p.name[:20]
+            if pw > 20 and ph > 8:
+                c.setFillColor(HexColor("#000000"))
+                c.setFont("Courier", 5)
+                c.drawCentredString(px + pw / 2, py + ph / 2 - 3, label)
+
+        y_offset -= display_h + 20
+        if y_offset < 50:
+            break
+
+    c.save()
+
+
 def plan_to_dxf(plan: CutPlan, filepath: str, title: str = "") -> None:
     """Export a CutPlan to DXF."""
     from drawings.engine import DrawingContext
 
     with DrawingContext() as ctx:
-        ctx.title_block.title = title or f"PLANTA DE CORTE — {plan.cabinet_name}"
+        ctx.title_block.title = title or f"PLANTA DE CORTE â€” {plan.cabinet_name}"
         ctx.title_block.drawing_number = "CORTE-001"
         ctx.title_block.scale = "1:10"
         ctx.title_block.material = "MDF 18 mm"
@@ -295,21 +583,21 @@ def plan_to_dxf(plan: CutPlan, filepath: str, title: str = "") -> None:
 
 def report(plan: CutPlan) -> str:
     lines = [
-        f"  PLANTA DE CORTE — {plan.cabinet_name}",
+        f"  PLANTA DE CORTE â€” {plan.cabinet_name}",
         f"  {'=' * 50}",
-        f"  Painéis totais:  {plan.total_parts}",
+        f"  PainÃ©is totais:  {plan.total_parts}",
         f"  Chapas ({plan.stock_width:.0f}x{plan.stock_height:.0f} mm): {plan.sheet_count}",
-        f"  Área útil:       {plan.total_area_used_m2:.2f} m²",
-        f"  Área total:      {plan.total_area_stock_m2:.2f} m²",
+        f"  Ãrea Ãºtil:       {plan.total_area_used_m2:.2f} mÂ²",
+        f"  Ãrea total:      {plan.total_area_stock_m2:.2f} mÂ²",
         f"  Aproveitamento:  {plan.utilization:.1%}",
-        f"  Perda:           {plan.waste_m2:.2f} m² ({plan.waste_percent:.1f}%)",
+        f"  Perda:           {plan.waste_m2:.2f} mÂ² ({plan.waste_percent:.1f}%)",
     ]
     for sheet in plan.sheets:
         lines.extend(
             [
                 f"",
                 f"  Chapa {sheet.sheet_index + 1}: {sheet.sheet_width:.0f}x{sheet.sheet_height:.0f} mm"
-                f"  — {sheet.part_count} peças  —  {sheet.utilization:.1%}",
+                f"  â€” {sheet.part_count} peÃ§as  â€”  {sheet.utilization:.1%}",
             ]
         )
         for p in sheet.panels:
@@ -319,3 +607,4 @@ def report(plan: CutPlan) -> str:
             )
     lines.append("")
     return "\n".join(lines)
+

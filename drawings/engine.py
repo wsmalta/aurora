@@ -9,7 +9,7 @@ Provides a DrawingContext that wraps ezdxf with:
 from dataclasses import dataclass, field
 from typing import Self
 from drawings.layers import LAYERS
-from drawings.title_block import TitleBlock, draw_title_block
+from drawings.title_block import TitleBlockData, draw_title_block
 from drawings.orthographic import OrthoView, DrawingElement
 
 
@@ -17,7 +17,7 @@ from drawings.orthographic import OrthoView, DrawingElement
 class DrawingContext:
     doc: object = None  # ezdxf Drawing
     msp: object = None  # Model space
-    title_block: TitleBlock = field(default_factory=TitleBlock)
+    title_block: TitleBlockData = field(default_factory=TitleBlockData)
     _initialized: bool = False
 
     def __enter__(self) -> Self:
@@ -78,8 +78,9 @@ class DrawingContext:
     def centerline(self, x1, y1, x2, y2) -> None:
         self.line(x1, y1, x2, y2, lay="CENTER")
 
-    def dim_h(self, x1, x2, y, label, offset=14) -> None:
-        """Horizontal dimension with extension lines."""
+    def dim_h(self, x1, x2, y, label, offset=14, dim_engine=None) -> None:
+        if dim_engine:
+            offset = dim_engine.fit_offset_h(x1, x2, y, label, base_offset=offset, font_size=7)
         y_line = y + offset
         self.line(x1, y, x2, y, lay="DIM")
         self.line(x1, y, x1, y_line, lay="DIM")
@@ -90,8 +91,9 @@ class DrawingContext:
         self.line(x1, y_line - 2, x1, y_line + 2, lay="DIM")
         self.line(x2, y_line - 2, x2, y_line + 2, lay="DIM")
 
-    def dim_v(self, x, y1, y2, label, offset=14) -> None:
-        """Vertical dimension with extension lines."""
+    def dim_v(self, x, y1, y2, label, offset=14, dim_engine=None) -> None:
+        if dim_engine:
+            offset = dim_engine.fit_offset_v(x, y1, y2, label, base_offset=offset, font_size=7)
         x_line = x - offset
         self.line(x, y1, x, y2, lay="DIM")
         self.line(x, y1, x_line, y1, lay="DIM")

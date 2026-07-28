@@ -18,7 +18,7 @@ class TestCutPlan:
     def test_satellite_single_sheet(self, sat):
         plan = optimize(sat)
         assert plan.sheet_count >= 1
-        assert plan.total_parts == 8
+        assert plan.total_parts == 9
 
     def test_subwoofer_single_sheet(self, sub):
         plan = optimize(sub)
@@ -28,7 +28,7 @@ class TestCutPlan:
     def test_combined_system(self, sat, sub):
         plan = optimize([sat, sat, sub])
         assert plan.sheet_count >= 1
-        assert plan.total_parts == 29
+        assert plan.total_parts == 31
 
     def test_utilization_positive(self, sat):
         plan = optimize(sat)
@@ -69,3 +69,21 @@ class TestCutPlan:
         plan = optimize(sat, sheet_width=2750, sheet_height=1830)
         assert plan.stock_width == 2750
         assert plan.stock_height == 1830
+
+    def test_interactive_svg_renders(self, sat):
+        from cut_plan.optimizer import _render_cutplan_svg
+
+        plan = optimize(sat)
+        svg = _render_cutplan_svg(plan, "TEST", interactive=True)
+        assert "<svg" in svg
+        assert 'class="drg-panel"' in svg or 'class="drg-panel' in svg
+        assert "data-sheet" in svg
+        assert "data-idx" in svg
+
+    def test_noninteractive_svg_no_drg(self, sat):
+        from cut_plan.optimizer import _render_cutplan_svg
+
+        plan = optimize(sat)
+        svg = _render_cutplan_svg(plan, "TEST", interactive=False)
+        assert "<svg" in svg
+        assert "drg-panel" not in svg

@@ -1,0 +1,22 @@
+{
+  "key": "ULT12",
+  "manufacturer": "Morel",
+  "model": "Ultimo Ti 104",
+  "diameter": "10 in",
+  "fs": 26.0,
+  "qts": 0.39,
+  "qes": 0.42,
+  "qms": 5.0,
+  "vas": 36.0,
+  "sd_cm2": 346.0,
+  "xmax": 13.0,
+  "re": 3.0,
+  "le": 2.00,
+  "sensitivity": 85.0,
+  "power_rms": 500,
+  "impedance": 4,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Cast Aluminum",
+  "notes": "Morel Ultimo Ti 104 — subwoofer 10\" alta excursão, referência SPL/qualidade"
+}

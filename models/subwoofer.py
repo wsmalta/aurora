@@ -7,9 +7,9 @@ from config.master_spec import SubwooferSpec, MDF_NOMINAL
 
 
 class SubwooferCabinet(Cabinet):
-    def __init__(self, spec: SubwooferSpec | None = None):
+    def __init__(self, spec: SubwooferSpec | None = None, name: str = 'Subwoofer Dual 10"', code: str = "SUB"):
         spec = spec or SubwooferSpec()
-        super().__init__(name='Subwoofer Dual 10"', code="SUB", spec=spec)
+        super().__init__(name=name, code=code, spec=spec)
         self.build_panels()
         self._solid_3d = self.build_3d()
 
@@ -130,11 +130,11 @@ class SubwooferCabinet(Cabinet):
         for i in range(s.brace_quantity):
             brace = Panel(
                 name=f"Travessa estrutural {i + 1}",
-                width=s.brace_actual_width,
+                width=s.brace_width,
                 height=s.brace_height,
                 thickness=MDF_NOMINAL,
                 quantity=1,
-                notes="Duas janelas ovais",
+                notes="Uma janela central",
             )
             self.add_panel(brace)
 

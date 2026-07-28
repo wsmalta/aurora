@@ -1,0 +1,22 @@
+{
+  "key": "SW270WA01",
+  "manufacturer": "Wavecor",
+  "model": "SW270WA01",
+  "diameter": "10.5 in",
+  "fs": 25.5,
+  "qts": 0.33,
+  "qes": 0.35,
+  "qms": 5.0,
+  "vas": 51.0,
+  "sd_cm2": 346.0,
+  "xmax": 9.0,
+  "re": 3.0,
+  "le": 1.50,
+  "sensitivity": 86.0,
+  "power_rms": 250,
+  "impedance": 4,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Aluminum",
+  "notes": "Wavecor SW270WA01 — subwoofer 10.5\" cone papel, baixo Qts para selada"
+}

@@ -1,29 +1,29 @@
-"""Title block (carimbo) generator — A3 landscape format (420 × 297 mm).
+"""Parametrized title block — shared across DXF and PDF generators.
 
-Layout follows NBR 10068 standard with fields for:
-  - Project name and drawing title
-  - Scale and drawing number
-  - Material, finish, date, designer
+Uses relative proportions instead of hardcoded coordinates.
+Supports both DXF (via ezdxf) and PDF (via ReportLab) rendering.
 """
 
 from dataclasses import dataclass, field
 from datetime import date
-from drawings.layers import setup_layers
+from reportlab.lib.units import mm
 
-A3_W = 420  # mm
+A3_W = 420
 A3_H = 297
-
-MARGIN = 10  # inner margin
+MARGIN = 10
+STAMP_W = 180
+STAMP_H = 56
 
 
 @dataclass
-class TitleBlock:
+class TitleBlockData:
     project: str = "PROJETO AURORA 2.1"
     subtitle: str = "SISTEMA HI-FI 2.1 PASSIVO"
     title: str = ""
     drawing_number: str = "---"
     scale: str = "1:1"
     material: str = "MDF 18 mm"
+    tolerance: str = "+-0.5 mm"
     finish: str = "PU Preto Acetinado"
     designer: str = "Aurora Audio"
     date_str: str = ""
@@ -35,18 +35,19 @@ class TitleBlock:
             self.date_str = date.today().strftime("%Y-%m-%d")
 
 
-def draw_title_block(doc, tb: TitleBlock = None) -> None:
-    """Draw the title block into an ezdxf Drawing.
+# ── DXF rendering ─────────────────────────────────────────────────────────────
 
-    Title block is placed in the bottom-right corner of an A3 sheet,
-    180 mm wide × 56 mm tall, with a secondary info column above it.
-    """
+
+def draw_title_block(doc, tb: TitleBlockData = None) -> None:
+    from drawings.layers import setup_layers
+
     if tb is None:
-        tb = TitleBlock()
+        tb = TitleBlockData()
 
     msp = doc.modelspace()
+    setup_layers(doc)
 
-    # ── Sheet border (inner margin) ─────────────────────────────────────────
+    # Border
     msp.add_lwpolyline(
         [
             (MARGIN, MARGIN),
@@ -58,110 +59,116 @@ def draw_title_block(doc, tb: TitleBlock = None) -> None:
         dxfattribs={"layer": "BORDER"},
     )
 
-    # ── Constants for the title block ───────────────────────────────────────
-    tb_x0 = A3_W - MARGIN - 180
+    tb_x0 = A3_W - MARGIN - STAMP_W
     tb_y0 = MARGIN
-    tb_w = 180
-    tb_h = 56
 
     def _rect(x, y, w, h, lay="CONTORNO"):
         msp.add_lwpolyline(
-            [(x, y), (x + w, y), (x + w, y + h), (x, y + h)], close=True, dxfattribs={"layer": lay}
+            [(x, y), (x + w, y), (x + w, y + h), (x, y + h)],
+            close=True,
+            dxfattribs={"layer": lay},
         )
 
-    def _text(txt, x, y, w, h, style="TEXT"):
+    def _text(txt, x, y, w, h, bold=False):
+        height = 3.5 if bold else 2.5
         msp.add_text(
             txt,
             dxfattribs={
-                "layer": style,
-                "height": 2.5 if style == "TEXT" else 3.5,
+                "layer": "TITLE" if bold else "TEXT",
+                "height": height,
                 "insert": (x + w / 2, y + h / 2),
                 "halign": 1,
                 "valign": 2,
             },
         )
 
-    # ── Main title block frame ──────────────────────────────────────────────
-    _rect(tb_x0, tb_y0, tb_w, tb_h)
+    _rect(tb_x0, tb_y0, STAMP_W, STAMP_H)
 
-    r1 = 8
-    r2 = 16
-    r3 = 16
-    r4 = 16
+    col_w = [STAMP_W * 0.22, STAMP_W * 0.22, STAMP_W * 0.33, STAMP_W * 0.23]
+    row_h = [8, 16, 16, 16]
 
-    c0_w = 40
-    c1_w = 40
-    c2_w = 60
-    c3_w = tb_w - c0_w - c1_w - c2_w
+    # Row 1 - Project name
+    _rect(tb_x0, tb_y0 + STAMP_H - row_h[0], STAMP_W, row_h[0])
+    _text(tb.project, tb_x0, tb_y0 + STAMP_H - row_h[0], STAMP_W, row_h[0], bold=True)
 
-    # ── Row 1: project name ────────────────────────────────────────────────
-    _rect(tb_x0, tb_y0 + tb_h - r1, tb_w, r1)
-    _text(tb.project, tb_x0, tb_y0 + tb_h - r1, tb_w, r1, style="TITLE")
+    # Row 2 - Title, Scale, Material, Number
+    y2 = tb_y0 + STAMP_H - row_h[0] - row_h[1]
+    cx = tb_x0
+    for ri in range(4):
+        _rect(cx, y2, col_w[ri], row_h[1])
+        cx += col_w[ri]
+    _text(tb.title, tb_x0 + col_w[3], y2, col_w[0], row_h[1])
+    _text(f"ESC {tb.scale}", tb_x0 + col_w[3] + col_w[0], y2, col_w[1], row_h[1])
+    _text(tb.material, tb_x0 + col_w[3] + col_w[0] + col_w[1], y2, col_w[2], row_h[1])
+    _text(tb.drawing_number, tb_x0 + col_w[3] + col_w[0] + col_w[1] + col_w[2], y2, col_w[3], row_h[1])
 
-    # ── Row 2: title | scale | material ─────────────────────────────────────
-    col_x = tb_x0
-    _rect(col_x, tb_y0 + tb_h - r1 - r2, c3_w, r2)
-    _text(tb.title, col_x, tb_y0 + tb_h - r1 - r2, c3_w, r2)
+    # Row 3 - Finish, Designer, Date
+    y3 = y2 - row_h[2]
+    cx = tb_x0
+    for ri in range(3):
+        _rect(cx, y3, col_w[ri], row_h[2])
+        cx += col_w[ri]
+    _rect(cx, y3, col_w[2] + col_w[3], row_h[2])
+    _text(tb.finish, tb_x0, y3, col_w[3], row_h[2])
+    _text(tb.designer, tb_x0 + col_w[3], y3, col_w[1], row_h[2])
+    _text(tb.date_str, tb_x0 + col_w[3] + col_w[1], y3, col_w[2] + col_w[3], row_h[2])
 
-    col_x += c3_w
-    _rect(col_x, tb_y0 + tb_h - r1 - r2, c1_w, r2)
-    _text(f"ESC {tb.scale}", col_x, tb_y0 + tb_h - r1 - r2, c1_w, r2)
+    # Row 4 - Tolerance, Format, Sheet, Brand
+    y4 = tb_y0
+    cx = tb_x0
+    for ri in range(4):
+        _rect(cx, y4, col_w[ri], row_h[3])
+        cx += col_w[ri]
+    _text(f"TOL: {tb.tolerance}", tb_x0, y4, col_w[3], row_h[3])
+    _text(tb.format_size, tb_x0 + col_w[3], y4, col_w[0], row_h[3])
+    _text(tb.sheet, tb_x0 + col_w[3] + col_w[0], y4, col_w[1], row_h[3])
+    _text("Aurora", tb_x0 + col_w[3] + col_w[0] + col_w[1], y4, col_w[2], row_h[3], bold=True)
 
-    col_x += c1_w
-    _rect(col_x, tb_y0 + tb_h - r1 - r2, c2_w, r2)
-    _text(tb.material, col_x, tb_y0 + tb_h - r1 - r2, c2_w, r2)
 
-    col_x += c2_w
-    _rect(col_x, tb_y0 + tb_h - r1 - r2, c0_w, r2)
-    _text(tb.drawing_number, col_x, tb_y0 + tb_h - r1 - r2, c0_w, r2)
+# ── PDF rendering ─────────────────────────────────────────────────────────────
 
-    # ── Row 3: finish | designer | date ─────────────────────────────────────
-    col_x = tb_x0
-    _rect(col_x, tb_y0 + tb_h - r1 - r2 - r3, c3_w, r3)
-    _text(tb.finish, col_x, tb_y0 + tb_h - r1 - r2 - r3, c3_w, r3)
 
-    col_x += c3_w
-    _rect(col_x, tb_y0 + tb_h - r1 - r2 - r3, c2_w, r3)
-    _text(tb.designer, col_x, tb_y0 + tb_h - r1 - r2 - r3, c2_w, r3)
+def draw_pdf_stamp(c, tb: TitleBlockData, page_width: float = 420) -> None:
+    from reportlab.lib.units import mm
+    from reportlab.lib.colors import black
 
-    col_x += c2_w
-    _rect(col_x, tb_y0 + tb_h - r1 - r2 - r3, c0_w + c1_w, r3)
-    _text(tb.date_str, col_x, tb_y0 + tb_h - r1 - r2 - r3, c0_w + c1_w, r3)
+    stamp_w = 130 * mm
+    stamp_h = 60 * mm
+    x = page_width - MARGIN * mm - stamp_w
+    y = MARGIN * mm
 
-    # ── Row 4 (bottom): subtitle | format | sheet ──────────────────────────
-    col_x = tb_x0
-    _rect(col_x, tb_y0, c3_w, r4)
-    _text(tb.subtitle, col_x, tb_y0, c3_w, r4)
+    c.setStrokeColor(black)
+    c.setLineWidth(0.6)
+    c.rect(x, y, stamp_w, stamp_h)
 
-    col_x += c3_w
-    _rect(col_x, tb_y0, c1_w, r4)
-    _text(tb.format_size, col_x, tb_y0, c1_w, r4)
+    rows = [
+        ("PROJETO:", tb.project),
+        ("PRANCHA:", tb.drawing_number),
+        ("REVISAO:", "A"),
+        ("ESCALA:", tb.scale),
+        ("FORMATO:", tb.format_size),
+        ("UNIDADE:", "mm"),
+    ]
+    row_h = stamp_h / len(rows)
+    label_col_w = stamp_w * 0.38
 
-    col_x += c1_w
-    _rect(col_x, tb_y0, c2_w, r4)
-    _text(tb.sheet, col_x, tb_y0, c2_w, r4)
+    from exporters.pdf_styles import FONT_MONO, FONT_MONO_BOLD
 
-    col_x += c2_w
-    _rect(col_x, tb_y0, c0_w, r4)
-    _text("Aurora", col_x, tb_y0, c0_w, r4, style="TITLE")
-
-    # ── Info column (above title block, same width) ─────────────────────────
-    info_h = 12
-    info_top = tb_y0 + tb_h + info_h
-    for i, (label, value) in enumerate(
-        [
-            ("PROJETO", tb.project),
-            ("CONTEUDO", tb.title),
-        ]
-    ):
-        y = info_top + i * info_h
-        _rect(tb_x0, y, 180, info_h)
-        _text(f"{label}: {value}", tb_x0, y, 180, info_h)
+    for i, (label, value) in enumerate(rows):
+        ry = y + i * row_h
+        if i > 0:
+            c.setStrokeColor(black)
+            c.setLineWidth(0.2)
+            c.line(x, ry, x + stamp_w, ry)
+        c.setFont(FONT_MONO_BOLD, 12)
+        c.drawString(x + 3, ry + row_h * 0.3, label)
+        c.setFont(FONT_MONO, 12)
+        c.drawString(x + label_col_w, ry + row_h * 0.3, value)
 
 
 def new_drawing() -> object:
-    """Create a new ezdxf Drawing with layers and title block set up."""
     import ezdxf
+    from drawings.layers import setup_layers
 
     doc = ezdxf.new("AC1032")
     setup_layers(doc)
@@ -170,6 +177,5 @@ def new_drawing() -> object:
 
 def save_dxf(doc, filepath: str) -> None:
     import os
-
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     doc.saveas(filepath)

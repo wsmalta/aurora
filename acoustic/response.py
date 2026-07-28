@@ -1,7 +1,6 @@
-"""Frequency response export — CSV and SVG curve generation."""
-
 import os, math
 from acoustic.calculator import sealed_box, frequency_response, DriverTS
+from exporters.output_config import _SVG_FONTS as FONTS
 
 
 def export_csv(
@@ -12,7 +11,6 @@ def export_csv(
     f_end: float = 500,
     points: int = 300,
 ) -> None:
-    """Export frequency response as CSV (Hz, dB)."""
     r = sealed_box(driver, vb_liters)
     curve = frequency_response(r, f_start, f_end, points)
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
@@ -32,11 +30,10 @@ def export_svg(
     width: int = 600,
     height: int = 300,
 ) -> None:
-    """Export frequency response as SVG chart."""
     r = sealed_box(driver, vb_liters)
     curve = frequency_response(r, f_start, f_end, points)
 
-    margin = {"t": 20, "r": 20, "b": 40, "l": 50}
+    margin = {"t": 24, "r": 24, "b": 44, "l": 56}
     pw = width - margin["l"] - margin["r"]
     ph = height - margin["t"] - margin["b"]
 
@@ -54,7 +51,7 @@ def export_svg(
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}"'
         f' width="{width}" height="{height}">',
         f'<rect width="{width}" height="{height}" fill="white"/>',
-        f'<text x="{width/2}" y="14" text-anchor="middle" font-size="12"'
+        f'<text x="{width/2}" y="18" text-anchor="middle" font-size="{FONTS.chart_title}"'
         f' font-family="sans-serif" font-weight="bold">'
         f"{driver.name} — Resposta em caixa selada ({vb_liters:.1f} L)</text>",
     ]
@@ -67,7 +64,7 @@ def export_svg(
                 f' stroke="#ddd" stroke-width="0.5"/>'
             )
             lines.append(
-                f'<text x="{margin["l"] - 4}" y="{y + 3}" text-anchor="end" font-size="9"'
+                f'<text x="{margin["l"] - 6}" y="{y + 4}" text-anchor="end" font-size="{FONTS.axis_label}"'
                 f' fill="#666">{db_label}</text>'
             )
 
@@ -80,7 +77,7 @@ def export_svg(
                 f' y2="{height - margin["b"]}" stroke="#ddd" stroke-width="0.5"/>'
             )
             lines.append(
-                f'<text x="{x}" y="{height - 4}" text-anchor="middle" font-size="9"'
+                f'<text x="{x}" y="{height - 4}" text-anchor="middle" font-size="{FONTS.axis_label}"'
                 f' fill="#666">{f_label}</text>'
             )
 
@@ -90,7 +87,6 @@ def export_svg(
         path.append(f"{'M' if i == 0 else 'L'}{x:.1f},{y:.1f}")
     lines.append(f'<path d="{" ".join(path)}" fill="none" stroke="#d00" stroke-width="1.5"/>')
 
-    # -3 dB reference line
     f3_y = y_pos(r.f3)
     lines.append(
         f'<line x1="{margin["l"]}" y1="{f3_y}" x2="{width - margin["r"]}" y2="{f3_y}"'
@@ -98,12 +94,12 @@ def export_svg(
     )
     x_f3 = x_pos(r.f3)
     lines.append(
-        f'<text x="{x_f3}" y="{f3_y - 3}" text-anchor="middle" font-size="8" fill="#090">'
+        f'<text x="{x_f3}" y="{f3_y - 4}" text-anchor="middle" font-size="{FONTS.f3_label}" fill="#090">'
         f"F3={r.f3:.0f} Hz</text>"
     )
 
     lines.append(
-        f'<text x="{margin["l"]}" y="{height - margin["b"] + 16}" font-size="8" fill="#666">'
+        f'<text x="{margin["l"]}" y="{height - margin["b"] + 18}" font-size="{FONTS.legend_text}" fill="#666">'
         f"Fc={r.fc:.0f} Hz  Qtc={r.qtc:.2f}  F3={r.f3:.0f} Hz</text>"
     )
     lines.append("</svg>")

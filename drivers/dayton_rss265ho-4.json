@@ -1,0 +1,22 @@
+{
+  "key": "RSS265HO-4",
+  "manufacturer": "Dayton Audio",
+  "model": "RSS265HO-4",
+  "diameter": "10 in",
+  "fs": 26.9,
+  "qts": 0.35,
+  "qes": 0.37,
+  "qms": 5.2,
+  "vas": 29.4,
+  "sd_cm2": 349.7,
+  "xmax": 13.0,
+  "re": 3.6,
+  "le": 1.80,
+  "sensitivity": 86.0,
+  "power_rms": 400,
+  "impedance": 4,
+  "cone_material": "Aluminum",
+  "surround_material": "Rubber",
+  "frame_material": "Aluminum",
+  "notes": "Dayton Audio RSS265HO-4 — subwoofer 10\" alta excursão, baixo Qts para caixa selada"
+}

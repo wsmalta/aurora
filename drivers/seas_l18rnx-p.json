@@ -1,0 +1,22 @@
+{
+  "key": "L18RNX/P",
+  "manufacturer": "SEAS",
+  "model": "Prestige L18RNX/P",
+  "diameter": "7 in",
+  "fs": 37.0,
+  "qts": 0.33,
+  "qes": 0.36,
+  "qms": 4.5,
+  "vas": 27.0,
+  "sd_cm2": 126.0,
+  "xmax": 5.0,
+  "re": 6.0,
+  "le": 0.50,
+  "sensitivity": 87.0,
+  "power_rms": 50,
+  "impedance": 8,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Cast Aluminum",
+  "notes": "SEAS Prestige L18RNX/P — woofer 7\" cone papel, resposta linear reconhecida"
+}

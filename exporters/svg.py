@@ -1,11 +1,21 @@
-"""SVG exporter — generates professional SVG technical drawings."""
-
 import os
 import math
 import re
+from typing import Optional
 from drawings.orthographic import OrthoView, DrawingElement as OrthoElement
 from drawings.sections import SectionView, DrawingElement as SectionElement
 from drawings.exploded import ExplodedView
+from exporters.output_config import DEFAULT_CONFIG
+from drawings.config import OrthoStyle, SectionStyle, ExplodedStyle, BaseDrawingStyle
+
+
+def _svg_styles() -> str:
+    return (
+        "<style>\n"
+        "  g { stroke-linecap: round; stroke-linejoin: round; }\n"
+        "  text { stroke: none; }\n"
+        "</style>\n"
+    )
 
 
 def _arrow_defs() -> str:
@@ -29,6 +39,14 @@ def _arrow_defs() -> str:
     )
 
 
+def _estimate_text_width(text: str, font_size: float, font_family: str = "Courier New") -> float:
+    mono_ratio = 0.6
+    if "Courier" in font_family or "monospace" in font_family:
+        return len(text) * font_size * 0.6
+    prop_ratio = 0.55
+    return len(text) * font_size * prop_ratio
+
+
 def _render_element(elem) -> str:
     t = elem.type if hasattr(elem, "type") else elem.get("type", "")
     p = elem.props if hasattr(elem, "props") else elem
@@ -41,21 +59,23 @@ def _render_element(elem) -> str:
         return (
             f'  <rect x="{p["x"]}" y="{p["y"]}" width="{p["width"]}" height="{p["height"]}"{rx_a}{fill_a} '
             f'stroke="{p.get("stroke", "#000")}" '
-            f'stroke-width="{p.get("stroke_width", 0.5)}"/>\n'
+            f'stroke-width="{p.get("stroke_width", 0.8)}"/>\n'
         )
     elif t == "circle":
+        dash = p.get("stroke_dasharray", "")
+        dash_a = f' stroke-dasharray="{dash}"' if dash else ""
         return (
             f'  <circle cx="{p["cx"]}" cy="{p["cy"]}" r="{p["r"]}" '
             f'fill="{p.get("fill", "none")}" stroke="{p.get("stroke", "#000")}" '
-            f'stroke-width="{p.get("stroke_width", 0.5)}"'
-            f'{' stroke-dasharray="' + p["stroke_dasharray"] + '"' if p.get("stroke_dasharray") else ""}/>\n'
+            f'stroke-width="{p.get("stroke_width", 0.8)}"{dash_a}/>\n'
         )
     elif t == "line":
         parts = [f'  <line x1="{p["x1"]}" y1="{p["y1"]}" x2="{p["x2"]}" y2="{p["y2"]}"']
         parts.append(f' stroke="{p.get("stroke", "#000")}"')
-        parts.append(f' stroke-width="{p.get("stroke_width", 0.3)}"')
-        if p.get("stroke_dasharray"):
-            parts.append(f' stroke-dasharray="{p["stroke_dasharray"]}"')
+        parts.append(f' stroke-width="{p.get("stroke_width", 0.4)}"')
+        dash = p.get("stroke_dasharray", "")
+        if dash:
+            parts.append(f' stroke-dasharray="{dash}"')
         parts.append("/>\n")
         return "".join(parts)
     elif t == "text":
@@ -74,8 +94,17 @@ def _render_element(elem) -> str:
             props["font-style"] = p["font_style"]
         if "transform" in p:
             props["transform"] = p["transform"]
+        max_width = p.get("max_width")
+        if max_width is not None:
+            est_w = _estimate_text_width(
+                p["text"], float(props["font-size"]), props["font-family"]
+            )
+            if est_w > max_width:
+                props["textLength"] = f"{max_width:.0f}"
+                props["lengthAdjust"] = "spacing"
         attr = " ".join(f'{k.replace("_", "-")}="{v}"' for k, v in props.items())
-        return f'  <text {attr}>{p["text"]}</text>\n'
+        text = p["text"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        return f'  <text {attr}>{text}</text>\n'
     elif t == "hatch":
         return (
             f'  <rect x="{p["x"]}" y="{p["y"]}" width="{p["width"]}" height="{p["height"]}" '
@@ -96,24 +125,37 @@ def _svg_border(w: float, h: float) -> str:
     m = 10
     return (
         f'  <rect x="{m}" y="{m}" width="{w - 2 * m}" height="{h - 2 * m}" '
-        f'fill="none" stroke="#000" stroke-width="0.5"/>\n'
+        f'fill="none" stroke="#000" stroke-width="1.0"/>\n'
     )
 
 
-def _svg_carimbo(w: float, h: float, code: str = "", scale: str = "1:1") -> str:
-    tb_w = 130
-    tb_h = 60
+_SVG_FONTS = DEFAULT_CONFIG.svg_fonts
+
+
+def _svg_carimbo(
+    w: float,
+    h: float,
+    code: str = "",
+    scale: str = "1:1",
+    material: str = "MDF 18 mm",
+    tolerance: str = "+-0.5 mm",
+    project_name: str = "AURORA 2.1",
+) -> str:
+    tb_w = _SVG_FONTS.stamp.width
+    tb_h = _SVG_FONTS.stamp.height
     x0 = w - tb_w - 10
-    y0 = 10
+    y0 = h - tb_h - 10
     rows = [
-        ("PROJETO:", "AURORA 2.1"),
+        ("PROJETO:", project_name),
         ("PRANCHA:", code),
-        ("REVISAO:", "A"),
         ("ESCALA:", scale),
+        ("MATERIAL:", material),
+        ("TOLERANCIA:", tolerance),
+        ("REVISAO:", "A"),
         ("FORMATO:", "A3"),
-        ("UNIDADE:", "mm"),
     ]
     row_h = tb_h / len(rows)
+    label_col_w = tb_w * 0.38
     lines = [
         '<g id="title-block">',
         f'  <rect x="{x0}" y="{y0}" width="{tb_w}" height="{tb_h}" '
@@ -128,13 +170,26 @@ def _svg_carimbo(w: float, h: float, code: str = "", scale: str = "1:1") -> str:
             )
         lines.append(
             f'  <text x="{x0 + 3}" y="{ry + row_h * 0.65:.1f}" '
-            f'font-family="Courier New" font-size="6" font-weight="bold">'
+            f'font-family="Courier New" font-size="{_SVG_FONTS.stamp.label_font_size}" font-weight="bold">'
             f"{label}</text>"
         )
         lines.append(
-            f'  <text x="{x0 + tb_w * 0.45}" y="{ry + row_h * 0.65:.1f}" '
-            f'font-family="Courier New" font-size="6">{value}</text>'
+            f'  <text x="{x0 + label_col_w + 3}" y="{ry + row_h * 0.65:.1f}" '
+            f'font-family="Courier New" font-size="{_SVG_FONTS.stamp.value_font_size}" '
+            f'>{value}</text>'
         )
+    gx, gy = 14, h - 22
+    scale_mm = 100
+    gl = scale_mm
+    lines.append(f'  <g id="graphic-scale" transform="translate({gx}, {gy})">')
+    lines.append(f'    <line x1="0" y1="0" x2="{gl}" y2="0" stroke="#000" stroke-width="0.5"/>')
+    for si in range(0, int(gl) + 1, 20):
+        tick = 3 if si % 20 == 0 else 2
+        lines.append(f'    <line x1="{si}" y1="0" x2="{si}" y2="{tick}" stroke="#000" stroke-width="0.3"/>')
+        if si % 40 == 0:
+            lines.append(f'    <text x="{si}" y="{tick + 8}" font-family="Courier New" font-size="{_SVG_FONTS.stamp.scale_bar_font_size}" text-anchor="middle">{si}</text>')
+    lines.append(f'    <text x="{gl + 4}" y="3" font-family="Courier New" font-size="{_SVG_FONTS.stamp.scale_bar_font_size}">mm</text>')
+    lines.append("  </g>")
     lines.append("</g>")
     return "\n".join(lines) + "\n"
 
@@ -143,15 +198,19 @@ def _svg_footer() -> str:
     return "</svg>\n"
 
 
-def prancha_svg(view, title: str = "", code: str = "", svg_scale: str = "1:1") -> str:
-    """Generate a complete A3 prancha SVG with border, centered content, carimbo.
-    Accepts any object with .width, .height, .elements attributes.
-    """
-    W, H = 420, 297
-    mx = 14
-    # Carimbo: 130x60 at bottom-right (x=W-140, y=10)
-    # Title line at y=22
-    # Content area: (mx, 32) to (W-mx, H-10-60-6) = 392 x 219
+def prancha_svg(
+    view,
+    title: str = "",
+    code: str = "",
+    svg_scale: str = "1:1",
+    material: str = "MDF 18 mm",
+    tolerance: str = "±0.5 mm",
+    project_name: str = "AURORA 2.1",
+    style: Optional[BaseDrawingStyle] = None,
+) -> str:
+    s = style or BaseDrawingStyle()
+    W, H = s.output_width, s.output_height
+    mx = s.margin
     ca_x, ca_y = mx, 32
     ca_w = W - 2 * mx
     ca_h = H - ca_y - 10 - 60 - 4
@@ -161,19 +220,33 @@ def prancha_svg(view, title: str = "", code: str = "", svg_scale: str = "1:1") -
     ox = ca_x + (ca_w - vw * vscale) / 2
     oy = ca_y + (ca_h - vh * vscale) / 2
 
-    lines = [_svg_header(W, H), _arrow_defs(), _svg_border(W, H)]
+    inner_lines = []
+    scale_attr = f' scale({vscale})' if vscale < 1 else ''
+    inner_lines.append(f'  <g transform="translate({ox:.1f}, {oy:.1f}){scale_attr}">\n')
+    for elem in view.elements:
+        inner_lines.append("    " + _render_element(elem))
+    inner_lines.append("  </g>\n")
+    inner_content = "".join(inner_lines)
+
+    if vscale < 1:
+        compensate = 0.5 / vscale
+        inner_content = re.sub(
+            r'font-size="([\d.]+)"',
+            lambda m: f'font-size="{int(round(float(m.group(1)) * compensate))}"',
+            inner_content,
+        )
+
+    lines = [_svg_header(W, H), _svg_styles(), _arrow_defs(), _svg_border(W, H)]
     if title:
+        title_max_w = W - 4 * mx
         lines.append(
             f'  <text x="{W/2}" y="22" text-anchor="middle" '
-            f'font-family="Courier New, monospace" font-size="12" '
-            f'font-weight="bold">{title}</text>\n'
+            f'font-family="{s.font_family}" font-size="{_SVG_FONTS.title.font_size}" '
+            f'font-weight="bold" '
+            f'textLength="{title_max_w:.0f}" lengthAdjust="spacing">{title}</text>\n'
         )
-    scale_attr = f" scale({vscale})" if vscale < 1 else ""
-    lines.append(f'  <g transform="translate({ox:.1f}, {oy:.1f}){scale_attr}">\n')
-    for elem in view.elements:
-        lines.append("    " + _render_element(elem))
-    lines.append("  </g>\n")
-    lines.append(_svg_carimbo(W, H, code=code, scale=svg_scale))
+    lines.append(inner_content)
+    lines.append(_svg_carimbo(W, H, code=code, scale=svg_scale, material=material, tolerance=tolerance, project_name=project_name))
     lines.append(_svg_footer())
     return "".join(lines)
 
@@ -183,78 +256,110 @@ def svg_from_ortho(
     title: str = "",
     scale: float = 0.08,
     spacing: float = 40,
+    style: Optional[OrthoStyle] = None,
 ) -> str:
-    max_w = max(v.width for v in views.values())
-    max_h = max(v.height for v in views.values())
-    n = len(views)
-    cols = min(n, 2)
-    rows_v = math.ceil(n / cols)
+    s = style or OrthoStyle()
+    pad = s.pad
+    gap = spacing if not style else s.spacing
+    y_title = s.title_y
 
-    pad = 20
-    total_w = cols * (max_w + spacing) + pad
-    total_h = rows_v * (max_h + spacing) + 40
+    front = views.get("front")
+    top = views.get("top")
+    side = views.get("side")
+    rear = views.get("rear")
 
-    lines = [_svg_header(total_w, total_h), _arrow_defs()]
-    y_title = 18
+    if front is None:
+        fw = max(v.width for v in views.values())
+        fh = max(v.height for v in views.values())
+    else:
+        fw, fh = front.width, front.height
+
+    sw = side.width if side else 0
+    sh = side.height if side else 0
+    th = top.height if top else 0
+    rw = rear.width if rear else 0
+    rh = rear.height if rear else 0
+
+    layout: list[tuple[str, float, float]] = []
+    front_x = pad
+    front_y = y_title + 18
+
+    for name in views:
+        if name == "front":
+            layout.append((name, front_x, front_y))
+        elif name == "top":
+            layout.append((name, front_x, front_y + fh + gap))
+        elif name == "side":
+            layout.append((name, front_x + fw + gap, front_y))
+        elif name == "rear":
+            lx = front_x + fw + gap
+            ly = front_y
+            if side:
+                lx = front_x + fw + gap
+                ly = front_y + max(fh, sh) + gap if fh > 0 else front_y + gap
+            layout.append((name, lx, ly))
+        else:
+            layout.append((name, front_x, front_y))
+
+    total_w = pad + fw + gap + max(sw, rw) + pad
+    total_h = 36 + max(fh, sh) + gap + max(th, rh) + pad
+
+    lines = [_svg_header(total_w, total_h), _svg_styles(), _arrow_defs()]
     if title:
         lines.append(
             f'  <text x="{total_w / 2}" y="{y_title}" text-anchor="middle" '
-            f'font-family="Courier New, monospace" font-size="12" '
+            f'font-family="{s.font_family}" font-size="{_SVG_FONTS.title.font_size}" '
             f'font-weight="bold">{title}</text>\n'
         )
 
-    y_offset = y_title + 18
-    x_offset = pad
-    col = 0
-    for name, view in views.items():
-        lines.append(f'  <g transform="translate({x_offset}, {y_offset})">\n')
+    for name, ox, oy in layout:
+        view = views[name]
+        lines.append(f'  <g transform="translate({ox:.1f}, {oy:.1f})">\n')
         lines.append(
-            f'    <text x="{view.width / 2}" y="-6" text-anchor="middle" '
-            f'font-family="Courier New, monospace" font-size="9" '
+            f'    <text x="{view.width / 2}" y="{s.view_label_y}" text-anchor="middle" '
+            f'font-family="{s.font_family}" font-size="{_SVG_FONTS.view_label}" '
             f'font-weight="bold">{view.name}</text>\n'
         )
         for elem in view.elements:
             lines.append("    " + _render_element(elem))
         lines.append("  </g>\n")
-        col += 1
-        if col >= cols:
-            col = 0
-            x_offset = pad
-            y_offset += max_h + spacing
-        else:
-            x_offset += max_w + spacing
 
     lines.append(_svg_footer())
     return "".join(lines)
 
 
-def svg_from_section(sections: dict[str, SectionView], title: str = "") -> str:
+def svg_from_section(
+    sections: dict[str, SectionView],
+    title: str = "",
+    style: Optional[SectionStyle] = None,
+) -> str:
+    s = style or SectionStyle()
     max_w = max(v.width for v in sections.values())
     max_h = max(v.height for v in sections.values())
     n = len(sections)
-    cols = min(n, 2)
+    cols = min(n, s.columns)
     rows_v = math.ceil(n / cols)
-    pad = 20
-    spacing = 40
+    pad = s.pad
+    spacing = s.spacing
     total_w = cols * (max_w + spacing) + pad
     total_h = rows_v * (max_h + spacing) + 40
 
-    lines = [_svg_header(total_w, total_h), _arrow_defs()]
+    lines = [_svg_header(total_w, total_h), _svg_styles(), _arrow_defs()]
     if title:
         lines.append(
-            f'  <text x="{total_w / 2}" y="18" text-anchor="middle" '
-            f'font-family="Courier New, monospace" font-size="12" '
+            f'  <text x="{total_w / 2}" y="{s.title_y}" text-anchor="middle" '
+            f'font-family="{s.font_family}" font-size="{_SVG_FONTS.title.font_size}" '
             f'font-weight="bold">{title}</text>\n'
         )
 
-    y_offset = 36
+    y_offset = s.title_y + 18
     x_offset = pad
     col = 0
     for name, view in sections.items():
         lines.append(f'  <g transform="translate({x_offset}, {y_offset})">\n')
         lines.append(
-            f'    <text x="{view.width / 2}" y="-6" text-anchor="middle" '
-            f'font-family="Courier New, monospace" font-size="9" '
+            f'    <text x="{view.width / 2}" y="{s.view_label_y}" text-anchor="middle" '
+            f'font-family="{s.font_family}" font-size="{_SVG_FONTS.view_label}" '
             f'font-weight="bold">{view.name}</text>\n'
         )
         for elem in view.elements:
@@ -272,17 +377,23 @@ def svg_from_section(sections: dict[str, SectionView], title: str = "") -> str:
     return "".join(lines)
 
 
-def svg_from_exploded(ev: ExplodedView, title: str = "") -> str:
-    w = ev.width + 30
-    h = ev.height + 40
-    lines = [_svg_header(w, h), _arrow_defs()]
+def svg_from_exploded(
+    ev: ExplodedView,
+    title: str = "",
+    style: Optional[ExplodedStyle] = None,
+) -> str:
+    s = style or ExplodedStyle()
+    off = s.pad
+    w = ev.width + off * 2
+    h = ev.height + off * 2 + 10
+    lines = [_svg_header(w, h), _svg_styles(), _arrow_defs()]
     if title:
         lines.append(
-            f'  <text x="{w / 2}" y="16" text-anchor="middle" '
-            f'font-family="Courier New, monospace" font-size="12" '
+            f'  <text x="{w / 2}" y="{s.title_y}" text-anchor="middle" '
+            f'font-family="{s.font_family}" font-size="{_SVG_FONTS.title.font_size}" '
             f'font-weight="bold">{title}</text>\n'
         )
-    lines.append(f'  <g transform="translate(15, 22)">\n')
+    lines.append(f'  <g transform="translate({off}, {off + 6})">\n')
     for elem in ev.elements:
         lines.append("    " + _render_element(elem))
     lines.append("  </g>\n")
@@ -296,10 +407,18 @@ def write_svg(filepath: str, content: str) -> None:
         f.write(content)
 
 
-def wrap_for_prancha(content: str, code: str = "", scale: str = "1:1") -> str:
-    """Embed SVG content into an A3 prancha with border and carimbo."""
-    W, H = 420, 297
-    mx = 14
+def wrap_for_prancha(
+    content: str,
+    code: str = "",
+    scale: str = "1:1",
+    material: str = "MDF 18 mm",
+    tolerance: str = "±0.5 mm",
+    project_name: str = "AURORA 2.1",
+    style: Optional[BaseDrawingStyle] = None,
+) -> str:
+    s = style or BaseDrawingStyle()
+    W, H = s.output_width, s.output_height
+    mx = s.margin
     ca_x, ca_y = mx, 32
     ca_w = W - 2 * mx
     ca_h = H - ca_y - 10 - 60 - 4
@@ -324,13 +443,44 @@ def wrap_for_prancha(content: str, code: str = "", scale: str = "1:1") -> str:
     content = re.sub(r"<\?xml[^>]*>\s*", "", content)
     content = re.sub(r"<svg[^>]*>", "", content, count=1)
     content = re.sub(r"<defs>.*?</defs>", "", content, flags=re.DOTALL)
+    content = re.sub(r"<style>.*?</style>\s*", "", content, flags=re.DOTALL)
     content = content.replace("</svg>", "")
     content = content.strip()
 
-    lines = [_svg_header(W, H), _arrow_defs(), _svg_border(W, H)]
+    title_text = ""
+    title_fs = _SVG_FONTS.title.font_size
+    title_pat = (
+        rf'<text\s[^>]*text-anchor="middle"[^>]*'
+        rf'font-family="Courier New, monospace"[^>]*'
+        rf'font-size="{title_fs}"[^>]*'
+        rf'font-weight="bold"[^>]*>(.*?)</text>'
+    )
+    m = re.search(title_pat, content)
+    if m:
+        title_text = m.group(1)
+        content = content[:m.start()] + content[m.end():]
+        content = content.strip()
+
+    # Compensate font sizes so they appear at intended size after scaling
+    compensate = 0.5 / vscale
+    content = re.sub(
+        r'font-size="([\d.]+)"',
+        lambda m: f'font-size="{int(round(float(m.group(1)) * compensate))}"',
+        content,
+    )
+
+    lines = [_svg_header(W, H), _svg_styles(), _arrow_defs(), _svg_border(W, H)]
+    if title_text:
+        title_max_w = W - 4 * mx
+        lines.append(
+            f'  <text x="{W/2}" y="22" text-anchor="middle" '
+            f'font-family="{s.font_family}" font-size="{_SVG_FONTS.title.font_size}" '
+            f'font-weight="bold" '
+            f'textLength="{title_max_w:.0f}" lengthAdjust="spacing">{title_text}</text>\n'
+        )
     lines.append(f'  <g transform="translate({ox:.1f}, {oy:.1f}) scale({vscale:.4f})">\n')
     lines.append(content)
     lines.append("  </g>\n")
-    lines.append(_svg_carimbo(W, H, code=code, scale=scale))
+    lines.append(_svg_carimbo(W, H, code=code, scale=scale, material=material, tolerance=tolerance, project_name=project_name))
     lines.append(_svg_footer())
     return "".join(lines)

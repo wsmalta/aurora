@@ -36,6 +36,13 @@ output/
 Thumbs.db
 .DS_Store
 
+# NiceGUI cache
+.nicegui/
+
+# Backup archives
+*.zip
+*.7z
+
 # Local overrides
 .env
 .env.*

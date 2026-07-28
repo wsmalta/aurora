@@ -4,38 +4,41 @@ from datetime import date
 from drawings.orthographic import OrthoView
 from config.master_spec import SatelliteSpec, SubwooferSpec
 from acoustic.calculator import DRIVERS, sealed_box
+from exporters.output_config import _SVG_FONTS as FONTS
 
 
 def _content_index(
-    view: OrthoView, x: float, y: float, items: list[tuple[str, str]], title: str
+    view: OrthoView, x: float, y: float, items: list[tuple[str, str]], title: str,
+    title_size: float = None, item_size: float = None,
 ) -> float:
-    """Draw an index section flowing downward from y. Returns new y after all items."""
+    ts = title_size or FONTS.section_heading
+    isz = item_size or FONTS.annotation
     view.text(
         x,
         y + 7,
         title,
-        font_size=8,
+        font_size=ts,
         font_weight="bold",
         fill="#1a5276",
         font_family="Courier New",
     )
-    y += 12
+    y += 14
     for code, name in items:
         view.text(
             x + 4,
             y + 6,
             f"{code}  {name}",
-            font_size=7,
+            font_size=isz,
             fill="#333",
             font_family="Courier New",
         )
-        y += 7.5
+        y += 9
     return y + 6
 
 
-def generate_satellite_cover() -> OrthoView:
-    ss = SatelliteSpec()
-    ds = DRIVERS["DC160-8"]
+def generate_satellite_cover(spec=None, sat_driver_key="BOMBER6-100-4", project_name="PROJETO AURORA 2.1", project_subtitle="SISTEMA HI-FI 2.1 PASSIVO") -> OrthoView:
+    ss = spec if spec is not None else SatelliteSpec()
+    ds = DRIVERS[sat_driver_key]
     rs = sealed_box(ds, ss.internal_volume_liters)
 
     view = OrthoView("SAT-001 — CAPA", 400, 277)
@@ -46,8 +49,8 @@ def generate_satellite_cover() -> OrthoView:
     view.text(
         w / 2,
         20,
-        "PROJETO AURORA 2.1",
-        font_size=22,
+        project_name,
+        font_size=FONTS.cover_title,
         font_weight="bold",
         fill="white",
         text_anchor="middle",
@@ -56,8 +59,8 @@ def generate_satellite_cover() -> OrthoView:
     view.text(
         w / 2,
         34,
-        "SISTEMA HI-FI 2.1 PASSIVO",
-        font_size=13,
+        project_subtitle,
+        font_size=FONTS.cover_subtitle,
         fill="white",
         text_anchor="middle",
         font_family="Courier New",
@@ -67,7 +70,7 @@ def generate_satellite_cover() -> OrthoView:
         w / 2,
         50,
         "DOCUMENTACAO EXECUTIVA",
-        font_size=11,
+        font_size=FONTS.cover_body,
         fill="white",
         text_anchor="middle",
         font_family="Courier New",
@@ -76,7 +79,7 @@ def generate_satellite_cover() -> OrthoView:
         w / 2,
         60,
         "VOLUME I — SATELITES",
-        font_size=14,
+        font_size=FONTS.cover_volume,
         font_weight="bold",
         fill="white",
         text_anchor="middle",
@@ -89,8 +92,8 @@ def generate_satellite_cover() -> OrthoView:
     view.text(
         w / 2,
         82,
-        "SATELITE S-165",
-        font_size=13,
+        f'SATELITE 6" ({ds.name})',
+        font_size=FONTS.cover_subtitle,
         fill="#1a5276",
         text_anchor="middle",
         font_family="Courier New",
@@ -102,14 +105,14 @@ def generate_satellite_cover() -> OrthoView:
         20,
         y + 7,
         "DADOS DO PROJETO",
-        font_size=9,
+        font_size=FONTS.section_heading,
         font_weight="bold",
         fill="#1a5276",
         font_family="Courier New",
     )
     y += 14
     for label, val in [
-        ("Projeto:", "AURORA 2.1"),
+        ("Projeto:", project_name),
         ("Autor:", "Walter"),
         ("Assistencia:", "OpenAI GPT-5.5"),
         ("Revisao:", "A"),
@@ -120,12 +123,12 @@ def generate_satellite_cover() -> OrthoView:
             20,
             y + 6,
             label,
-            font_size=7.5,
+            font_size=FONTS.field_label,
             font_weight="bold",
             fill="#222",
             font_family="Courier New",
         )
-        view.text(90, y + 6, val, font_size=7.5, fill="#444", font_family="Courier New")
+        view.text(90, y + 6, val, font_size=FONTS.field_label, fill="#444", font_family="Courier New")
         y += 9
 
     y += 4
@@ -152,83 +155,33 @@ def generate_satellite_cover() -> OrthoView:
     return view
 
 
-def generate_subwoofer_cover() -> OrthoView:
-    sw = SubwooferSpec()
-    dw = DRIVERS["DCS255-4"]
+def generate_subwoofer_cover(spec=None, sub_driver_key="BOMBER10-4", project_name="PROJETO AURORA 2.1", project_subtitle="SISTEMA HI-FI 2.1 PASSIVO") -> OrthoView:
+    sw = spec if spec is not None else SubwooferSpec()
+    dw = DRIVERS[sub_driver_key]
     rw = sealed_box(dw, sw.internal_volume_liters_per_chamber)
 
-    view = OrthoView("SUB-001 — ESPECIFICACAO GERAL", 400, 277)
+    view = OrthoView("SUB-001 — ESPECIFICACAO GERAL", 400, 290)
     w = 400
 
-    # ── Blue banner at TOP (y=0..67) ──────────────────────────────────────
-    view.rect(0, 0, w, 67, fill="#1a5276", stroke="none")
-    view.text(
-        w / 2,
-        20,
-        "PROJETO AURORA 2.1",
-        font_size=22,
-        font_weight="bold",
-        fill="white",
-        text_anchor="middle",
-        font_family="Courier New",
-    )
-    view.text(
-        w / 2,
-        34,
-        "SISTEMA HI-FI 2.1 PASSIVO",
-        font_size=13,
-        fill="white",
-        text_anchor="middle",
-        font_family="Courier New",
-    )
-    view.line(60, 40, w - 60, 40, stroke="white", stroke_width=0.5)
-    view.text(
-        w / 2,
-        50,
-        "DOCUMENTACAO EXECUTIVA",
-        font_size=11,
-        fill="white",
-        text_anchor="middle",
-        font_family="Courier New",
-    )
-    view.text(
-        w / 2,
-        60,
-        "VOLUME II — SUBWOOFER",
-        font_size=14,
-        font_weight="bold",
-        fill="white",
-        text_anchor="middle",
-        font_family="Courier New",
-    )
+    # ── Blue banner at TOP ──────────────────────────────────────────────────
+    view.rect(0, 12, w, 67, fill="none", stroke="#1a5276", stroke_width=1.0)
+    view.text(w / 2, 32, project_name, font_size=FONTS.cover_title, font_weight="bold", fill="#1a5276", text_anchor="middle", font_family="Courier New")
+    view.text(w / 2, 46, project_subtitle, font_size=FONTS.cover_subtitle, fill="#1a5276", text_anchor="middle", font_family="Courier New")
+    view.line(60, 52, w - 60, 52, stroke="#1a5276", stroke_width=0.5)
+    view.text(w / 2, 62, "DOCUMENTACAO EXECUTIVA", font_size=FONTS.cover_body, fill="#1a5276", text_anchor="middle", font_family="Courier New")
+    view.text(w / 2, 72, "VOLUME II — SUBWOOFER", font_size=FONTS.cover_volume, font_weight="bold", fill="#1a5276", text_anchor="middle", font_family="Courier New")
 
-    view.line(14, 70, w - 14, 70, stroke="#1a5276", stroke_width=0.8)
+    view.line(14, 84, w - 14, 84, stroke="#1a5276", stroke_width=0.8)
 
     # ── Sub-heading just below banner ──────────────────────────────────────
-    view.text(
-        w / 2,
-        82,
-        'SUBWOOFER DUAL 10"',
-        font_size=13,
-        fill="#1a5276",
-        text_anchor="middle",
-        font_family="Courier New",
-    )
+    view.text(w / 2, 96, 'SUBWOOFER DUAL 10"', font_size=FONTS.cover_subtitle, fill="#1a5276", text_anchor="middle", font_family="Courier New")
 
-    # ── Project data block (flows downward from y=92) ──────────────────────
-    y = 92
-    view.text(
-        20,
-        y + 7,
-        "DADOS DO PROJETO",
-        font_size=9,
-        font_weight="bold",
-        fill="#1a5276",
-        font_family="Courier New",
-    )
-    y += 14
+    # ── Project data block (flows downward from y=108) ──────────────────────
+    y = 108
+    view.text(20, y + 7, "DADOS DO PROJETO", font_size=12, font_weight="bold", fill="#1a5276", font_family="Courier New")
+    y += 16
     for label, val in [
-        ("Projeto:", "AURORA 2.1"),
+        ("Projeto:", project_name),
         ("Autor:", "Walter"),
         ("Assistencia:", "OpenAI GPT-5.5"),
         ("Revisao:", "A"),
@@ -239,13 +192,13 @@ def generate_subwoofer_cover() -> OrthoView:
             20,
             y + 6,
             label,
-            font_size=7.5,
+            font_size=9,
             font_weight="bold",
             fill="#222",
             font_family="Courier New",
         )
-        view.text(90, y + 6, val, font_size=7.5, fill="#444", font_family="Courier New")
-        y += 9
+        view.text(90, y + 6, val, font_size=9, fill="#444", font_family="Courier New")
+        y += 11
 
     y += 4
     y = _content_index(
@@ -266,6 +219,8 @@ def generate_subwoofer_cover() -> OrthoView:
             ("SUB-011", "Relatorio tecnico"),
         ],
         "CONTEUDO",
+        title_size=12,
+        item_size=8.5,
     )
 
     return view

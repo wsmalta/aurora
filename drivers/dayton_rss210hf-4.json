@@ -1,0 +1,22 @@
+{
+  "key": "RSS210HF-4",
+  "manufacturer": "Dayton Audio",
+  "model": "RSS210HF-4",
+  "diameter": "8 in",
+  "fs": 29.6,
+  "qts": 0.39,
+  "qes": 0.42,
+  "qms": 5.0,
+  "vas": 18.6,
+  "sd_cm2": 211.2,
+  "xmax": 10.0,
+  "re": 3.0,
+  "le": 1.50,
+  "sensitivity": 86.0,
+  "power_rms": 250,
+  "impedance": 4,
+  "cone_material": "Aluminum",
+  "surround_material": "Rubber",
+  "frame_material": "Aluminum",
+  "notes": "Dayton Audio RSS210HF-4 — subwoofer 8\" alta excursão, referência em sub-graves compacto"
+}

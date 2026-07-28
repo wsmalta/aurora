@@ -67,7 +67,40 @@ DRIVERS: dict[str, DriverTS] = {
         power_rms=350,
         diameter_mm=250,
     ),
+    "BOMBER10-4": DriverTS(
+        name='Bomber 10" Upgrade PRO 400W',
+        fs=28,
+        qts=0.91,
+        qes=1.16,
+        qms=4.21,
+        vas=67.0,
+        sd_cm2=366.0,
+        xmax=9.5,
+        re=3.33,
+        le=2.27,
+        sensitivity=83.2,
+        power_rms=400,
+        diameter_mm=254,
+    ),
 }
+
+# ── Lazy merge from JSON driver database ───────────────────────────────────
+
+def _ensure_json_drivers():
+    """Merge JSON driver specs into DRIVERS (called lazily to avoid circular import)."""
+    global _json_loaded
+    if _json_loaded:
+        return
+    try:
+        from acoustic.driver_db import build_drivers_dict
+
+        DRIVERS.update(build_drivers_dict())
+    except Exception:
+        pass
+    _json_loaded = True
+
+
+_json_loaded = False
 
 
 @dataclass
@@ -175,3 +208,7 @@ def system_summary(driver: DriverTS, vb_liters: float) -> str:
         lines.append("  Qualidade:     Fora da faixa ideal")
 
     return "\n".join(lines)
+
+
+# Load JSON driver database into DRIVERS
+_ensure_json_drivers()

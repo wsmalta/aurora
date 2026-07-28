@@ -1,0 +1,22 @@
+{
+  "key": "UM10-22",
+  "manufacturer": "Dayton Audio",
+  "model": "Ultimax UM10-22",
+  "diameter": "10 in",
+  "fs": 26.7,
+  "qts": 0.51,
+  "qes": 0.57,
+  "qms": 5.0,
+  "vas": 30.3,
+  "sd_cm2": 353.0,
+  "xmax": 13.0,
+  "re": 3.0,
+  "le": 1.80,
+  "sensitivity": 83.0,
+  "power_rms": 350,
+  "impedance": 4,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Steel",
+  "notes": "Dayton Audio Ultimax UM10-22 — subwoofer 10\" referência home theater, alta excursão"
+}

@@ -8,9 +8,9 @@ from config.master_spec import SatelliteSpec, MDF_NOMINAL
 
 
 class SatelliteCabinet(Cabinet):
-    def __init__(self, spec: SatelliteSpec | None = None):
+    def __init__(self, spec: SatelliteSpec | None = None, name: str = "Satélite S-165", code: str = "SAT"):
         spec = spec or SatelliteSpec()
-        super().__init__(name="Satélite S-165", code="SAT", spec=spec)
+        super().__init__(name=name, code=code, spec=spec)
         self.build_panels()
         self._solid_3d = self.build_3d()
 
@@ -133,8 +133,8 @@ class SatelliteCabinet(Cabinet):
             width=s.brace_width,
             height=s.brace_height,
             thickness=MDF_NOMINAL,
-            quantity=1,
-            notes="Quatro janelas ovais",
+            quantity=s.brace_quantity,
+            notes="Uma janela central — horizontal",
         )
         self.add_panel(brace)
 

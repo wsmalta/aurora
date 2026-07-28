@@ -37,17 +37,17 @@ class TestDXFTitleBlock:
         return doc
 
     def test_title_block_border(self, doc):
-        from drawings.title_block import draw_title_block, TitleBlock
+        from drawings.title_block import draw_title_block, TitleBlockData
 
-        tb = TitleBlock(title="TEST", drawing_number="T-001")
+        tb = TitleBlockData(title="TEST", drawing_number="T-001")
         draw_title_block(doc, tb)
         entities = list(doc.modelspace().query("LWPOLYLINE"))
         assert len(entities) > 0
 
     def test_title_block_text(self, doc):
-        from drawings.title_block import draw_title_block, TitleBlock
+        from drawings.title_block import draw_title_block, TitleBlockData
 
-        tb = TitleBlock(title="TEST", drawing_number="T-001")
+        tb = TitleBlockData(title="TEST", drawing_number="T-001")
         draw_title_block(doc, tb)
         texts = list(doc.modelspace().query("TEXT"))
         found = any("TEST" in t.dxf.text for t in texts)

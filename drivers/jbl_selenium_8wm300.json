@@ -1,0 +1,22 @@
+{
+  "key": "8WM300",
+  "manufacturer": "JBL Selenium",
+  "model": "8WM300",
+  "diameter": "8 in",
+  "fs": 63.0,
+  "qts": 0.68,
+  "qes": 0.79,
+  "qms": 5.0,
+  "vas": 20.0,
+  "sd_cm2": 220.0,
+  "xmax": 4.0,
+  "re": 6.0,
+  "le": 0.50,
+  "sensitivity": 90.0,
+  "power_rms": 100,
+  "impedance": 8,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Steel",
+  "notes": "JBL Selenium 8WM300 — woofer 8\" profissional, alta sensibilidade, Qts alto para selada"
+}

@@ -1,0 +1,22 @@
+{
+  "key": "SDS-830657",
+  "manufacturer": "Peerless",
+  "model": "SDS-P830657",
+  "diameter": "6.5 in",
+  "fs": 51.9,
+  "qts": 0.50,
+  "qes": 0.56,
+  "qms": 5.0,
+  "vas": 23.1,
+  "sd_cm2": 143.0,
+  "xmax": 4.5,
+  "re": 5.8,
+  "le": 0.50,
+  "sensitivity": 87.0,
+  "power_rms": 40,
+  "impedance": 8,
+  "cone_material": "Polypropylene",
+  "surround_material": "Rubber",
+  "frame_material": "Steel",
+  "notes": "Peerless SDS-P830657 — woofer 6.5\" custo-benefício, Qts equilibrado"
+}

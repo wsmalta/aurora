@@ -1,0 +1,22 @@
+{
+  "key": "U22REX/P-SL",
+  "manufacturer": "SEAS",
+  "model": "Prestige U22REX/P-SL",
+  "diameter": "9 in",
+  "fs": 27.0,
+  "qts": 0.32,
+  "qes": 0.34,
+  "qms": 4.5,
+  "vas": 75.0,
+  "sd_cm2": 220.0,
+  "xmax": 5.5,
+  "re": 6.0,
+  "le": 0.60,
+  "sensitivity": 88.0,
+  "power_rms": 60,
+  "impedance": 8,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Cast Aluminum",
+  "notes": "SEAS Prestige U22REX/P-SL — woofer 9\" cone papel, baixa frequência excepcional"
+}

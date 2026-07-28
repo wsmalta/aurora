@@ -1,0 +1,22 @@
+{
+  "key": "E-10-V4-D4",
+  "manufacturer": "Sundown Audio",
+  "model": "E-10 v.4 D4",
+  "diameter": "10 in",
+  "fs": 35.6,
+  "qts": 0.51,
+  "qes": 0.57,
+  "qms": 5.0,
+  "vas": 12.9,
+  "sd_cm2": 314.0,
+  "xmax": 13.0,
+  "re": 3.0,
+  "le": 1.80,
+  "sensitivity": 84.0,
+  "power_rms": 400,
+  "impedance": 4,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Steel",
+  "notes": "Sundown Audio E-10 v.4 — subwoofer 10\" SPL, alta excursão, construção robusta"
+}

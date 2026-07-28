@@ -1,0 +1,1838 @@
+"""AuroraCAD — Web GUI powered by NiceGUI."""
+
+import sys
+import subprocess
+import webbrowser
+from pathlib import Path
+from typing import Optional
+
+from nicegui import ui, app, Client
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+from config.profile import (
+    ProjectProfile, load_profile, save_profile, resolve_profile,
+    list_profiles, profile_path, profile_exists, create_profile,
+    delete_profile, duplicate_profile, rename_profile, PRESETS, create_preset,
+    init_default_profile, PROFILE_DIR,
+)
+from acoustic.driver_db import load_all_specs, save_spec, delete_spec, load_spec, DriverSpec, DRIVERS_DIR
+from cut_plan.optimizer import _render_cutplan_svg
+from config.profile import build_satellite_spec, build_subwoofer_spec
+
+OUTPUT_DIR = Path(__file__).parent / "output"
+
+current_profile_name: Optional[str] = None
+current_profile: Optional[ProjectProfile] = None
+log_lines: list[str] = []
+
+
+def get_profile() -> ProjectProfile:
+    global current_profile
+    if current_profile is None:
+        from config.profile import init_default_profile, load_profile, profile_path
+        init_default_profile()
+        current_profile = load_profile(profile_path("default"))
+    return current_profile
+log_widget: Optional[ui.log] = None
+
+
+def _navigate(href: str):
+    ui.run_javascript(f"window.location.href='{href}'")
+
+
+def _select_profile(name: str):
+    from config.profile import profile_exists
+    if not profile_exists(name):
+        return
+    _load_profile(name)
+    _navigate("/profiles")
+
+
+def log(msg: str):
+    log_lines.append(msg)
+    if len(log_lines) > 500:
+        log_lines[:] = log_lines[-500:]
+    if log_widget is not None:
+        try:
+            log_widget.push(msg)
+        except RuntimeError:
+            pass  # client disconnected
+
+
+def _refresh_profile_list():
+    return sorted(p.stem for p in PROFILE_DIR.glob("*.json"))
+
+
+def _driver_options():
+    specs = load_all_specs()
+    opts = {}
+    for key in sorted(specs):
+        s = specs[key]
+        parts = [s.manufacturer, s.model]
+        if s.diameter:
+            parts.append(s.diameter)
+        if s.power_rms:
+            parts.append(f"{s.power_rms}W")
+        if s.impedance:
+            parts.append(f"{s.impedance:.0f}\u03a9")
+        opts[" ".join(parts)] = key
+    return opts
+
+
+def _driver_keys():
+    return sorted(load_all_specs().keys())
+
+
+def _load_profile(name: str):
+    global current_profile_name, current_profile
+    current_profile_name = name
+    current_profile = load_profile(profile_path(name))
+
+
+def run_command(cmd: str, profile_name: str = None):
+    log(f"$ py aurora.py {cmd}" + (f" --profile {profile_name}" if profile_name else ""))
+    python = sys.executable
+    args = [python, "aurora.py", cmd]
+    if profile_name:
+        args += ["--profile", profile_name]
+    try:
+        result = subprocess.run(args, capture_output=True, text=True, timeout=600,
+                                cwd=Path(__file__).parent)
+        if result.stdout:
+            log(result.stdout)
+        if result.stderr:
+            log(result.stderr)
+        log("[OK] Concluído" if result.returncode == 0 else f"[ERRO] Código {result.returncode}")
+    except subprocess.TimeoutExpired:
+        log("[ERRO] Comando excedeu o tempo limite (600s)")
+    except Exception as e:
+        log(f"[ERRO] {e}")
+
+
+def open_output_folder(subdir: str = ""):
+    target = OUTPUT_DIR / subdir if subdir else OUTPUT_DIR
+    if target.exists():
+        webbrowser.open(str(target.resolve()))
+
+
+@ui.page("/")
+def home():
+    _header("AuroraCAD")
+    with ui.row().classes("w-full items-stretch"):
+        _sidebar()
+        with ui.column().classes("flex-1 p-6 gap-4"):
+            with ui.card().props("flat bordered").classes("w-full"):
+                with ui.row().classes("items-center gap-2 q-mb-md"):
+                    ui.icon("badge", size="24px").classes("text-primary")
+                    ui.label("Perfil Ativo").classes("text-xl font-bold")
+                if current_profile:
+                    p = current_profile
+                    ui.label(f"Nome: {p.name}").classes("text-md")
+                    ui.label(f"Objetivo: {p.goal} | Assinatura: {p.sound_signature}").classes("text-sm text-gray-400")
+                    ui.label(f"Drivers: sat {p.satellite_driver} / sub {p.subwoofer_driver} / tw {p.tweeter_driver}").classes("text-sm text-gray-400")
+                    ui.label(f"Sala: {p.room.width:.1f}×{p.room.length:.1f}×{p.room.height:.1f} m").classes("text-sm text-gray-400")
+                    ui.label(f"Acabamento: {p.finish or '—'}").classes("text-sm text-gray-400")
+                else:
+                    ui.label("Nenhum perfil carregado.").classes("text-gray-400")
+            with ui.row().classes("w-full gap-4"):
+                ui.button("Gerar Tudo", on_click=lambda: run_command("all", current_profile_name),
+                          icon="play_arrow").props("color=primary").classes("flex-1")
+                ui.button("Info", on_click=lambda: run_command("info", current_profile_name),
+                          icon="info").props("color=secondary").classes("flex-1")
+                ui.button("Abrir Saída", on_click=lambda: open_output_folder(),
+                          icon="folder_open").props("outline").classes("flex-1")
+            _log_section()
+
+
+@ui.page("/generate")
+def generate():
+    _header("AuroraCAD — Gerar Documentos")
+    pname = current_profile_name
+    profile_names = _refresh_profile_list()
+    sections = [
+        ("Principal", [("all", "Tudo", "Todos os geradores"), ("info", "Info", "Resumo"), ("validate", "Validar", "Valida specs")]),
+        ("Satélite / Subwoofer", [("sat", "Satélites", "Documentos S-165"), ("sub", "Subwoofer", "Documentos Dual 10")]),
+        ("Documentação", [("gen", "Geral (GEN)", "GEN-001 a 004"), ("mem", "Memorial (MEM)", "MEM-001 a 005")]),
+        ("Sistema / Modelos", [("sistema", "Sistema", "Combinado+STEP"), ("step", "STEP 3D", "Modelos STEP"), ("stl", "STL 3D", "Modelos STL")]),
+    ]
+    with ui.row().classes("w-full items-stretch"):
+        _sidebar()
+        with ui.column().classes("flex-1 p-6 gap-4"):
+            with ui.card().props("flat bordered").classes("w-full"):
+                ui.label("Exportação em Lote").classes("text-sm font-bold uppercase q-mb-sm")
+                with ui.row().classes("items-center gap-3 w-full"):
+                    profile_select = ui.select(profile_names, value=pname, label="Perfil")\
+                        .props("outlined").classes("w-[200px]")
+                    export_spinner = _progress_indicator()
+                    def batch_export():
+                        export_spinner.set_visibility(True)
+                        ui.run_javascript("setTimeout(() => { if(window.$q) $q.notify({type:'info', message:'Exportação em andamento...'}); }, 100)")
+                        run_command("all", profile_select.value or pname)
+                        export_spinner.set_visibility(False)
+                        ui.run_javascript("setTimeout(() => { if(window.$q) $q.notify({type:'positive', message:'Exportação concluída!'}); }, 100)")
+                    ui.button("Exportar Tudo (lote)", on_click=batch_export,
+                              icon="playlist_play").props("color=positive").classes("flex-1")
+                ui.label("Gera todos os documentos para o perfil selecionado.").classes("text-xs text-gray-400")
+            for section_title, commands in sections:
+                with ui.card().props("flat bordered").classes("w-full"):
+                    ui.label(section_title).classes("text-sm font-bold uppercase q-mb-sm")
+                    with ui.row().classes("w-full gap-4"):
+                        for cmd, label, desc in commands:
+                            with ui.card().props("flat bordered").classes("flex-1 min-w-[150px]"):
+                                ui.label(label).classes("text-base font-bold")
+                                ui.label(desc).classes("text-xs text-gray-400 q-mb-sm")
+                                ui.button("Executar", on_click=lambda c=cmd: run_command(c, pname),
+                                          icon="play_arrow").props("color=primary").classes("w-full")
+            _log_section()
+
+
+@ui.page("/profiles")
+def profiles():
+    _header("AuroraCAD — Gerenciar Perfis")
+    with ui.row().classes("w-full items-stretch"):
+        _sidebar()
+        with ui.row().classes("flex-1 p-6 gap-6"):
+            with ui.card().props("flat bordered").classes("w-[280px]"):
+                ui.label("Perfis").classes("text-base font-bold q-mb-sm")
+                with ui.column().classes("w-full gap-0 overflow-y-auto").style("max-height: calc(100vh - 280px)"):
+                    for name in _refresh_profile_list():
+                        is_active = name == current_profile_name
+                        with ui.row().classes("items-center justify-between w-full q-py-xs cursor-pointer").on("click", lambda n=name: _select_profile(n)):
+                            with ui.row().classes("items-center gap-2"):
+                                ui.icon("radio_button_checked" if is_active else "radio_button_unchecked",
+                                        size="18px").classes("text-primary" if is_active else "text-gray-500")
+                                ui.label(name).classes("text-sm" + (" text-bold text-primary" if is_active else ""))
+                ui.separator().classes("q-my-sm")
+                with ui.row().classes("w-full gap-2 items-stretch"):
+                    ui.button("Novo", on_click=lambda: _navigate("/profile_new"),
+                              icon="add").props("color=primary unelevated").classes("flex-1")
+                    ui.button("Presets", on_click=lambda: _navigate("/presets"),
+                              icon="auto_awesome").props("color=info unelevated").classes("flex-1")
+            with ui.card().props("flat bordered").classes("flex-1"):
+                ui.label("Detalhes").classes("text-base font-bold q-mb-sm")
+                if current_profile:
+                    p = current_profile
+                    for label, value in [
+                        ("Nome", p.name), ("Descrição", p.description or "—"),
+                        ("Cliente", p.client or "—"), ("Objetivo", p.goal),
+                        ("Assinatura", p.sound_signature), ("Acabamento", p.finish or "—"),
+                        ("Driver Sat", p.satellite_driver), ("Driver Sub", p.subwoofer_driver),
+                        ("Tweeter", p.tweeter_driver),
+                        ("Sala", f"{p.room.width}×{p.room.length}×{p.room.height} m"),
+                        ("Orçamento", f"R$ {p.budget:.0f}" if p.budget else "—"),
+                        ("Tags", ", ".join(p.tags) if p.tags else "—"),
+                        ("Versão", str(p.version)), ("Criado", p.created or "—"), ("Modificado", p.modified or "—"),
+                    ]:
+                        with ui.row().classes("w-full"):
+                            ui.label(f"{label}:").classes("text-sm w-[140px] text-gray-400")
+                            ui.label(str(value)).classes("text-sm")
+                    with ui.row().classes("gap-2 q-mt-md"):
+                        ui.button("Editar", on_click=lambda: _navigate(f"/profile_edit/{current_profile_name}"),
+                                  icon="edit").props("outline color=primary")
+                        if current_profile_name != "default":
+                            ui.button("Renomear", on_click=lambda n=current_profile_name: _rename_profile(n),
+                                      icon="drive_file_rename_outline").props("outline color=info")
+                        ui.button("Clonar", on_click=lambda: _clone_profile(current_profile_name),
+                                  icon="content_copy").props("outline color=primary")
+                        if current_profile_name != "default":
+                            ui.button("Excluir", on_click=lambda: _confirm_delete(current_profile_name),
+                                      icon="delete").props("outline color=negative")
+                else:
+                    ui.label("Selecione um perfil.").classes("text-gray-400")
+
+
+@ui.page("/presets")
+def presets_page():
+    _header("AuroraCAD — Presets")
+    with ui.row().classes("w-full items-stretch"):
+        _sidebar()
+        with ui.column().classes("flex-1 p-6 gap-4"):
+            with ui.row().classes("w-full gap-4 items-stretch"):
+                for name, info in PRESETS.items():
+                    with ui.card().props("flat bordered").classes("flex-1 min-w-[250px] max-w-[350px] flex flex-col"):
+                        ui.label(name).classes("text-base font-bold")
+                        ui.label(info.get("description", "")).classes("text-sm text-gray-300 q-mt-sm").style("min-height: 2.8rem")
+                        ui.separator().classes("q-my-sm")
+                        for k, v in [("Goal", info.get("goal")), ("Assinatura", info.get("sound_signature")),
+                                     ("Acabamento", info.get("finish"))]:
+                            ui.label(f"{k}: {v}").classes("text-xs")
+                        tags = info.get("tags", [])
+                        if tags:
+                            ui.label(f"Tags: {', '.join(tags)}").classes("text-xs")
+                        ui.space()
+                        ui.button("Criar Perfil", on_click=lambda n=name: _apply_preset(n),
+                                  icon="add").props("color=primary").classes("w-full")
+            _log_section()
+
+
+@ui.page("/profile_new")
+def profile_new():
+    _header("AuroraCAD — Novo Perfil")
+    with ui.row().classes("w-full items-stretch"):
+        _sidebar()
+        with ui.column().classes("flex-1 items-center p-6"):
+            with ui.card().props("flat bordered").classes("w-full max-w-md"):
+                ui.label("Novo Perfil").classes("text-base font-bold")
+                ui.label("Crie um novo perfil do zero ou baseado em um existente.").classes("text-sm text-gray-400 q-mt-sm")
+                ui.separator().classes("q-my-sm")
+                name_input = ui.input("Nome do Perfil").props("outlined").classes("w-full")
+                base_select = ui.select([None] + _refresh_profile_list(), value=None,
+                                        label="Baseado em (opcional)").props("outlined clearable").classes("w-full")
+
+                def create():
+                    n = name_input.value.strip()
+                    if not n:
+                        ui.notify("Informe um nome", type="negative")
+                        return
+                    if profile_exists(n):
+                        ui.notify(f"Perfil '{n}' já existe", type="warning")
+                        return
+                    create_profile(n, based_on=base_select.value)
+                    _load_profile(n)
+                    ui.notify(f"Perfil '{n}' criado!", type="positive")
+                    _navigate("/profiles")
+
+                ui.button("Criar", on_click=create, icon="add").props("color=primary").classes("w-full q-mt-md")
+
+
+@ui.page("/profile_edit/{name}")
+def profile_edit(name: str):
+    if not profile_exists(name):
+        ui.label("Perfil não encontrado").classes("text-lg text-negative")
+        ui.link("Voltar", "/profiles").classes("block q-mt-md")
+        return
+
+    p = load_profile(profile_path(name))
+    edited_data = {}
+
+    def save():
+        profile = load_profile(profile_path(name))
+        for k, v in edited_data.items():
+            if hasattr(profile, k):
+                setattr(profile, k, v)
+        save_profile(profile, profile_path(name))
+        _load_profile(name)
+        ui.notify("Perfil salvo!", type="positive")
+        _navigate("/profiles")
+
+    _header("AuroraCAD — Editar")
+    with ui.row().classes("w-full items-stretch"):
+        _sidebar()
+        with ui.column().classes("flex-1 p-6 gap-4"):
+            with ui.card().props("flat bordered dark").classes("w-full q-pa-md"):
+                with ui.row().classes("items-center justify-between w-full"):
+                    ui.label(f"Perfil: {name}").classes("text-xl font-bold text-white")
+                    ui.button("Salvar", on_click=save, icon="save").props("color=positive")
+
+            def bind(field, label):
+                inp = ui.input(label, value=str(getattr(p, field, ""))).props("outlined").classes("w-full")
+                inp.on("blur", lambda e, f=field: edited_data.__setitem__(f, e.value))
+                return inp
+
+            def bind_room(field, label):
+                inp = ui.input(label, value=str(getattr(p.room, field, ""))).props("outlined").classes("w-full")
+                def on_room(e, f=field):
+                    edited_data.setdefault("room", {})[f] = float(e.value)
+                inp.on("blur", on_room)
+                return inp
+
+            with ui.row().classes("w-full gap-6"):
+                with ui.card().props("flat bordered").classes("flex-1"):
+                    ui.label("Identidade").classes("text-base font-bold q-mb-sm")
+                    bind("description", "Descrição")
+                    bind("client", "Cliente")
+                    bind("goal", "Objetivo")
+                    bind("sound_signature", "Assinatura")
+                    bind("finish", "Acabamento")
+                    budget_inp = ui.input("Orçamento (R$)", value=str(p.budget) if p.budget else "0").props("outlined").classes("w-full")
+                    budget_inp.on("blur", lambda e: edited_data.__setitem__("budget", float(e.value or 0)))
+                with ui.card().props("flat bordered").classes("flex-1"):
+                    ui.label("Drivers e Sala").classes("text-base font-bold q-mb-sm")
+                    driver_opts = _driver_options()
+                    cur_sat = next((k for k, v in driver_opts.items() if v == p.satellite_driver), None)
+                    cur_sub = next((k for k, v in driver_opts.items() if v == p.subwoofer_driver), None)
+                    cur_tw = next((k for k, v in driver_opts.items() if v == p.tweeter_driver), None)
+                    ui.select(list(driver_opts.keys()), value=cur_sat,
+                              on_change=lambda e: edited_data.__setitem__("satellite_driver", driver_opts.get(e.value, e.value)),
+                              label="Driver Satélite").props("outlined").classes("w-full")
+                    ui.select(list(driver_opts.keys()), value=cur_sub,
+                              on_change=lambda e: edited_data.__setitem__("subwoofer_driver", driver_opts.get(e.value, e.value)),
+                              label="Driver Subwoofer").props("outlined").classes("w-full")
+                    ui.select(list(driver_opts.keys()), value=cur_tw,
+                              on_change=lambda e: edited_data.__setitem__("tweeter_driver", driver_opts.get(e.value, e.value)),
+                              label="Tweeter").props("outlined").classes("w-full")
+                    bind_room("width", "Largura (m)")
+                    bind_room("length", "Comprimento (m)")
+                    bind_room("height", "Altura (m)")
+            with ui.card().props("flat bordered").classes("w-full"):
+                ui.label("Tags").classes("text-base font-bold q-mb-sm")
+                tags_str = ", ".join(p.tags) if p.tags else ""
+                tags_inp = ui.input("Tags (separadas por vírgula)", value=tags_str).props("outlined").classes("w-full")
+                tags_inp.on("blur", lambda e: edited_data.__setitem__("tags", [t.strip() for t in e.value.split(",") if t.strip()]))
+
+
+
+
+@ui.page("/output")
+def output_page():
+    _header("AuroraCAD — Saída")
+    with ui.row().classes("w-full items-stretch"):
+        _sidebar()
+        with ui.row().classes("flex-1 p-6 gap-6"):
+            with ui.card().props("flat bordered").classes("w-[240px]"):
+                ui.label("Pastas").classes("text-base font-bold q-mb-sm")
+                subdirs = [d for d in OUTPUT_DIR.iterdir() if d.is_dir()] if OUTPUT_DIR.exists() else []
+                if not subdirs:
+                    ui.label("Nenhuma pasta.").classes("text-sm text-gray-400")
+                for sd in subdirs:
+                    with ui.row().classes("items-center justify-between w-full q-py-xs"):
+                        ui.label(sd.name).classes("text-sm")
+                        ui.button("", on_click=lambda s=sd.name: open_output_folder(s),
+                                  icon="open_in_new").props("flat dense round size=sm")
+            with ui.card().props("flat bordered").classes("flex-1"):
+                ui.label("Arquivos").classes("text-base font-bold q-mb-sm")
+                all_files = sorted(OUTPUT_DIR.rglob("*")) if OUTPUT_DIR.exists() else []
+                if not all_files:
+                    ui.label("Nenhum arquivo gerado.").classes("text-sm text-gray-400")
+                else:
+                    for f in all_files:
+                        if f.is_dir():
+                            continue
+                        rel = f.relative_to(OUTPUT_DIR)
+                        size = f.stat().st_size
+                        size_str = f"{size/1024:.1f} KB" if size > 1024 else f"{size} B"
+                        with ui.row().classes("items-center justify-between w-full q-py-xs"):
+                            ui.label(str(rel)).classes("text-xs text-gray-300")
+                            ui.label(size_str).classes("text-xs text-gray-500")
+
+
+# ── Configure ────────────────────────────────────────────────────────────────
+
+CONFIGURE_PREVIEW_JS = r"""
+let configureViewer = null;
+function initConfigureViewer() {
+  configureViewer = { scale: 1, panX: 0, panY: 0, dragging: false, startX: 0, startY: 0 };
+  document.addEventListener('mouseup', function() { if (configureViewer) configureViewer.dragging = false; });
+}
+function confViewerUpdate() {
+  const el = document.getElementById('svg-conf-preview');
+  if (el) {
+    el.style.transform = 'translate(' + configureViewer.panX + 'px,' + configureViewer.panY + 'px) scale(' + configureViewer.scale + ')';
+    el.style.transformOrigin = '0 0';
+  }
+}
+function confViewerStart(ev) {
+  var target = ev.target;
+  var panel = target && target.closest ? target.closest('.drg-panel') : null;
+  if (!panel && target) {
+    var p = target;
+    while (p && p !== document) {
+      if (p.classList && p.classList.contains('drg-panel')) {
+        panel = p;
+        break;
+      }
+      p = p.parentNode;
+    }
+  }
+  if (panel) {
+    panelDragStart(ev, panel.getAttribute('data-sheet'), panel.getAttribute('data-idx'));
+    return;
+  }
+  if (!configureViewer) initConfigureViewer();
+  configureViewer.dragging = true;
+  configureViewer.startX = ev.clientX - configureViewer.panX;
+  configureViewer.startY = ev.clientY - configureViewer.panY;
+}
+function confViewerMove(ev) {
+  if (dragState) { panelDragMove(ev); return; }
+  if (!configureViewer || !configureViewer.dragging) return;
+  configureViewer.panX = ev.clientX - configureViewer.startX;
+  configureViewer.panY = ev.clientY - configureViewer.startY;
+  confViewerUpdate();
+}
+function confViewerEnd(ev) {
+  if (dragState) { panelDragEnd(ev); return; }
+  if (configureViewer) configureViewer.dragging = false;
+}
+function confViewerWheel(ev) {
+  if (!configureViewer) initConfigureViewer();
+  ev.preventDefault();
+  const factor = ev.deltaY > 0 ? 0.9 : 1.1;
+  const newScale = Math.max(0.1, Math.min(10, configureViewer.scale * factor));
+  configureViewer.scale = newScale;
+  confViewerUpdate();
+  const slider = document.querySelector('.conf-zoom-slider input');
+  if (slider) { slider.value = newScale; slider.dispatchEvent(new Event('input', { bubbles: true })); }
+}
+function confViewerReset() {
+  if (!configureViewer) initConfigureViewer();
+  configureViewer.scale = 1; configureViewer.panX = 0; configureViewer.panY = 0;
+  confViewerUpdate();
+  const slider = document.querySelector('.conf-zoom-slider input');
+  if (slider) { slider.value = 1; slider.dispatchEvent(new Event('input', { bubbles: true })); }
+}
+function confViewerZoom(val) {
+  if (!configureViewer) initConfigureViewer();
+  configureViewer.scale = parseFloat(val);
+  confViewerUpdate();
+}
+initConfigureViewer();
+
+// ── Panel Drag & Drop ──────────────────────────────────────────────
+let dragState = null;
+function panelDragStart(ev, sheet, idx) {
+  if (!configureViewer) initConfigureViewer();
+  const el = ev.target;
+  const ox = parseFloat(el.getAttribute('data-ox') || 0);
+  const oy = parseFloat(el.getAttribute('data-oy') || 0);
+  const scale = parseFloat(el.getAttribute('data-scale') || 1);
+  const px = parseFloat(el.getAttribute('data-x') || 0);
+  const py = parseFloat(el.getAttribute('data-y') || 0);
+
+  dragState = {
+    sheet: parseInt(sheet),
+    idx: parseInt(idx),
+    element: el,
+    startX: ev.clientX,
+    startY: ev.clientY,
+    initialX: px,
+    initialY: py,
+    ox: ox,
+    oy: oy,
+    scale: scale
+  };
+  el.setAttribute('stroke-width', '1.5');
+  el.style.cursor = 'grabbing';
+}
+
+function panelDragMove(ev) {
+  if (!dragState) return;
+  ev.preventDefault();
+  const zoomScale = configureViewer ? configureViewer.scale : 1;
+  const dx = (ev.clientX - dragState.startX) / zoomScale / dragState.scale;
+  const dy = (ev.clientY - dragState.startY) / zoomScale / dragState.scale;
+
+  const newX = dragState.initialX + dx;
+  const newY = dragState.initialY + dy;
+
+  const newPx = dragState.ox + newX * dragState.scale;
+  const newPy = dragState.oy + newY * dragState.scale;
+  dragState.element.setAttribute('x', newPx);
+  dragState.element.setAttribute('y', newPy);
+
+  dragState.currentX = newX;
+  dragState.currentY = newY;
+}
+
+function panelDragEnd(ev) {
+  if (!dragState) return;
+  dragState.element.style.cursor = 'grab';
+  const input = document.getElementById('panel-drop-input');
+  if (input) {
+    const data = {
+      action: 'drop',
+      sheet: dragState.sheet,
+      idx: dragState.idx,
+      x: dragState.currentX !== undefined ? dragState.currentX : dragState.initialX,
+      y: dragState.currentY !== undefined ? dragState.currentY : dragState.initialY
+    };
+    input.value = JSON.stringify(data);
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  dragState = null;
+}
+"""
+
+
+def _preview_svg_with_zoom(svg_content: str) -> str:
+    return (
+        f'<div id="svg-conf-preview" class="conf-svg-preview"'
+        f'  style="transform-origin:0 0;cursor:grab;user-select:none;display:inline-block"'
+        f'  onmousedown="confViewerStart(event);this.style.cursor=\'grabbing\'"'
+        f'  onmousemove="confViewerMove(event)"'
+        f'  onmouseup="confViewerEnd();this.style.cursor=\'grab\'"'
+        f'  onmouseleave="confViewerEnd();this.style.cursor=\'grab\'"'
+        f'  onwheel="confViewerWheel(event)">'
+        f'{svg_content}</div>'
+    )
+
+def _tab_corte(plan_ref, style, p_ref, action_reg):
+    from drawings.config import CutPlanStyle, COLOR_SCHEMES, PAGE_DIMENSIONS
+    cabinet_opts = {"Satélite S-165": "sat", "Subwoofer Dual 10": "sub", "Sistema 2.1": "sistema"}
+    color_pickers = []
+    color_select_ref = [None]
+    preview = [None]
+
+    def _sync_colors():
+        for pi, inp in enumerate(color_pickers):
+            if pi < len(style.colors):
+                style.colors[pi] = inp.value
+
+    manual_mode = [False]
+
+    def _update_preview():
+        _sync_colors()
+        svg = _render_cutplan_svg(plan_ref[0], "PREVIEW — PLANTA DE CORTE", style, interactive=manual_mode[0])
+        if preview[0] is not None:
+            preview[0].clear()
+            with preview[0]:
+                ui.html(_preview_svg_with_zoom(svg))
+
+    def _check_overlap(plan, sheet_idx, moved_idx) -> bool:
+        sheet = plan.sheets[sheet_idx]
+        mp = sheet.panels[moved_idx]
+        gap = 0.5
+        for i, other in enumerate(sheet.panels):
+            if i == moved_idx:
+                continue
+            if (mp.x < other.x + other.width + gap and
+                mp.x + mp.width + gap > other.x and
+                mp.y < other.y + other.height + gap and
+                mp.y + mp.height + gap > other.y):
+                return True
+        return False
+
+    def _on_panel_drop(data: str):
+        if not data:
+            return
+        try:
+            import json
+            msg = json.loads(data)
+            if msg.get("action") != "drop":
+                return
+            plan = plan_ref[0]
+            sheet = plan.sheets[msg["sheet"]]
+            panel = sheet.panels[msg["idx"]]
+            new_x = float(msg.get("x", panel.x))
+            new_y = float(msg.get("y", panel.y))
+            old_x, old_y = panel.x, panel.y
+            panel.x, panel.y = new_x, new_y
+            if _check_overlap(plan, msg["sheet"], msg["idx"]):
+                panel.x, panel.y = old_x, old_y
+                ui.notify("Sobreposição detectada! Posição revertida.", type="warning")
+            _update_preview()
+        except Exception:
+            pass
+
+    def _on_color_scheme(scheme: str):
+        style.set_color_scheme(scheme)
+        for pi, inp in enumerate(color_pickers):
+            if pi < len(style.colors):
+                inp.value = style.colors[pi]
+        _update_preview()
+
+    def _reset_defaults():
+        defaults = CutPlanStyle()
+        for k in CutPlanStyle.__dataclass_fields__:
+            setattr(style, k, getattr(defaults, k))
+        color_select_ref[0].value = style.color_scheme
+        for pi, inp in enumerate(color_pickers):
+            if pi < len(defaults.colors):
+                inp.value = defaults.colors[pi]
+        _update_preview()
+
+    def _save_to_profile():
+        _sync_colors()
+        p = p_ref[0]
+        p.cutplan_style = CutPlanStyle(**asdict(style))
+        name = current_profile_name or "default"
+        save_profile(p, profile_path(name))
+        ui.notify("Estilo salvo no perfil!", type="positive")
+
+    def _load_from_profile():
+        p = p_ref[0]
+        for k in CutPlanStyle.__dataclass_fields__:
+            setattr(style, k, getattr(p.cutplan_style, k))
+        color_select_ref[0].value = style.color_scheme
+        for pi, inp in enumerate(color_pickers):
+            if pi < len(p.cutplan_style.colors):
+                inp.value = p.cutplan_style.colors[pi]
+        _update_preview()
+        ui.notify("Estilo carregado do perfil!", type="info")
+
+    def _export_svg():
+        _sync_colors()
+        out = OUTPUT_DIR / "exportado" / "planta_de_corte_configurada.svg"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        svg = _render_cutplan_svg(plan_ref[0], "EXPORTADO — PLANTA DE CORTE", style)
+        out.write_text(svg, encoding="utf-8")
+        ui.notify("SVG exportado", type="positive")
+
+    def _export_png():
+        _sync_colors()
+        out = OUTPUT_DIR / "exportado" / "planta_de_corte_configurada.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        plan_to_png(plan_ref[0], str(out), "EXPORTADO — PLANTA DE CORTE")
+        ui.notify("PNG exportado", type="positive")
+
+    def _export_pdf():
+        _sync_colors()
+        out = OUTPUT_DIR / "exportado" / "planta_de_corte_configurada.pdf"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        plan_to_pdf_visual(plan_ref[0], str(out), "EXPORTADO — PLANTA DE CORTE")
+        ui.notify("PDF exportado", type="positive")
+
+    _cfg_dialog = [None]
+
+    def _open_config():
+        if _cfg_dialog[0] is not None:
+            _cfg_dialog[0].open()
+            return
+        d = ui.dialog()
+        _cfg_dialog[0] = d
+        with d, ui.card().props("flat bordered").classes("min-w-[400px] max-h-[80vh] overflow-y-auto"):
+            with ui.column().classes("w-full gap-4"):
+                with ui.expansion("Interativo", icon="touch_app", value=True, group="config").classes("w-full"):
+                    ui.checkbox("Modo Manual (arrastar painéis)") \
+                        .on("change", lambda e: (manual_mode.__setitem__(0, e.value), _update_preview()))
+
+                    def _auto_optimize():
+                        from cut_plan.optimizer import CutPlan, CutSheet, PlacedRect
+                        plan = plan_ref[0]
+                        sheet_dims = [(s.sheet_width, s.sheet_height) for s in plan.sheets]
+                        all_panels = [p for s in plan.sheets for p in s.panels]
+                        rects = [PlacedRect(p.width, p.height, p.label, p.part_name) for p in all_panels]
+                        plan = CutPlan.optimize(rects, sheet_dims, plan.cabinet_name)
+                        plan_ref[0] = plan
+                        _update_preview()
+                        ui.notify("Re-otimizado!", type="positive")
+
+                    ui.button("Auto-otimizar", on_click=_auto_optimize,
+                              icon="auto_fix_high").props("color=secondary").classes("w-full q-mt-sm")
+                    ui.label("Arraste os painéis para reposicionar manualmente.").classes("text-xs text-gray-400")
+
+                with ui.expansion("Cabinete e Papel", icon="description", group="config").classes("w-full"):
+                    ui.select(list(cabinet_opts.keys()), value="Satélite S-165",
+                              on_change=lambda e: (
+                                  _gen_plan(cabinet_opts[e.value]),
+                                  _update_preview()
+                              ),
+                              label="Tipo").props("outlined").classes("w-full")
+                    ui.select(["A3", "A4"], value=style.page_size,
+                              on_change=lambda e: setattr(style, "page_size", e.value) or _update_preview(),
+                              label="Formato").props("outlined").classes("w-full")
+
+                with ui.expansion("Fontes", icon="font_download", group="config").classes("w-full"):
+                    ui.input("Título", value=str(style.font_size_title)).props("outlined dense type=number step=0.5") \
+                        .on("blur", lambda e: (setattr(style, "font_size_title", float(e.value)), _update_preview()))
+                    ui.input("Rótulo", value=str(style.font_size_label)).props("outlined dense type=number step=0.5") \
+                        .on("blur", lambda e: (setattr(style, "font_size_label", float(e.value)), _update_preview()))
+                    ui.input("Cabeçalho", value=str(style.font_size_header)).props("outlined dense type=number step=0.5") \
+                        .on("blur", lambda e: (setattr(style, "font_size_header", float(e.value)), _update_preview()))
+                    ui.input("Legenda", value=str(style.font_size_stamp)).props("outlined dense type=number step=0.5") \
+                        .on("blur", lambda e: (setattr(style, "font_size_stamp", float(e.value)), _update_preview()))
+
+                with ui.expansion("Layout", icon="grid_view", group="config").classes("w-full"):
+                    ui.input("Espaçamento", value=str(style.sheet_spacing)).props("outlined dense type=number step=1") \
+                        .on("blur", lambda e: (setattr(style, "sheet_spacing", float(e.value)), _update_preview()))
+                    ui.input("Margem", value=str(style.margin)).props("outlined dense type=number step=1") \
+                        .on("blur", lambda e: (setattr(style, "margin", float(e.value)), _update_preview()))
+                    ui.input("Opacidade", value=str(style.fill_opacity)).props("outlined dense type=number step=0.05 min=0 max=1") \
+                        .on("blur", lambda e: (setattr(style, "fill_opacity", float(e.value)), _update_preview()))
+                    ui.input("Traço", value=str(style.stroke_width)).props("outlined dense type=number step=0.1 min=0.1") \
+                        .on("blur", lambda e: (setattr(style, "stroke_width", float(e.value)), _update_preview()))
+                    ui.checkbox("Mostrar rótulos", value=style.show_labels) \
+                        .on("change", lambda e: (setattr(style, "show_labels", e.value), _update_preview()))
+
+                with ui.expansion("Cores", icon="palette", group="config").classes("w-full"):
+                    color_select_ref[0] = ui.select(list(COLOR_SCHEMES.keys()), value=style.color_scheme,
+                                                    on_change=lambda e: _on_color_scheme(e.value),
+                                                    label="Esquema").props("outlined").classes("w-full")
+                    with ui.column().classes("gap-1 q-mt-sm"):
+                        for pi in range(min(10, len(style.colors))):
+                            with ui.row().classes("items-center gap-2 w-full"):
+                                ui.label(f"C{pi+1}").classes("text-xs w-[20px] text-gray-400")
+                                inp = ui.color_picker(value=style.colors[pi]) \
+                                    .on("change", lambda e, idx=pi: (
+                                        style.colors.__setitem__(idx, e.value) if idx < len(style.colors) else None,
+                                        _update_preview()
+                                    )).props("flat dense").classes("flex-1")
+                                color_pickers.append(inp)
+
+        d.open()
+    action_reg["config"] = _open_config
+    action_reg["preview"] = _update_preview
+    action_reg["perfil"] = _save_to_profile
+    action_reg["reset"] = _reset_defaults
+    action_reg["svg"] = _export_svg
+    action_reg["png"] = _export_png
+    action_reg["pdf"] = _export_pdf
+    action_reg["load"] = _load_from_profile
+
+    with ui.column().classes("w-full flex-1 gap-0"):
+        ui.input(value="").props("id=panel-drop-input type=hidden").classes("hidden") \
+            .on("change", lambda e: _on_panel_drop(e.value))
+
+        sz = PAGE_DIMENSIONS.get(style.page_size, (420, 297))
+        ui.label(f"Preview Corte • {sz[0]}×{sz[1]} mm").classes("text-xs text-gray-400")
+        with ui.card().props("flat bordered no-padding").classes("w-full flex-1 overflow-auto").style("min-height: 500px"):
+            preview[0] = ui.column()
+
+    _update_preview()
+
+
+def _tab_vistas(style, p_ref, action_reg):
+    from drawings.config import OrthoStyle, FONT_CHOICES, PAGE_DIMENSIONS
+    from exporters.svg import svg_from_ortho, write_svg
+    from drawings.orthographic import generate_satellite_orthographic, generate_subwoofer_orthographic
+    preview = [None]
+    cab_type = "sat"
+
+    def _gen_ortho():
+        p = get_profile()
+        if cab_type == "sat":
+            specs = build_satellite_spec(p)
+            return generate_satellite_orthographic(specs, p.satellite_driver)
+        else:
+            sub_specs = build_subwoofer_spec(p)
+            return generate_subwoofer_orthographic(sub_specs)
+
+    def _update_preview():
+        views = _gen_ortho()
+        svg = svg_from_ortho(views, "PREVIEW — VISTAS ORTOGRÁFICAS", style=style)
+        if preview[0] is not None:
+            preview[0].clear()
+            with preview[0]:
+                ui.html(_preview_svg_with_zoom(svg))
+
+    def _save():
+        p = p_ref[0]
+        p.ortho_style = OrthoStyle(**asdict(style))
+        name = current_profile_name or "default"
+        save_profile(p, profile_path(name))
+        ui.notify("Estilo salvo no perfil!", type="positive")
+
+    def _export_svg():
+        views = _gen_ortho()
+        out = OUTPUT_DIR / "exportado" / "vistas_ortograficas_configurada.svg"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        svg = svg_from_ortho(views, "EXPORTADO — VISTAS ORTOGRÁFICAS", style=style)
+        out.write_text(svg, encoding="utf-8")
+        ui.notify("SVG exportado", type="positive")
+
+    def _switch_cab_type(name):
+        nonlocal cab_type
+        cab_type = "sub" if name == "Subwoofer" else "sat"
+        _update_preview()
+
+    _cfg_dialog = [None]
+
+    def _open_config():
+        if _cfg_dialog[0] is not None:
+            _cfg_dialog[0].open()
+            return
+        d = ui.dialog()
+        _cfg_dialog[0] = d
+        with d, ui.card().props("flat bordered").classes("min-w-[400px] max-h-[80vh] overflow-y-auto"):
+            with ui.column().classes("w-full gap-4"):
+                with ui.expansion("Cabinete e Papel", icon="description", group="config").classes("w-full"):
+                    ui.label("Cabinete e Papel").classes("text-base font-bold q-mb-sm")
+                    ui.select(["Satélite", "Subwoofer"], value="Satélite",
+                              on_change=lambda e: _switch_cab_type(e.value),
+                              label="Tipo").props("outlined").classes("w-full")
+                    ui.select(["A3", "A4"], value=style.page_size,
+                              on_change=lambda e: setattr(style, "page_size", e.value) or _update_preview(),
+                              label="Formato").props("outlined").classes("w-full")
+                    ui.input("Margem", value=str(style.margin)).props("outlined dense type=number step=1") \
+                        .on("blur", lambda e: setattr(style, "margin", float(e.value)) or _update_preview())
+                    ui.input("Espaçamento", value=str(style.spacing)).props("outlined dense type=number step=1") \
+                        .on("blur", lambda e: setattr(style, "spacing", float(e.value)) or _update_preview())
+
+                with ui.expansion("Aparência", icon="palette", group="config").classes("w-full"):
+                    ui.label("Aparência").classes("text-base font-bold q-mb-sm")
+                    ui.select(FONT_CHOICES, value=style.font_family,
+                              on_change=lambda e: setattr(style, "font_family", e.value) or _update_preview(),
+                              label="Fonte").props("outlined").classes("w-full")
+                    ui.color_picker(value=style.dimension_color) \
+                        .on("change", lambda e: setattr(style, "dimension_color", e.value) or _update_preview()) \
+                        .props("flat dense").classes("w-full")
+                    ui.color_picker(value=style.view_bg) \
+                        .on("change", lambda e: setattr(style, "view_bg", e.value) or _update_preview()) \
+                        .props("flat dense").classes("w-full")
+                    ui.checkbox("Mostrar cotas", value=style.show_dimensions) \
+                        .on("change", lambda e: setattr(style, "show_dimensions", e.value) or _update_preview())
+                    ui.checkbox("Mostrar eixos", value=style.show_centerlines) \
+                        .on("change", lambda e: setattr(style, "show_centerlines", e.value) or _update_preview())
+                    ui.checkbox("Mostrar notas", value=style.show_notes) \
+                        .on("change", lambda e: setattr(style, "show_notes", e.value) or _update_preview())
+
+        d.open()
+    action_reg["config"] = _open_config
+    action_reg["preview"] = _update_preview
+    action_reg["perfil"] = _save
+    action_reg["svg"] = _export_svg
+
+    with ui.column().classes("w-full flex-1 gap-3"):
+        with ui.card().props("flat bordered no-padding").classes("w-full flex-1 overflow-auto").style("min-height: 500px"):
+            preview[0] = ui.column()
+
+    _update_preview()
+
+
+def _tab_cortes(style, p_ref, action_reg):
+    from drawings.config import SectionStyle, FONT_CHOICES, PAGE_DIMENSIONS
+    from exporters.svg import svg_from_section
+    from drawings.sections import generate_satellite_sections, generate_subwoofer_sections
+    preview = [None]
+    cab_type = "sat"
+
+    def _gen_sections():
+        p = get_profile()
+        if cab_type == "sat":
+            specs = build_satellite_spec(p)
+            return generate_satellite_sections(specs, p.satellite_driver)
+        else:
+            sub_specs = build_subwoofer_spec(p)
+            return generate_subwoofer_sections(sub_specs, p.subwoofer_driver)
+
+    def _update_preview():
+        sections = _gen_sections()
+        svg = svg_from_section(sections, "PREVIEW — CORTES", style=style)
+        if preview[0] is not None:
+            preview[0].clear()
+            with preview[0]:
+                ui.html(_preview_svg_with_zoom(svg))
+
+    def _save():
+        p = p_ref[0]
+        p.section_style = SectionStyle(**asdict(style))
+        name = current_profile_name or "default"
+        save_profile(p, profile_path(name))
+        ui.notify("Estilo salvo no perfil!", type="positive")
+
+    def _export_svg():
+        sections = _gen_sections()
+        out = OUTPUT_DIR / "exportado" / "cortes_configurados.svg"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        svg = svg_from_section(sections, "EXPORTADO — CORTES", style=style)
+        out.write_text(svg, encoding="utf-8")
+        ui.notify("SVG exportado", type="positive")
+
+    def _switch_cab_type(name):
+        nonlocal cab_type
+        cab_type = "sub" if name == "Subwoofer" else "sat"
+        _update_preview()
+
+    _cfg_dialog = [None]
+
+    def _open_config():
+        if _cfg_dialog[0] is not None:
+            _cfg_dialog[0].open()
+            return
+        d = ui.dialog()
+        _cfg_dialog[0] = d
+        with d, ui.card().props("flat bordered").classes("min-w-[400px] max-h-[80vh] overflow-y-auto"):
+            with ui.column().classes("w-full gap-4"):
+                with ui.expansion("Cabinete e Papel", icon="description", group="config").classes("w-full"):
+                    ui.label("Cabinete e Papel").classes("text-base font-bold q-mb-sm")
+                    ui.select(["Satélite", "Subwoofer"], value="Satélite",
+                              on_change=lambda e: _switch_cab_type(e.value),
+                              label="Tipo").props("outlined").classes("w-full")
+                    ui.select(["A3", "A4"], value=style.page_size,
+                              on_change=lambda e: setattr(style, "page_size", e.value) or _update_preview(),
+                              label="Formato").props("outlined").classes("w-full")
+                    ui.input("Margem", value=str(style.margin)).props("outlined dense type=number step=1") \
+                        .on("blur", lambda e: setattr(style, "margin", float(e.value)) or _update_preview())
+                    ui.input("Espaçamento", value=str(style.spacing)).props("outlined dense type=number step=1") \
+                        .on("blur", lambda e: setattr(style, "spacing", float(e.value)) or _update_preview())
+                    ui.input("Colunas", value=str(style.columns)).props("outlined dense type=number step=1 min=1 max=4") \
+                        .on("blur", lambda e: setattr(style, "columns", int(e.value)) or _update_preview())
+
+                with ui.expansion("Aparência", icon="palette", group="config").classes("w-full"):
+                    ui.label("Aparência").classes("text-base font-bold q-mb-sm")
+                    ui.select(FONT_CHOICES, value=style.font_family,
+                              on_change=lambda e: setattr(style, "font_family", e.value) or _update_preview(),
+                              label="Fonte").props("outlined").classes("w-full")
+                    ui.color_picker(value=style.dimension_color) \
+                        .on("change", lambda e: setattr(style, "dimension_color", e.value) or _update_preview()) \
+                        .props("flat dense").classes("w-full")
+
+        d.open()
+    action_reg["config"] = _open_config
+    action_reg["preview"] = _update_preview
+    action_reg["perfil"] = _save
+    action_reg["svg"] = _export_svg
+
+    with ui.column().classes("w-full flex-1 gap-3"):
+        ui.label("Preview Cortes").classes("text-xs text-gray-400")
+        with ui.card().props("flat bordered").classes("w-full flex-1 overflow-auto").style("min-height: 500px"):
+            preview[0] = ui.column()
+
+    _update_preview()
+
+
+def _tab_explodida(style, p_ref, action_reg):
+    from drawings.config import ExplodedStyle, FONT_CHOICES, PAGE_DIMENSIONS
+    from exporters.svg import svg_from_exploded
+    from drawings.exploded import generate_satellite_exploded, generate_subwoofer_exploded
+    preview = [None]
+    cab_type = "sat"
+
+    def _gen_exploded():
+        p = get_profile()
+        if cab_type == "sat":
+            specs = build_satellite_spec(p)
+            return generate_satellite_exploded(specs)
+        else:
+            sub_specs = build_subwoofer_spec(p)
+            return generate_subwoofer_exploded(sub_specs)
+
+    def _update_preview():
+        ev = _gen_exploded()
+        svg = svg_from_exploded(ev, "PREVIEW — VISTA EXPLODIDA", style=style)
+        if preview[0] is not None:
+            preview[0].clear()
+            with preview[0]:
+                ui.html(_preview_svg_with_zoom(svg))
+
+    def _save():
+        p = p_ref[0]
+        p.exploded_style = ExplodedStyle(**asdict(style))
+        name = current_profile_name or "default"
+        save_profile(p, profile_path(name))
+        ui.notify("Estilo salvo no perfil!", type="positive")
+
+    def _export_svg():
+        ev = _gen_exploded()
+        out = OUTPUT_DIR / "exportado" / "vista_explodida_configurada.svg"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        svg = svg_from_exploded(ev, "EXPORTADO — VISTA EXPLODIDA", style=style)
+        out.write_text(svg, encoding="utf-8")
+        ui.notify("SVG exportado", type="positive")
+
+    def _switch_cab_type(name):
+        nonlocal cab_type
+        cab_type = "sub" if name == "Subwoofer" else "sat"
+        _update_preview()
+
+    _cfg_dialog = [None]
+
+    def _open_config():
+        if _cfg_dialog[0] is not None:
+            _cfg_dialog[0].open()
+            return
+        d = ui.dialog()
+        _cfg_dialog[0] = d
+        with d, ui.card().props("flat bordered").classes("min-w-[400px] max-h-[80vh] overflow-y-auto"):
+            with ui.column().classes("w-full gap-4"):
+                with ui.expansion("Cabinete e Papel", icon="description", group="config").classes("w-full"):
+                    ui.label("Cabinete e Papel").classes("text-base font-bold q-mb-sm")
+                    ui.select(["Satélite", "Subwoofer"], value="Satélite",
+                              on_change=lambda e: _switch_cab_type(e.value),
+                              label="Tipo").props("outlined").classes("w-full")
+                    ui.select(["A3", "A4"], value=style.page_size,
+                              on_change=lambda e: setattr(style, "page_size", e.value) or _update_preview(),
+                              label="Formato").props("outlined").classes("w-full")
+                    ui.input("Margem", value=str(style.margin)).props("outlined dense type=number step=1") \
+                        .on("blur", lambda e: setattr(style, "margin", float(e.value)) or _update_preview())
+                    ui.input("Raio balão", value=str(style.balloon_radius)).props("outlined dense type=number step=0.5") \
+                        .on("blur", lambda e: setattr(style, "balloon_radius", float(e.value)) or _update_preview())
+
+                with ui.expansion("Aparência", icon="palette", group="config").classes("w-full"):
+                    ui.label("Aparência").classes("text-base font-bold q-mb-sm")
+                    ui.select(FONT_CHOICES, value=style.font_family,
+                              on_change=lambda e: setattr(style, "font_family", e.value) or _update_preview(),
+                              label="Fonte").props("outlined").classes("w-full")
+                    ui.color_picker(value=style.balloon_fill) \
+                        .on("change", lambda e: setattr(style, "balloon_fill", e.value) or _update_preview()) \
+                        .props("flat dense").classes("w-full")
+
+        d.open()
+    action_reg["config"] = _open_config
+    action_reg["preview"] = _update_preview
+    action_reg["perfil"] = _save
+    action_reg["svg"] = _export_svg
+
+    with ui.column().classes("w-full flex-1 gap-3"):
+        ui.label("Preview Explodida").classes("text-xs text-gray-400")
+        with ui.card().props("flat bordered").classes("w-full flex-1 overflow-auto").style("min-height: 500px"):
+            preview[0] = ui.column()
+
+    _update_preview()
+
+
+def _tab_tecnico(style, p_ref, action_reg):
+    from drawings.config import TechnicalStyle, FONT_CHOICES
+
+    def _save():
+        p = p_ref[0]
+        p.technical_style = TechnicalStyle(**asdict(style))
+        name = current_profile_name or "default"
+        save_profile(p, profile_path(name))
+        ui.notify("Estilo salvo no perfil!", type="positive")
+
+    _cfg_dialog = [None]
+
+    def _open_config():
+        if _cfg_dialog[0] is not None:
+            _cfg_dialog[0].open()
+            return
+        d = ui.dialog()
+        _cfg_dialog[0] = d
+        with d, ui.card().props("flat bordered").classes("min-w-[400px] max-h-[80vh] overflow-y-auto"):
+            with ui.column().classes("w-full gap-4"):
+                with ui.expansion("Papel", icon="description", group="config").classes("w-full"):
+                    ui.select(["A3", "A4"], value=style.page_size,
+                              on_change=lambda e: setattr(style, "page_size", e.value),
+                              label="Formato").props("outlined").classes("w-full")
+                    ui.input("Margem", value=str(style.margin)).props("outlined dense type=number step=1") \
+                        .on("blur", lambda e: setattr(style, "margin", float(e.value)))
+
+                with ui.expansion("Aparência", icon="palette", group="config").classes("w-full"):
+                    ui.label("Aparência").classes("text-base font-bold q-mb-sm")
+                    ui.select(FONT_CHOICES, value=style.font_family,
+                              on_change=lambda e: setattr(style, "font_family", e.value),
+                              label="Fonte").props("outlined").classes("w-full")
+                    ui.color_picker(value=style.section_bg) \
+                        .on("change", lambda e: setattr(style, "section_bg", e.value)).props("flat dense") \
+                        .classes("w-full")
+                    ui.color_picker(value=style.section_text) \
+                        .on("change", lambda e: setattr(style, "section_text", e.value)).props("flat dense") \
+                        .classes("w-full")
+                    ui.color_picker(value=style.table_header_bg) \
+                        .on("change", lambda e: setattr(style, "table_header_bg", e.value)).props("flat dense") \
+                        .classes("w-full")
+                    ui.color_picker(value=style.body_text) \
+                        .on("change", lambda e: setattr(style, "body_text", e.value)).props("flat dense") \
+                        .classes("w-full")
+                    ui.color_picker(value=style.cover_banner) \
+                        .on("change", lambda e: setattr(style, "cover_banner", e.value)).props("flat dense") \
+                        .classes("w-full")
+
+        d.open()
+    action_reg["config"] = _open_config
+    action_reg["perfil"] = _save
+
+    with ui.column().classes("w-full flex-1 gap-3"):
+        ui.label("Preview dos documentos técnicos em breve").classes("text-gray-400 italic")
+
+
+@ui.page("/configure")
+def configure_page():
+    ui.add_head_html(f"<script>{CONFIGURE_PREVIEW_JS}</script>", shared=False)
+    _header("AuroraCAD — Ajustar Desenho")
+    from dataclasses import asdict
+    from drawings.config import (
+        CutPlanStyle, OrthoStyle, SectionStyle, ExplodedStyle,
+        TechnicalStyle, COLOR_SCHEMES, PAGE_DIMENSIONS,
+    )
+    from cut_plan.optimizer import optimize, plan_to_png, plan_to_pdf_visual
+    from models.satellite import SatelliteCabinet
+    from models.subwoofer import SubwooferCabinet
+    from config.profile import save_profile, profile_path
+    import os
+
+    p = get_profile()
+    cutplan_style = CutPlanStyle(**asdict(p.cutplan_style))
+    ortho_style = OrthoStyle(**asdict(p.ortho_style))
+    section_style = SectionStyle(**asdict(p.section_style))
+    exploded_style = ExplodedStyle(**asdict(p.exploded_style))
+    technical_style = TechnicalStyle(**asdict(p.technical_style))
+
+    plan = None
+    plan_ref = [None]
+    p_ref = [p]
+
+    def _gen_plan(cab_type: str):
+        nonlocal plan
+        p = get_profile()
+        p_ref[0] = p
+        if cab_type == "sat":
+            specs = build_satellite_spec(p)
+            cab = SatelliteCabinet(spec=specs, name=p.satellite_name, code=p.satellite_code)
+            plan = optimize(cab)
+        elif cab_type == "sub":
+            specs = build_subwoofer_spec(p)
+            cab = SubwooferCabinet(spec=specs, name=p.subwoofer_name, code=p.subwoofer_code)
+            plan = optimize(cab)
+        else:
+            from models.center import CenterCabinet
+            from config.profile import build_center_spec
+            sat1 = SatelliteCabinet(spec=build_satellite_spec(p), name=p.satellite_name, code=p.satellite_code)
+            sat2 = SatelliteCabinet(spec=build_satellite_spec(p), name=p.satellite_name, code=p.satellite_code)
+            sub = SubwooferCabinet(spec=build_subwoofer_spec(p), name=p.subwoofer_name, code=p.subwoofer_code)
+            cen = CenterCabinet(spec=build_center_spec(p), name=p.center_name, code=p.center_code)
+            plan = optimize([sat1, sat2, sub, cen])
+        plan_ref[0] = plan
+
+    _gen_plan("sat")
+
+    actions = {"Corte": {}, "Vistas": {}, "Cortes": {}, "Explodida": {}, "Técnico": {}}
+    current_tab = ["Corte"]
+
+    def _call(name):
+        fn = actions.get(current_tab[0], {}).get(name)
+        if fn:
+            fn()
+
+    with ui.row().classes("w-full items-stretch flex-nowrap").style("min-height: calc(100vh - 50px)"):
+        _sidebar()
+        with ui.column().classes("flex-1 p-6 gap-4 overflow-hidden min-w-0"):
+            with ui.row().classes("w-full items-center gap-1 flex-nowrap"):
+                with ui.tabs(on_change=lambda e: current_tab.__setitem__(0, e.value)).classes("flex-shrink-0") as tabs:
+                    ui.tab("Corte", icon="content_cut")
+                    ui.tab("Vistas", icon="visibility")
+                    ui.tab("Cortes", icon="call_split")
+                    ui.tab("Explodida", icon="open_in_full")
+                    ui.tab("Técnico", icon="description")
+                ui.button("CONFIG", icon="tune",
+                          on_click=lambda: _call("config")).props("flat dense color=black stack")
+                ui.button("PREVIEW", icon="refresh",
+                          on_click=lambda: _call("preview")).props("flat dense color=black stack")
+                ui.button("PERFIL", icon="save",
+                          on_click=lambda: _call("perfil")).props("flat dense color=black stack")
+                ui.button("RESET", icon="restart_alt",
+                          on_click=lambda: _call("reset")).props("flat dense color=black stack")
+                ui.label("").classes("w-[45px]")
+                with ui.row().classes("items-center gap-1 flex-1 min-w-0"):
+                    ui.label("Zoom").classes("text-xs text-gray-400")
+                    ui.slider(min=0.1, max=5.0, step=0.05, value=1.0)\
+                        .props("label-always").classes("flex-1 conf-zoom-slider")\
+                        .on("update:model-value", lambda e: ui.run_javascript(f"confViewerZoom({float(e.args):.2f})"))
+                    ui.button(icon="fit_screen",
+                              on_click=lambda: ui.run_javascript("confViewerReset()"))\
+                        .props("flat dense").tooltip("Resetar zoom/posição")
+            with ui.tab_panels(tabs, value="Corte").classes("w-full flex-1"):
+                with ui.tab_panel("Corte"):
+                    _tab_corte(plan_ref, cutplan_style, p_ref, actions["Corte"])
+                with ui.tab_panel("Vistas"):
+                    _tab_vistas(ortho_style, p_ref, actions["Vistas"])
+                with ui.tab_panel("Cortes"):
+                    _tab_cortes(section_style, p_ref, actions["Cortes"])
+                with ui.tab_panel("Explodida"):
+                    _tab_explodida(exploded_style, p_ref, actions["Explodida"])
+                with ui.tab_panel("Técnico"):
+                    _tab_tecnico(technical_style, p_ref, actions["Técnico"])
+
+
+# ── Viewer ───────────────────────────────────────────────────────────────────
+
+VIEWER_PAN_JS = """
+let viewerState = { scale: 1, panX: 0, panY: 0, dragging: false, startX: 0, startY: 0 };
+function viewerZoom(val) {
+  viewerState.scale = val;
+  viewerUpdate();
+}
+function viewerUpdate() {
+  const el = document.getElementById('svg-viewer');
+  if (el) {
+    el.style.transform = 'translate(' + viewerState.panX + 'px,' + viewerState.panY + 'px) scale(' + viewerState.scale + ')';
+    el.style.transformOrigin = '0 0';
+  }
+}
+function viewerPanStart(clientX, clientY) {
+  viewerState.dragging = true;
+  viewerState.startX = clientX - viewerState.panX;
+  viewerState.startY = clientY - viewerState.panY;
+}
+function viewerPanMove(clientX, clientY) {
+  if (!viewerState.dragging) return;
+  viewerState.panX = clientX - viewerState.startX;
+  viewerState.panY = clientY - viewerState.startY;
+  viewerUpdate();
+}
+function viewerPanEnd() { viewerState.dragging = false; }
+function viewerWheel(deltaY) {
+  const factor = deltaY > 0 ? 0.9 : 1.1;
+  const newScale = Math.max(0.1, Math.min(10, viewerState.scale * factor));
+  viewerState.scale = newScale;
+  viewerUpdate();
+  const slider = document.querySelector('.viewer-zoom-slider input');
+  if (slider) {
+    const evt = new Event('update:model-value', { bubbles: true });
+    slider.value = newScale;
+    slider.dispatchEvent(evt);
+  }
+}
+function viewerReset() {
+  viewerState.scale = 1;
+  viewerState.panX = 0;
+  viewerState.panY = 0;
+  viewerUpdate();
+}
+document.addEventListener('mouseup', function() { viewerState.dragging = false; });
+"""
+
+
+@ui.page("/viewer")
+def viewer_page():
+    _header("AuroraCAD — Visualizar")
+
+    ui.add_head_html(f"<script>{VIEWER_PAN_JS}</script>", shared=False)
+
+    subdirs = sorted([d for d in OUTPUT_DIR.iterdir() if d.is_dir()]) if OUTPUT_DIR.exists() else []
+
+    preview_card = None
+    file_list_holder = [None]
+
+    def _load_file(filepath: Path):
+        preview_card.clear()
+        with preview_card:
+            if filepath.suffix == ".svg":
+                try:
+                    import re
+                    content = filepath.read_text(encoding="utf-8")
+                    svg_clean = re.sub(r'^<\?xml[^>]*>\s*', '', content)
+                    ui.html(
+                        f'<div id="svg-viewer" class="viewer-svg"'
+                        f'  style="transform-origin:0 0;cursor:grab;user-select:none"'
+                        f'  onmousedown="viewerPanStart(event.clientX, event.clientY);this.style.cursor=\'grabbing\'"'
+                        f'  onmousemove="viewerPanMove(event.clientX, event.clientY)"'
+                        f'  onmouseup="viewerPanEnd();this.style.cursor=\'grab\'"'
+                        f'  onmouseleave="viewerPanEnd();this.style.cursor=\'grab\'"'
+                        f'  onwheel="event.preventDefault();viewerWheel(event.deltaY)">'
+                        f'{svg_clean}</div>'
+                    )
+                except Exception:
+                    ui.label(f"Erro ao carregar {filepath.name}.").classes("text-negative")
+            elif filepath.suffix == ".png":
+                try:
+                    ui.image(str(filepath.resolve())).style("max-width:100%")
+                except Exception:
+                    ui.label(f"Erro ao carregar {filepath.name}.").classes("text-negative")
+
+    _search_text = [""]
+    _sort_by = ["nome"]
+    _all_files: list[Path] = []
+
+    def _render_filtered():
+        fl = file_list_holder[0]
+        fl.clear()
+        query = _search_text[0].lower().strip()
+        sort = _sort_by[0]
+        filtered = [f for f in _all_files if not query or query in f.name.lower()]
+        if sort == "ext":
+            filtered.sort(key=lambda f: (f.suffix, f.name))
+        elif sort == "tipo":
+            filtered.sort(key=lambda f: (f.suffix, f.name))
+        else:
+            filtered.sort(key=lambda f: f.name.lower())
+        if not filtered:
+            with fl:
+                ui.label("Nenhum arquivo encontrado.").classes("text-sm text-gray-400")
+            return
+        for f in filtered:
+            with fl:
+                ui.button(f.name, icon="image")\
+                    .props("flat dense align=left size=sm")\
+                    .classes("w-full justify-start")\
+                    .on("click", lambda p=f: (_load_file(p), _nav_dialog.close()))
+        _load_file(filtered[0])
+
+    def _enter_folder(folder: Path):
+        nonlocal _all_files
+        fl = file_list_holder[0]
+        if fl is not None:
+            fl.clear()
+        if not folder.exists():
+            return
+        _all_files = sorted(f for f in folder.iterdir() if f.suffix in (".svg", ".png"))
+        if not _all_files:
+            if fl is not None:
+                with fl:
+                    ui.label("Nenhum SVG/PNG.").classes("text-sm text-gray-400")
+            return
+        _render_filtered()
+
+    _nav_dialog = None
+
+    def _open_nav():
+        nonlocal _nav_dialog
+        if _nav_dialog is not None:
+            _nav_dialog.open()
+            return
+        _nav_dialog = ui.dialog()
+        with _nav_dialog, ui.card().props("flat bordered").classes("min-w-[380px]"):
+            with ui.column().classes("w-full gap-2"):
+                pasta_names = [s.name for s in subdirs]
+                ui.select(pasta_names, value=pasta_names[0] if pasta_names else None,
+                          on_change=lambda e: _enter_folder(OUTPUT_DIR / e.value) if e.value else None,
+                          label="Pasta").props("outlined dense").classes("w-full")
+                ui.separator()
+                ui.label("Arquivos").classes("text-base font-bold")
+                ui.input(placeholder="Buscar...",
+                         on_change=lambda e: (_search_text.__setitem__(0, e.value), _render_filtered()))\
+                    .props("outlined dense clearable").classes("w-full")
+                ui.select(["nome", "ext", "tipo"], value="nome",
+                          on_change=lambda e: (_sort_by.__setitem__(0, e.value), _render_filtered()),
+                          label="Ordem").props("outlined dense").classes("w-full")
+                file_list_holder[0] = ui.column().classes("w-full gap-1 max-h-[300px] overflow-y-auto")
+                ui.button("Fechar", on_click=_nav_dialog.close).props("flat").classes("w-full")
+        if subdirs:
+            _enter_folder(OUTPUT_DIR / subdirs[0].name)
+        _nav_dialog.open()
+
+    with ui.row().classes("w-full items-stretch flex-nowrap").style("min-height: calc(100vh - 50px)"):
+        _sidebar()
+        with ui.column().classes("flex-1 p-6 gap-4 overflow-hidden min-w-0"):
+            with ui.row().classes("w-full items-center gap-4 flex-nowrap"):
+                ui.label("Zoom").classes("text-xs text-gray-400 flex-shrink-0")
+                slider = ui.slider(min=0.1, max=5.0, step=0.05, value=1.0)\
+                    .props("label-always").classes("flex-1 viewer-zoom-slider")\
+                    .on("update:model-value", lambda e: ui.run_javascript(f"viewerZoom({float(e.args):.2f})"))
+                ui.button(icon="fit_screen", on_click=lambda: ui.run_javascript("viewerReset()"))\
+                    .props("flat dense").tooltip("Resetar zoom/posição")
+                ui.button("Navegar...", icon="folder_open",
+                          on_click=_open_nav).props("outline")
+            preview_card = ui.card().props("flat bordered").classes("w-full flex-1 overflow-hidden")\
+                .style("min-height: 400px; position:relative")
+            with preview_card:
+                ui.label("Selecione um arquivo SVG ou PNG.").classes("text-gray-400")
+
+    # files populated on first dialog open via _open_nav
+
+
+def _progress_indicator():
+    spinner = ui.spinner(size="sm").props("color=primary").classes("q-mr-xs")
+    spinner.set_visibility(False)
+    return spinner
+
+def _header(title: str):
+    with ui.header(elevated=True).classes("items-center justify-between q-px-md"):
+        with ui.row().classes("items-center gap-2"):
+            ui.icon("graphic_eq", size="28px").classes("text-primary")
+            ui.label(title).classes("text-base font-bold")
+        ui.space()
+        with ui.row().classes("items-center gap-2"):
+            ui.icon("person", size="18px").classes("text-gray-400")
+            name = current_profile_name or "default"
+            ui.label(name).classes("text-sm header-label font-bold")
+
+
+def _sidebar(dark_toggle=None):
+    with ui.column().classes("w-[200px] p-3 gap-1 items-stretch sidebar-bg").style("min-height: calc(100vh - 50px)"):
+        ui.label("Navegação").classes("text-xs font-bold uppercase tracking-wider text-gray-500 mb-2 q-px-sm")
+        for href, icon, label in [
+            ("/", "dashboard", "Dashboard"),
+            ("/generate", "play_circle", "Gerar"),
+            ("/viewer", "visibility", "Visualizar"),
+            ("/configure", "tune", "Ajustar"),
+            ("/profiles", "manage_accounts", "Perfis"),
+            ("/presets", "auto_awesome", "Presets"),
+            ("/drivers", "speaker", "Drivers"),
+            ("/output", "folder", "Saída"),
+        ]:
+            def nav(h=href):
+                log(f"[NAV] {h}")
+                ui.run_javascript(f"window.location.href='{h}'")
+            with ui.row().classes("items-center gap-3 q-px-md q-py-sm cursor-pointer rounded nav-item").on("click", nav):
+                ui.icon(icon, size="20px").classes("nav-icon")
+                ui.label(label).classes("text-sm nav-label")
+        ui.separator().classes("q-my-md")
+        ui.label("Tema").classes("text-xs font-bold uppercase tracking-wider text-gray-500 mb-1 q-px-sm")
+        dm = ui.dark_mode()
+        def toggle_dark(e):
+            dm.value = e.value
+        with ui.row().classes("items-center gap-2 q-px-sm"):
+            ui.icon("light_mode", size="16px").classes("text-gray-400")
+            sw = ui.switch(value=True, on_change=toggle_dark).props("size=sm")
+            ui.icon("dark_mode", size="16px").classes("text-gray-400")
+
+
+def _log_section():
+    global log_widget
+    log_widget = ui.log().classes("w-full h-[250px]").props("dark")
+    for line in log_lines:
+        log_widget.push(line)
+
+
+# ── Driver Management ──────────────────────────────────────────────────────────
+
+@ui.page("/drivers")
+def drivers_page():
+    _header("AuroraCAD — Gerenciar Drivers")
+    with ui.row().classes("w-full items-stretch"):
+        _sidebar()
+        with ui.column().classes("flex-1 p-6 gap-4"):
+            with ui.row().classes("w-full items-center justify-between"):
+                ui.label("Base de Drivers").classes("text-xl font-bold")
+                ui.button("Novo Driver", on_click=lambda: _navigate("/driver_new"),
+                          icon="add").props("color=primary unelevated")
+            specs = load_all_specs()
+            for key in sorted(specs):
+                spec = specs[key]
+                with ui.card().props("flat bordered").classes("w-full"):
+                    with ui.row().classes("items-center justify-between w-full"):
+                        with ui.column().classes("gap-0"):
+                            ui.label(f"{spec.manufacturer} {spec.model}").classes("text-sm font-bold text-primary")
+                            parts = [key]
+                            if spec.diameter:
+                                parts.append(spec.diameter)
+                            if spec.power_rms:
+                                parts.append(f"{spec.power_rms}W RMS")
+                            if spec.impedance:
+                                parts.append(f"{spec.impedance:.0f}\u03a9")
+                            ui.label(" | ".join(parts)).classes("text-xs text-gray-400")
+                        with ui.row().classes("gap-1"):
+                            ui.label(f"Fs={spec.fs:.1f}Hz  Qts={spec.qts:.2f}  Vas={spec.vas:.1f}L  Sd={spec.sd_cm2:.1f}cm\u00b2").classes("text-xs text-gray-400 q-mr-md")
+                            ui.button("Editar", on_click=lambda k=key: _navigate(f"/driver_edit/{k}"),
+                                      icon="edit").props("flat dense round size=sm")
+                            ui.button("", on_click=lambda k=key: _confirm_driver_delete(k),
+                                      icon="delete").props("flat dense round size=sm color=negative")
+            _log_section()
+
+
+@ui.page("/driver_new")
+def driver_new():
+    _header("AuroraCAD — Novo Driver")
+    with ui.row().classes("w-full items-stretch"):
+        _sidebar()
+        with ui.column().classes("flex-1 p-6 gap-4"):
+            with ui.card().props("flat bordered").classes("w-full max-w-2xl"):
+                ui.label("Novo Driver").classes("text-base font-bold")
+                ui.label("Preencha os parâmetros Thiele-Small do driver.").classes("text-sm text-gray-400 q-mt-sm")
+                ui.separator().classes("q-my-sm")
+
+                data = {}
+
+                def bind(field, label, default=""):
+                    inp = ui.input(label, value=default).props("outlined").classes("w-full")
+                    inp.on("blur", lambda e, f=field: data.__setitem__(f, e.value))
+                    return inp
+
+                def bind_float(field, label, default="0"):
+                    inp = ui.input(label, value=str(default)).props("outlined").classes("w-full")
+                    inp.on("blur", lambda e, f=field: data.__setitem__(f, float(e.value or 0)))
+                    return inp
+
+                def bind_int(field, label, default="0"):
+                    inp = ui.input(label, value=str(default)).props("outlined").classes("w-full")
+                    inp.on("blur", lambda e, f=field: data.__setitem__(f, int(e.value or 0)))
+                    return inp
+
+                with ui.row().classes("w-full gap-4"):
+                    with ui.card().props("flat bordered").classes("flex-1"):
+                        ui.label("Identificação").classes("text-base font-bold q-mb-sm")
+                        bind("key", "Key (ex: DC160-8)")
+                        bind("manufacturer", "Fabricante")
+                        bind("model", "Modelo")
+                        bind_float("diameter", "Diâmetro (polegadas, ex: 6.5)")
+                    with ui.card().props("flat bordered").classes("flex-1"):
+                        ui.label("Parâmetros TS").classes("text-base font-bold q-mb-sm")
+                        bind_float("fs", "Fs (Hz)")
+                        bind_float("qts", "Qts")
+                        bind_float("qes", "Qes")
+                        bind_float("qms", "Qms")
+                        bind_float("vas", "Vas (L)")
+                        bind_float("sd_cm2", "Sd (cm²)")
+                with ui.row().classes("w-full gap-4"):
+                    with ui.card().props("flat bordered").classes("flex-1"):
+                        ui.label("Parâmetros Elétricos").classes("text-base font-bold q-mb-sm")
+                        bind_float("xmax", "Xmax (mm)")
+                        bind_float("re", "Re (ohms)")
+                        bind_float("le", "Le (mH)")
+                        bind_float("sensitivity", "Sensibilidade (dB)")
+                        bind_int("power_rms", "Potência RMS (W)")
+                        bind_float("impedance", "Impedância nominal (ohms)")
+                    with ui.card().props("flat bordered").classes("flex-1"):
+                        ui.label("Materiais / Notas").classes("text-base font-bold q-mb-sm")
+                        bind("cone_material", "Material do cone")
+                        bind("surround_material", "Material da suspensão")
+                        bind("frame_material", "Material do quadro")
+                        bind("notes", "Notas")
+
+                def save():
+                    key = data.get("key", "").strip()
+                    if not key:
+                        ui.notify("Key é obrigatória", type="negative")
+                        return
+                    diam_val = data.get("diameter", 0)
+                    try:
+                        diam_str = f"{float(diam_val):.1f} in" if diam_val else ""
+                    except (ValueError, TypeError):
+                        diam_str = str(diam_val)
+                    spec = DriverSpec(
+                        key=key,
+                        manufacturer=data.get("manufacturer", ""),
+                        model=data.get("model", ""),
+                        diameter=diam_str,
+                        fs=float(data.get("fs", 0)),
+                        qts=float(data.get("qts", 0)),
+                        qes=float(data.get("qes", 0)),
+                        qms=float(data.get("qms", 0)),
+                        vas=float(data.get("vas", 0)),
+                        sd_cm2=float(data.get("sd_cm2", 0)),
+                        xmax=float(data.get("xmax", 0)),
+                        re=float(data.get("re", 0)),
+                        le=float(data.get("le", 0)),
+                        sensitivity=float(data.get("sensitivity", 0)),
+                        power_rms=int(data.get("power_rms", 0)),
+                        impedance=float(data.get("impedance", 0)) or None,
+                        cone_material=data.get("cone_material", ""),
+                        surround_material=data.get("surround_material", ""),
+                        frame_material=data.get("frame_material", ""),
+                        notes=data.get("notes", ""),
+                    )
+                    save_spec(spec)
+                    ui.notify(f"Driver '{key}' salvo!", type="positive")
+                    _navigate("/drivers")
+
+                ui.button("Salvar", on_click=save, icon="save").props("color=positive").classes("w-full q-mt-md")
+
+
+@ui.page("/driver_edit/{key}")
+def driver_edit(key: str):
+    specs = load_all_specs()
+    spec = specs.get(key)
+    if spec is None:
+        ui.label("Driver não encontrado").classes("text-lg text-negative")
+        ui.link("Voltar", "/drivers").classes("block q-mt-md")
+        return
+
+    _header(f"AuroraCAD — Editar {key}")
+    with ui.row().classes("w-full items-stretch"):
+        _sidebar()
+        with ui.column().classes("flex-1 p-6 gap-4"):
+            with ui.card().props("flat bordered").classes("w-full max-w-2xl"):
+                ui.label(f"Editar {key}").classes("text-base font-bold")
+                ui.separator().classes("q-my-sm")
+
+                data = {}
+
+                def bind(field, label, default=""):
+                    inp = ui.input(label, value=str(default)).props("outlined").classes("w-full")
+                    inp.on("blur", lambda e, f=field: data.__setitem__(f, e.value))
+                    return inp
+
+                def bind_float(field, label, default=0):
+                    inp = ui.input(label, value=str(default)).props("outlined").classes("w-full")
+                    inp.on("blur", lambda e, f=field: data.__setitem__(f, float(e.value or 0)))
+                    return inp
+
+                def bind_int(field, label, default=0):
+                    inp = ui.input(label, value=str(default)).props("outlined").classes("w-full")
+                    inp.on("blur", lambda e, f=field: data.__setitem__(f, int(e.value or 0)))
+                    return inp
+
+                with ui.row().classes("w-full gap-4"):
+                    with ui.card().props("flat bordered").classes("flex-1"):
+                        ui.label("Identificação").classes("text-base font-bold q-mb-sm")
+                        bind("manufacturer", "Fabricante", spec.manufacturer)
+                        bind("model", "Modelo", spec.model)
+                        bind("diameter", "Diâmetro", spec.diameter)
+                    with ui.card().props("flat bordered").classes("flex-1"):
+                        ui.label("Parâmetros TS").classes("text-base font-bold q-mb-sm")
+                        bind_float("fs", "Fs (Hz)", spec.fs)
+                        bind_float("qts", "Qts", spec.qts)
+                        bind_float("qes", "Qes", spec.qes)
+                        bind_float("qms", "Qms", spec.qms)
+                        bind_float("vas", "Vas (L)", spec.vas)
+                        bind_float("sd_cm2", "Sd (cm²)", spec.sd_cm2)
+                with ui.row().classes("w-full gap-4"):
+                    with ui.card().props("flat bordered").classes("flex-1"):
+                        ui.label("Elétricos").classes("text-base font-bold q-mb-sm")
+                        bind_float("xmax", "Xmax (mm)", spec.xmax)
+                        bind_float("re", "Re (ohms)", spec.re)
+                        bind_float("le", "Le (mH)", spec.le)
+                        bind_float("sensitivity", "Sensibilidade (dB)", spec.sensitivity)
+                        bind_int("power_rms", "Potência RMS (W)", spec.power_rms)
+                        bind_float("impedance", "Impedância (ohms)", spec.impedance or 0)
+                    with ui.card().props("flat bordered").classes("flex-1"):
+                        ui.label("Materiais / Notas").classes("text-base font-bold q-mb-sm")
+                        bind("cone_material", "Material do cone", spec.cone_material)
+                        bind("surround_material", "Suspensão", spec.surround_material)
+                        bind("frame_material", "Quadro", spec.frame_material)
+                        bind("notes", "Notas", spec.notes)
+
+                def save():
+                    diam = data.get("diameter", spec.diameter)
+                    try:
+                        f = float(diam)
+                        diam = f"{f:.1f} in"
+                    except (ValueError, TypeError):
+                        pass
+                    updated = DriverSpec(
+                        key=key,
+                        manufacturer=data.get("manufacturer", spec.manufacturer),
+                        model=data.get("model", spec.model),
+                        diameter=diam,
+                        fs=float(data.get("fs", spec.fs)),
+                        qts=float(data.get("qts", spec.qts)),
+                        qes=float(data.get("qes", spec.qes)),
+                        qms=float(data.get("qms", spec.qms)),
+                        vas=float(data.get("vas", spec.vas)),
+                        sd_cm2=float(data.get("sd_cm2", spec.sd_cm2)),
+                        xmax=float(data.get("xmax", spec.xmax)),
+                        re=float(data.get("re", spec.re)),
+                        le=float(data.get("le", spec.le)),
+                        sensitivity=float(data.get("sensitivity", spec.sensitivity)),
+                        power_rms=int(data.get("power_rms", spec.power_rms)),
+                        impedance=float(data.get("impedance", spec.impedance or 0)) or None,
+                        cone_material=data.get("cone_material", spec.cone_material),
+                        surround_material=data.get("surround_material", spec.surround_material),
+                        frame_material=data.get("frame_material", spec.frame_material),
+                        notes=data.get("notes", spec.notes),
+                    )
+                    save_spec(updated)
+                    ui.notify(f"Driver '{key}' atualizado!", type="positive")
+                    _navigate("/drivers")
+
+                ui.button("Salvar", on_click=save, icon="save").props("color=positive").classes("w-full q-mt-md")
+
+
+# ── Dialogs ───────────────────────────────────────────────────────────────────
+
+def _confirm_delete(name: str):
+    def do_delete():
+        global current_profile_name, current_profile
+        delete_profile(name)
+        if current_profile_name == name:
+            _load_profile("default")
+        ui.notify("Perfil removido! Voltando para default.", type="positive")
+        d.close()
+        _navigate("/profiles")
+    with ui.dialog() as d, ui.card().props("flat bordered"):
+        ui.label(f"Excluir '{name}'?").classes("text-base")
+        ui.label("Esta ação não pode ser desfeita.").classes("text-sm text-gray-400 q-my-sm")
+        with ui.row().classes("gap-2"):
+            ui.button("Cancelar", on_click=d.close).props("flat")
+            ui.button("Excluir", on_click=do_delete, icon="delete").props("color=negative")
+    d.open()
+
+
+def _clone_profile(name: str):
+    def do_clone(new_name: str):
+        if not new_name:
+            ui.notify("Informe um nome", type="negative")
+            return
+        if profile_exists(new_name):
+            ui.notify(f"Perfil '{new_name}' já existe", type="warning")
+            return
+        duplicate_profile(name, new_name)
+        ui.notify(f"Perfil clonado como '{new_name}'!", type="positive")
+        d.close()
+        _navigate("/profiles")
+    with ui.dialog() as d, ui.card().props("flat bordered"):
+        ui.label(f"Clonar '{name}'").classes("text-base")
+        ui.label("Novo nome para a cópia:").classes("text-sm text-gray-400 q-mt-sm")
+        inp = ui.input("Nome", value=f"{name} 2").props("outlined").classes("w-full q-mt-sm")
+        with ui.row().classes("gap-2 q-mt-md"):
+            ui.button("Cancelar", on_click=d.close).props("flat")
+            ui.button("Clonar", on_click=lambda: do_clone(inp.value.strip()),
+                      icon="content_copy").props("color=primary")
+    d.open()
+
+
+def _rename_profile(old_name: str):
+    def do_rename(new_name: str):
+        if not new_name:
+            ui.notify("Informe um nome", type="negative")
+            return
+        if new_name == old_name:
+            d.close()
+            return
+        if profile_exists(new_name):
+            ui.notify(f"Perfil '{new_name}' já existe", type="warning")
+            return
+        global current_profile_name, current_profile
+        rename_profile(old_name, new_name)
+        if current_profile_name == old_name:
+            _load_profile(new_name)
+        ui.notify(f"Perfil renomeado para '{new_name}'!", type="positive")
+        d.close()
+        _navigate("/profiles")
+    with ui.dialog() as d, ui.card().props("flat bordered"):
+        ui.label(f"Renomear '{old_name}'").classes("text-base")
+        ui.label("Novo nome:").classes("text-sm text-gray-400 q-mt-sm")
+        inp = ui.input("Nome", value=old_name).props("outlined").classes("w-full q-mt-sm")
+        with ui.row().classes("gap-2 q-mt-md"):
+            ui.button("Cancelar", on_click=d.close).props("flat")
+            ui.button("Renomear", on_click=lambda: do_rename(inp.value.strip()),
+                      icon="drive_file_rename_outline").props("color=primary")
+    d.open()
+
+
+def _confirm_driver_delete(key: str):
+    def do_delete():
+        ok = delete_spec(key)
+        if ok:
+            ui.notify(f"Driver '{key}' removido!", type="positive")
+        else:
+            ui.notify(f"Erro ao remover '{key}'", type="negative")
+        d.close()
+        _navigate("/drivers")
+    with ui.dialog() as d, ui.card().props("flat bordered"):
+        ui.label(f"Excluir driver '{key}'?").classes("text-base")
+        ui.label("Esta ação não pode ser desfeita.").classes("text-sm text-gray-400 q-my-sm")
+        with ui.row().classes("gap-2"):
+            ui.button("Cancelar", on_click=d.close).props("flat")
+            ui.button("Excluir", on_click=do_delete, icon="delete").props("color=negative")
+    d.open()
+
+
+def _apply_preset(name: str):
+    if profile_exists(name):
+        ui.notify(f"Perfil '{name}' já existe. Delete primeiro.", type="warning")
+        return
+    create_preset(name)
+    _load_profile(name)
+    ui.notify(f"Preset '{name}' aplicado!", type="positive")
+    _navigate("/profiles")
+
+
+# ── Startup ───────────────────────────────────────────────────────────────────
+
+def on_startup():
+    global current_profile_name, current_profile
+    init_default_profile()
+    current_profile_name = "default"
+    current_profile = load_profile(profile_path("default"))
+
+
+ui.add_head_html("""
+<style>
+:root {
+  --sidebar-bg: #1a1a2e;
+  --sidebar-text: #d1d5db;
+  --sidebar-icon: #d1d5db;
+  --sidebar-hover: rgba(255,255,255,0.06);
+  --border-color: #333;
+  --header-label: #fff;
+}
+body.body--light {
+  --sidebar-bg: #f0f2f5;
+  --sidebar-text: #374151;
+  --sidebar-icon: #6b7280;
+  --sidebar-hover: rgba(0,0,0,0.04);
+  --border-color: #d1d5db;
+  --header-label: #1a1a2e;
+}
+.sidebar-bg { background: var(--sidebar-bg) !important; }
+.nav-label { color: var(--sidebar-text) !important; }
+.nav-icon { color: var(--sidebar-icon) !important; }
+.nav-item:hover { background: var(--sidebar-hover) !important; }
+.header-label { color: var(--header-label) !important; }
+.border-bottom { border-bottom: 1px solid var(--border-color); }
+</style>
+<script>
+document.addEventListener('keydown', function(e) {
+  if (e.ctrlKey && e.key === 'Enter') {
+    e.preventDefault();
+    var btn = document.querySelector('button[icon="play_arrow"]');
+    if (btn) { btn.click(); if(window.$q) $q.notify({type:'positive', message:'Executando...', timeout:1000}); }
+  }
+  if (e.ctrlKey && e.key === '0') {
+    e.preventDefault();
+    if (typeof viewerReset === 'function') { viewerReset(); if(window.$q) $q.notify({type:'info', message:'Zoom redefinido', timeout:800}); }
+    if (typeof confViewerReset === 'function') { confViewerReset(); if(window.$q) $q.notify({type:'info', message:'Zoom redefinido', timeout:800}); }
+  }
+  if (e.ctrlKey && e.key === 'f') {
+    e.preventDefault();
+    var inp = document.querySelector('input[placeholder="Buscar..."]');
+    if (inp) { inp.focus(); inp.select(); if(window.$q) $q.notify({type:'info', message:'Busca ativada', timeout:800}); }
+  }
+  if (e.ctrlKey && e.key === 's') {
+    e.preventDefault();
+    var btn = document.querySelector('button[icon="save"]');
+    if (btn) { btn.click(); if(window.$q) $q.notify({type:'positive', message:'Salvando...', timeout:1000}); }
+  }
+});
+</script>
+""", shared=True)
+
+if __name__ in {"__main__", "__mp_main__"}:
+    app.on_startup(on_startup)
+    ui.run(title="AuroraCAD", dark=None, port=8080, show=True, storage_secret="aurora_cad_secret")
+
+

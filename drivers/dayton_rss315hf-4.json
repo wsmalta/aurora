@@ -1,0 +1,22 @@
+{
+  "key": "RSS315HF-4",
+  "manufacturer": "Dayton Audio",
+  "model": "RSS315HF-4",
+  "diameter": "12 in",
+  "fs": 21.4,
+  "qts": 0.41,
+  "qes": 0.45,
+  "qms": 5.0,
+  "vas": 111.0,
+  "sd_cm2": 506.7,
+  "xmax": 14.0,
+  "re": 3.0,
+  "le": 2.00,
+  "sensitivity": 87.0,
+  "power_rms": 500,
+  "impedance": 4,
+  "cone_material": "Aluminum",
+  "surround_material": "Rubber",
+  "frame_material": "Aluminum",
+  "notes": "Dayton Audio RSS315HF-4 — subwoofer 12\" alta excursão, referência em sub-graves"
+}
