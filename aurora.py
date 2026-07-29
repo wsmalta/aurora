@@ -642,8 +642,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "comando",
         nargs="?",
-        choices=["all", "sat", "sub", "gen", "mem", "sistema", "info", "step", "stl", "validate", "config", "profile"],
-        help="all=tudo, sat=satélites, sub=subwoofer, gen=GEN, mem=MEM, sistema=combinado, info=resumo, step=STEP, stl=STL, validate=validar specs, config=perfis (legado), profile=gerenciar perfis",
+        choices=["all", "sat", "sub", "gen", "mem", "sistema", "info", "step", "stl", "validate", "dossier", "config", "profile"],
+        help="all=tudo, sat=satélites, sub=subwoofer, gen=GEN, mem=MEM, sistema=combinado, info=resumo, step=STEP, stl=STL, validate=validar specs, dossier=relatório consolidado PDF, config=perfis (legado), profile=gerenciar perfis",
     )
     parser.add_argument(
         "--profile", "-p",
@@ -823,6 +823,13 @@ def main():
         export_step_models()
     elif cmd == "stl":
         export_stl_models()
+    elif cmd == "dossier":
+        from report.dossier import build_dossier, dossier_to_pdf
+        d = build_dossier(_profile)
+        out = OUTPUT / "dossier" / "relatorio_consolidado.pdf"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        dossier_to_pdf(d, str(out))
+        print(f"  Relatório consolidado gerado: {out}")
 
 
 if __name__ == "__main__":

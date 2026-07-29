@@ -21,6 +21,7 @@ from config.profile import (
 from acoustic.driver_db import load_all_specs, save_spec, delete_spec, load_spec, DriverSpec, DRIVERS_DIR
 from cut_plan.optimizer import _render_cutplan_svg
 from config.profile import build_satellite_spec, build_subwoofer_spec
+from report.dossier import build_dossier
 
 OUTPUT_DIR = Path(__file__).parent / "output"
 
@@ -359,6 +360,115 @@ def presets_page():
                         ui.button("Criar Perfil", on_click=lambda n=name: _apply_preset(n),
                                   icon="add").props("color=primary").classes("w-full")
             _log_section()
+
+
+@ui.page("/dossier")
+def dossier_page():
+    from report.dossier import dossier_to_pdf
+    _header("AuroraCAD — Relatório Consolidado")
+    with ui.row().classes("w-full items-stretch"):
+        _sidebar()
+        def _card(title, rows, extra=None):
+            with ui.card().props("flat bordered").classes("flex-1"):
+                ui.label(title).classes("text-base font-bold")
+                ui.separator().classes("q-my-xs")
+                for k, v in rows:
+                    with ui.row().classes("w-full justify-between"):
+                        ui.label(k).classes("text-xs text-gray-400")
+                        ui.label(str(v)).classes("text-xs font-medium")
+                if extra:
+                    extra()
+
+        def _driver_card(d_i):
+            rows = [
+                ("Tipo", d_i.type), ("Qtd", str(d_i.qty)),
+                ("Fs", f"{d_i.fs:.1f} Hz"), ("Qts", f"{d_i.qts:.3f}"), ("Vas", f"{d_i.vas:.1f} L"),
+            ]
+            if d_i.vb > 0:
+                rows += [
+                    ("Vb", f"{d_i.vb:.1f} L"), ("Qtc", f"{d_i.qtc:.2f}"),
+                    ("Fc", f"{d_i.fc:.1f} Hz"), ("F3", f"{d_i.f3:.1f} Hz"),
+                    ("Alinhamento", d_i.alignment),
+                ]
+            def _badge():
+                if d_i.role == "Subwoofer":
+                    ok = 0.5 <= d_i.qtc <= 1.2
+                    cls = "text-green-400" if ok else "text-yellow-400"
+                    txt = "✓ Qtc ideal" if ok else f"⚠ Qtc={d_i.qtc:.2f}"
+                    ui.label(txt).classes(f"{cls} text-xs q-mt-xs")
+            _card(f"{d_i.role}: {d_i.model}", rows, _badge)
+
+        def _cab_card(cab):
+            _card(f"{cab.name} ({cab.code})", [
+                ("Dimensões", cab.dimensions),
+                ("Volume interno", f"{cab.internal_volume:.1f} L"),
+                ("Peso", f"{cab.weight_kg:.0f} kg"),
+                ("Painéis", str(cab.panel_count)),
+                ("Área MDF", f"{cab.mdf_area_m2:.2f} m²"),
+            ])
+
+        d = build_dossier(current_profile_name)
+
+        with ui.column().classes("flex-1 p-6").style("max-width: 820px"):
+            with ui.row().classes("w-full items-center justify-between q-mb-md"):
+                ui.label("Relatório Consolidado").classes("text-xl font-bold")
+                ui.button("Exportar PDF", icon="picture_as_pdf",
+                          on_click=lambda: _export_dossier_pdf(d)).props("color=primary unelevated")
+
+            ui.separator().classes("q-mb-md")
+
+            # Row 1: Sistema + Satélite
+            with ui.row().classes("w-full gap-3"):
+                _card("Sistema", [
+                    ("Projeto", d.project_name),
+                    ("Subtítulo", d.project_subtitle),
+                    ("Perfil", d.profile_name),
+                    ("Goal", d.goal),
+                    ("Assinatura", d.sound_signature),
+                ])
+                if len(d.cabinets) > 0:
+                    _cab_card(d.cabinets[0])
+
+            # Row 2: Subwoofer + Sub Driver
+            cabs = d.cabinets
+            drivers = d.drivers
+            with ui.row().classes("w-full gap-3"):
+                if len(cabs) > 1:
+                    _cab_card(cabs[1])
+                if len(drivers) > 0:
+                    _driver_card(drivers[0])
+
+            # Row 3: remaining drivers in pairs
+            remaining = drivers[1:]
+            for i in range(0, len(remaining), 2):
+                with ui.row().classes("w-full gap-3"):
+                    _driver_card(remaining[i])
+                    if i + 1 < len(remaining):
+                        _driver_card(remaining[i + 1])
+
+            # Row 4: Notes + Cut Plan
+            with ui.row().classes("w-full gap-3"):
+                if d.notes:
+                    with ui.card().props("flat bordered").classes("flex-1"):
+                        ui.label("Observações").classes("text-base font-bold")
+                        ui.separator().classes("q-my-xs")
+                        for n in d.notes:
+                            ui.label(f"⚠ {n}").classes("text-xs text-yellow-400")
+
+                _card("Plano de Corte", [
+                    ("Peças totais", str(d.cut_plan.total_parts)),
+                    ("Chapas", str(d.cut_plan.sheet_count)),
+                    ("Área usada", f"{d.cut_plan.total_area_used_m2:.2f} m²"),
+                    ("Área chapa", f"{d.cut_plan.total_area_stock_m2:.2f} m²"),
+                    ("Aproveitamento", f"{d.cut_plan.utilization * 100:.1f}%"),
+                    ("Sobra", f"{d.cut_plan.waste_m2:.2f} m² ({d.cut_plan.waste_percent:.1f}%)"),
+                ])
+
+            # BOM — full width
+            with ui.card().props("flat bordered").classes("w-full"):
+                ui.label("Lista de Peças (BOM)").classes("text-base font-bold")
+                ui.separator().classes("q-my-xs")
+                ui.label(d.bom_text).classes("text-xs font-mono whitespace-pre")
 
 
 @ui.page("/profile_new")
@@ -2220,6 +2330,7 @@ def _sidebar(dark_toggle=None):
             ("/configure", "tune", "Ajustar"),
             ("/profiles", "manage_accounts", "Perfis"),
             ("/presets", "auto_awesome", "Presets"),
+            ("/dossier", "description", "Relatório"),
             ("/drivers", "speaker", "Drivers"),
             ("/output", "folder", "Saída"),
         ]:
@@ -2577,6 +2688,17 @@ def _apply_preset(name: str):
     _load_profile(name)
     ui.notify(f"Preset '{name}' aplicado!", type="positive")
     _navigate("/profiles")
+
+
+# ── Dossier PDF Export ────────────────────────────────────────────────────────
+
+def _export_dossier_pdf(d):
+    from report.dossier import dossier_to_pdf
+    out = OUTPUT_DIR / "relatorio_consolidado.pdf"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    dossier_to_pdf(d, out)
+    ui.download(out)
+    ui.notify("PDF do relatório baixado", type="positive")
 
 
 # ── Startup ───────────────────────────────────────────────────────────────────
