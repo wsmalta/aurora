@@ -2151,6 +2151,7 @@ def _header(title: str):
 
 
 def _sidebar(dark_toggle=None):
+    from nicegui import app
     with ui.column().classes("w-[200px] p-3 gap-1 items-stretch sidebar-bg").style("min-height: calc(100vh - 50px)"):
         ui.label("Navegação").classes("text-xs font-bold uppercase tracking-wider text-gray-500 mb-2 q-px-sm")
         for href, icon, label in [
@@ -2171,12 +2172,10 @@ def _sidebar(dark_toggle=None):
                 ui.label(label).classes("text-sm nav-label")
         ui.separator().classes("q-my-md")
         ui.label("Tema").classes("text-xs font-bold uppercase tracking-wider text-gray-500 mb-1 q-px-sm")
-        dm = ui.dark_mode()
-        def toggle_dark(e):
-            dm.value = e.value
+        ui.dark_mode().bind_value(app.storage.user, 'dark_mode')
         with ui.row().classes("items-center gap-2 q-px-sm"):
             ui.icon("light_mode", size="16px").classes("text-gray-400")
-            sw = ui.switch(value=True, on_change=toggle_dark).props("size=sm")
+            ui.switch(value=False).bind_value(app.storage.user, 'dark_mode').props("size=sm")
             ui.icon("dark_mode", size="16px").classes("text-gray-400")
 
 
