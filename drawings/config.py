@@ -51,6 +51,8 @@ class CutPlanStyle:
     fill_opacity: float = 0.15
     stroke_width: float = 0.4
     color_scheme: str = "Default"
+    # overrides de posição por text-id: {"title": {"dx": 0, "dy": 0}, ...}
+    text_overrides: dict = field(default_factory=dict)
 
     @property
     def output_width(self) -> float:
@@ -96,7 +98,8 @@ class OrthoStyle(BaseDrawingStyle):
     scale: float = 0.08
     pad: float = 20
     title_y: float = 18
-    view_label_y: float = -6
+    view_label_y: float = -14
+    text_overrides: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -105,7 +108,7 @@ class SectionStyle(BaseDrawingStyle):
     pad: float = 20
     columns: int = 2
     title_y: float = 18
-    view_label_y: float = -6
+    view_label_y: float = -14
 
 
 @dataclass
