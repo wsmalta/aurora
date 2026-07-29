@@ -218,12 +218,12 @@ def home():
                         ("info", "Info Técnica", "info", "secondary", "Exibe resumo técnico no log: dimensões, volumes, pesos e curvas de resposta."),
                         (None, "Abrir Saída", "folder_open", "grey", "Abre a pasta de saída no explorador de arquivos."),
                     ]:
-                        with ui.card().props("flat bordered").classes("q-pa-md").style("width:260px; flex-shrink:0"):
+                        with ui.card().props("flat bordered").classes("q-pa-md").style("flex:1; min-width:200px"):
                             with ui.row().classes("items-center gap-2 q-mb-xs"):
                                 ui.icon(icon, size="20px").classes(f"text-{color}")
                                 ui.label(label).classes("text-sm font-bold")
                             ui.label(description).classes("text-xs text-gray-400 q-mb-sm")\
-                                .style("min-height:5.5rem; line-height:1.4")
+                                .style("height:5.5rem; overflow:hidden; line-height:1.4")
                             if cmd:
                                 ui.button("Executar", on_click=lambda c=cmd: run_command(c, current_profile_name or "default"),
                                           icon="play_arrow").props(f"color={color} unelevated size=sm").classes("w-full")
@@ -270,12 +270,12 @@ def generate():
                     ui.label(section_title).classes("text-sm font-bold uppercase text-gray-500 q-mb-sm")
                     with ui.row().classes("w-full gap-3 flex-wrap"):
                         for cmd, label, icon, color, description in commands:
-                            with ui.card().props("flat bordered").classes("q-pa-md").style("width:260px; flex-shrink:0"):
+                            with ui.card().props("flat bordered").classes("q-pa-md").style("flex:1; min-width:200px"):
                                 with ui.row().classes("items-center gap-2 q-mb-xs"):
                                     ui.icon(icon, size="20px").classes(f"text-{color}")
                                     ui.label(label).classes("text-sm font-bold")
                                 ui.label(description).classes("text-xs text-gray-400 q-mb-sm")\
-                                    .style("min-height:5.5rem; line-height:1.4")
+                                    .style("height:5.5rem; overflow:hidden; line-height:1.4")
                                 ui.button("Executar", on_click=lambda c=cmd: run_command(c, current_profile_name or "default"),
                                           icon="play_arrow").props(f"color={color} unelevated size=sm").classes("w-full")
 
