@@ -232,6 +232,18 @@ def generate():
         _sidebar()
         with ui.column().classes("flex-1 p-6 gap-4"):
 
+            # Seletor de perfil
+            with ui.card().props("flat bordered").classes("w-full"):
+                with ui.row().classes("items-center gap-4 flex-wrap"):
+                    ui.icon("badge", size="20px").classes("text-primary")
+                    ui.label("Perfil ativo:").classes("text-sm text-gray-500")
+                    def _change_profile(name):
+                        global current_profile_name
+                        current_profile_name = name
+                    profile_select = ui.select(profile_names, value=pname, label="Perfil",
+                                               on_change=lambda e: _change_profile(e.value))\
+                        .props("outlined dense").classes("w-[250px]")
+
             # Comandos individuais
             for section_title, commands in sections:
                 with ui.card().props("flat bordered").classes("w-full"):
@@ -244,7 +256,7 @@ def generate():
                                     ui.label(label).classes("text-sm font-bold")
                                 ui.label(description).classes("text-xs text-gray-400 q-mb-sm")\
                                     .style("min-height:3.5rem; line-height:1.4")
-                                ui.button("Executar", on_click=lambda c=cmd: run_command(c, pname),
+                                ui.button("Executar", on_click=lambda c=cmd: run_command(c, profile_select.value or pname),
                                           icon="play_arrow").props(f"color={color} unelevated size=sm").classes("w-full")
 
             _log_section()
