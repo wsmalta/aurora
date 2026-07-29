@@ -1822,7 +1822,8 @@ def configure_page():
     p_ref = [p]
     cabinet_label = ["Satélite S-165"]
     cab_type_ref = ["sat"]
-    cab_labels = {"sat": "Satélite S-165", "sub": "Subwoofer Dual 10", "sistema": "Sistema 2.1"}
+    cab_labels = {"sat": "Satélite S-165", "sub": "Subwoofer Dual 10", "sistema": "Sistema Inteiro"}
+    cab_select_ref = [None]
     _status_labels = {}
     _preview_updaters = []
 
@@ -1916,14 +1917,22 @@ def configure_page():
             def _switch_tab(tab_name):
                 current_tab[0] = tab_name
                 active_tab_ref[0] = tab_name
-                # MANUAL só funciona em Corte; TEXTO funciona em Corte, Vistas, Cortes, Explodida
                 tabs_with_manual = {"Corte"}
                 tabs_with_texto  = {"Corte", "Vistas", "Cortes", "Explodida"}
                 if manual_btn_ref[0]:
                     manual_btn_ref[0].set_visibility(tab_name in tabs_with_manual)
                 if texto_btn_ref[0]:
                     texto_btn_ref[0].set_visibility(tab_name in tabs_with_texto)
-                # desativa modos ao trocar aba
+                # filtrar opções do select Tipo conforme aba
+                if cab_select_ref[0] is not None:
+                    all_opts = list(cab_labels.values())
+                    if tab_name == "Corte":
+                        cab_select_ref[0].options = all_opts
+                    else:
+                        cab_select_ref[0].options = all_opts[:2]  # só Satélite + Subwoofer
+                    if cab_select_ref[0].value not in cab_select_ref[0].options:
+                        cab_select_ref[0].value = all_opts[0]
+                    cab_select_ref[0].update()
                 ui.run_javascript("""
                     _manualMode = false;
                     _setTextMode(false);
@@ -1987,9 +1996,10 @@ def configure_page():
                                 _update_status_bar()
                                 for fn in _preview_updaters:
                                     fn()
-                            ui.select(list(cab_labels.values()), value=cabinet_label[0],
+                            _cab_select = ui.select(list(cab_labels.values()), value=cabinet_label[0],
                                        on_change=_switch_cab,
                                        ).props("borderless dense").classes("status-select text-xs font-bold")
+                            cab_select_ref[0] = _cab_select
                     with ui.card().props("flat bordered dense").classes("status-card q-pa-xs q-px-sm"):
                         with ui.column().classes("gap-0 no-wrap items-start"):
                             with ui.row().classes("items-center gap-1 no-wrap"):
