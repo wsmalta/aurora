@@ -178,30 +178,59 @@ def open_output_folder(subdir: str = ""):
 
 @ui.page("/")
 def home():
-    _header("AuroraCAD")
+    _header("AuroraCAD — Dashboard")
     with ui.row().classes("w-full items-stretch"):
         _sidebar()
         with ui.column().classes("flex-1 p-6 gap-4"):
+
+            # Perfil Ativo
             with ui.card().props("flat bordered").classes("w-full"):
                 with ui.row().classes("items-center gap-2 q-mb-md"):
                     ui.icon("badge", size="24px").classes("text-primary")
-                    ui.label("Perfil Ativo").classes("text-xl font-bold")
+                    ui.label("Perfil Ativo").classes("text-lg font-bold")
                 if current_profile:
                     p = current_profile
-                    ui.label(f"Nome: {p.name}").classes("text-md")
-                    ui.label(f"Objetivo: {p.goal} | Assinatura: {p.sound_signature}").classes("text-sm text-gray-400")
-                    ui.label(f"Drivers: sat {p.satellite_driver} / sub {p.subwoofer_driver} / tw {p.tweeter_driver}").classes("text-sm text-gray-400")
-                    ui.label(f"Sala: {p.room.width:.1f}×{p.room.length:.1f}×{p.room.height:.1f} m").classes("text-sm text-gray-400")
-                    ui.label(f"Acabamento: {p.finish or '—'}").classes("text-sm text-gray-400")
+                    info_cards = [
+                        ("Objetivo", p.goal, "track_changes"),
+                        ("Assinatura", p.sound_signature, "graphic_eq"),
+                        ("Satélite", p.satellite_driver, "speaker"),
+                        ("Subwoofer", p.subwoofer_driver, "surround_sound"),
+                        ("Tweeter", p.tweeter_driver, "tune"),
+                        ("Sala", f"{p.room.width:.1f}×{p.room.length:.1f}×{p.room.height:.1f} m", "meeting_room"),
+                        ("Acabamento", p.finish or "—", "palette"),
+                    ]
+                    with ui.row().classes("w-full gap-3 flex-wrap"):
+                        for label, value, icon_name in info_cards:
+                            with ui.card().props("flat bordered").classes("q-pa-sm").style("width:160px; flex-shrink:0"):
+                                with ui.row().classes("items-center gap-1 q-mb-xs"):
+                                    ui.icon(icon_name, size="16px").classes("text-gray-400")
+                                    ui.label(label).classes("text-xs text-gray-500")
+                                ui.label(value).classes("text-sm font-bold")
                 else:
                     ui.label("Nenhum perfil carregado.").classes("text-gray-400")
-            with ui.row().classes("w-full gap-4"):
-                ui.button("Gerar Tudo", on_click=lambda: run_command("all", current_profile_name),
-                          icon="play_arrow").props("color=primary").classes("flex-1")
-                ui.button("Info", on_click=lambda: run_command("info", current_profile_name),
-                          icon="info").props("color=secondary").classes("flex-1")
-                ui.button("Abrir Saída", on_click=lambda: open_output_folder(),
-                          icon="folder_open").props("outline").classes("flex-1")
+
+            # Ações rápidas
+            with ui.card().props("flat bordered").classes("w-full"):
+                ui.label("Ações Rápidas").classes("text-sm font-bold uppercase text-gray-500 q-mb-sm")
+                with ui.row().classes("w-full gap-3 flex-wrap"):
+                    for cmd, label, icon, color, description in [
+                        ("all", "Gerar Tudo", "play_arrow", "primary", "Executa todos os geradores em sequência: satélites, subwoofer, GEN, MEM, sistema combinado e modelos 3D."),
+                        ("info", "Info Técnica", "info", "secondary", "Exibe resumo técnico no log: dimensões, volumes, pesos e curvas de resposta."),
+                        (None, "Abrir Saída", "folder_open", "grey", "Abre a pasta de saída no explorador de arquivos."),
+                    ]:
+                        with ui.card().props("flat bordered").classes("q-pa-md").style("width:240px; flex-shrink:0"):
+                            with ui.row().classes("items-center gap-2 q-mb-xs"):
+                                ui.icon(icon, size="20px").classes(f"text-{color}")
+                                ui.label(label).classes("text-sm font-bold")
+                            ui.label(description).classes("text-xs text-gray-400 q-mb-sm")\
+                                .style("min-height:3.5rem; line-height:1.4")
+                            if cmd:
+                                ui.button("Executar", on_click=lambda c=cmd: run_command(c, current_profile_name or "default"),
+                                          icon="play_arrow").props(f"color={color} unelevated size=sm").classes("w-full")
+                            else:
+                                ui.button("Abrir", on_click=open_output_folder,
+                                          icon="folder_open").props("outline size=sm").classes("w-full")
+
             _log_section()
 
 
