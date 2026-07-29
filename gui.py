@@ -1741,6 +1741,8 @@ def _tab_tecnico(style, p_ref, action_reg):
 
 @ui.page("/configure")
 def configure_page():
+    from nicegui import app
+    ui.dark_mode().bind_value(app.storage.user, 'dark_mode')
     ui.add_head_html(f"<script>{CONFIGURE_PREVIEW_JS}</script>", shared=False)
     ui.add_head_html("""<style>
       .status-select .q-field__control { min-height: 0 !important; height: 24px !important; padding: 0 4px !important; }
