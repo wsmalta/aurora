@@ -3,10 +3,12 @@
 import sys
 import subprocess
 import webbrowser
+import asyncio
 from pathlib import Path
 from typing import Optional
 
 from nicegui import ui, app, Client
+from starlette.requests import Request
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -25,6 +27,54 @@ OUTPUT_DIR = Path(__file__).parent / "output"
 current_profile_name: Optional[str] = None
 current_profile: Optional[ProjectProfile] = None
 log_lines: list[str] = []
+
+# Registry de handlers para ações de painel (drag/rotate) por client_id
+_panel_action_handlers: dict[str, callable] = {}
+
+# Fila de ações pendentes por client_id para processamento no loop NiceGUI
+_panel_action_queue: dict[str, list[str]] = {}
+
+# Fila de ações de texto por client_id
+_text_action_handlers: dict[str, callable] = {}
+_text_action_queue: dict[str, list[str]] = {}
+
+
+@app.post("/api/text-action")
+async def _text_action_endpoint(request: Request):
+    """Recebe ações de texto (resize/move) do JS — coloca na fila."""
+    import json
+    try:
+        body = await request.body()
+        data = json.loads(body)
+        client_id = data.get("clientId", "")
+        if client_id and client_id in _text_action_handlers:
+            if client_id not in _text_action_queue:
+                _text_action_queue[client_id] = []
+            _text_action_queue[client_id].append(json.dumps(data))
+        return {"ok": True}
+    except Exception as e:
+        print(f"[text-action] erro: {e}")
+        return {"ok": False, "error": str(e)}
+
+
+@app.post("/api/panel-action")
+async def _panel_action_endpoint(request: Request):
+    """Recebe ações de drag/rotate do JS — coloca na fila para processar no loop NiceGUI."""
+    import json
+    try:
+        body = await request.body()
+        data = json.loads(body)
+        client_id = data.get("clientId", "")
+        if client_id and client_id in _panel_action_handlers:
+            if client_id not in _panel_action_queue:
+                _panel_action_queue[client_id] = []
+            _panel_action_queue[client_id].append(json.dumps(data))
+        else:
+            print(f"[panel-action] nenhum handler para client_id={client_id!r}")
+        return {"ok": True}
+    except Exception as e:
+        print(f"[panel-action] erro: {e}")
+        return {"ok": False, "error": str(e)}
 
 
 def get_profile() -> ProjectProfile:
@@ -91,23 +141,28 @@ def _load_profile(name: str):
 
 
 def run_command(cmd: str, profile_name: str = None):
+    import threading
     log(f"$ py aurora.py {cmd}" + (f" --profile {profile_name}" if profile_name else ""))
     python = sys.executable
     args = [python, "aurora.py", cmd]
     if profile_name:
         args += ["--profile", profile_name]
-    try:
-        result = subprocess.run(args, capture_output=True, text=True, timeout=600,
-                                cwd=Path(__file__).parent)
-        if result.stdout:
-            log(result.stdout)
-        if result.stderr:
-            log(result.stderr)
-        log("[OK] Concluído" if result.returncode == 0 else f"[ERRO] Código {result.returncode}")
-    except subprocess.TimeoutExpired:
-        log("[ERRO] Comando excedeu o tempo limite (600s)")
-    except Exception as e:
-        log(f"[ERRO] {e}")
+
+    def _run():
+        try:
+            result = subprocess.run(args, capture_output=True, text=True, timeout=600,
+                                    cwd=Path(__file__).parent)
+            if result.stdout:
+                log(result.stdout)
+            if result.stderr:
+                log(result.stderr)
+            log("[OK] Concluído" if result.returncode == 0 else f"[ERRO] Código {result.returncode}")
+        except subprocess.TimeoutExpired:
+            log("[ERRO] Comando excedeu o tempo limite (600s)")
+        except Exception as e:
+            log(f"[ERRO] {e}")
+
+    threading.Thread(target=_run, daemon=True).start()
 
 
 def open_output_folder(subdir: str = ""):
@@ -150,40 +205,66 @@ def generate():
     _header("AuroraCAD — Gerar Documentos")
     pname = current_profile_name
     profile_names = _refresh_profile_list()
+
+    # Definição detalhada de cada comando
     sections = [
-        ("Principal", [("all", "Tudo", "Todos os geradores"), ("info", "Info", "Resumo"), ("validate", "Validar", "Valida specs")]),
-        ("Satélite / Subwoofer", [("sat", "Satélites", "Documentos S-165"), ("sub", "Subwoofer", "Documentos Dual 10")]),
-        ("Documentação", [("gen", "Geral (GEN)", "GEN-001 a 004"), ("mem", "Memorial (MEM)", "MEM-001 a 005")]),
-        ("Sistema / Modelos", [("sistema", "Sistema", "Combinado+STEP"), ("step", "STEP 3D", "Modelos STEP"), ("stl", "STL 3D", "Modelos STL")]),
+        ("Principal", [
+            ("all",      "Tudo",     "play_arrow", "primary",   "Executa todos os geradores em sequência: satélites, subwoofer, GEN, MEM, sistema combinado e modelos 3D."),
+            ("info",     "Info",     "info",       "secondary", "Exibe resumo técnico no log: dimensões, volumes, pesos e curvas de resposta. Não gera arquivos."),
+            ("validate", "Validar",  "check_circle","teal",     "Verifica se as especificações estão dentro dos limites de fabricação e acústica."),
+        ]),
+        ("Satélite / Subwoofer", [
+            ("sat", "Satélites",  "speaker",      "primary", "Gera todos os documentos do satélite S-165: vistas ortográficas, cortes, explodida, painel frontal, planta de corte, BOM, relatório e curva de resposta."),
+            ("sub", "Subwoofer",  "surround_sound","primary", "Gera todos os documentos do subwoofer dual 10\": mesmos tipos de documento do satélite adaptados para o gabinete do subwoofer."),
+        ]),
+        ("Documentação", [
+            ("gen", "Geral (GEN)",    "description", "primary", "Gera os documentos gerais do projeto: GEN-001 Matriz de Dimensões, GEN-002 Especificação de Fabricação, GEN-003 BOM geral, GEN-004 Índice de Revisões."),
+            ("mem", "Memorial (MEM)", "menu_book",   "primary", "Gera o Volume III — Memorial: MEM-001 Especificações, MEM-002 Materiais, MEM-003 Cabeamento, MEM-004 Posicionamento, MEM-005 Checklist."),
+        ]),
+        ("Sistema / Modelos 3D", [
+            ("sistema", "Sistema 2.1", "view_in_ar",   "primary", "Planta de corte combinada (2 satélites + subwoofer + canal central numa única chapa), modelos STEP 3D e relatórios técnicos unificados do sistema completo."),
+            ("step",    "STEP 3D",     "view_in_ar",   "indigo",  "Exporta os modelos 3D dos gabinetes em formato STEP (CAD). Compatível com Fusion 360, SolidWorks, FreeCAD."),
+            ("stl",     "STL 3D",      "print",        "purple",  "Exporta os modelos 3D em formato STL para impressão 3D ou visualização."),
+        ]),
     ]
+
     with ui.row().classes("w-full items-stretch"):
         _sidebar()
         with ui.column().classes("flex-1 p-6 gap-4"):
+
+            # Exportação em lote
             with ui.card().props("flat bordered").classes("w-full"):
-                ui.label("Exportação em Lote").classes("text-sm font-bold uppercase q-mb-sm")
-                with ui.row().classes("items-center gap-3 w-full"):
-                    profile_select = ui.select(profile_names, value=pname, label="Perfil")\
-                        .props("outlined").classes("w-[200px]")
-                    export_spinner = _progress_indicator()
-                    def batch_export():
-                        export_spinner.set_visibility(True)
-                        ui.run_javascript("setTimeout(() => { if(window.$q) $q.notify({type:'info', message:'Exportação em andamento...'}); }, 100)")
-                        run_command("all", profile_select.value or pname)
-                        export_spinner.set_visibility(False)
-                        ui.run_javascript("setTimeout(() => { if(window.$q) $q.notify({type:'positive', message:'Exportação concluída!'}); }, 100)")
-                    ui.button("Exportar Tudo (lote)", on_click=batch_export,
-                              icon="playlist_play").props("color=positive").classes("flex-1")
-                ui.label("Gera todos os documentos para o perfil selecionado.").classes("text-xs text-gray-400")
+                with ui.row().classes("items-start gap-4 flex-wrap"):
+                    with ui.column().classes("flex-1 gap-1"):
+                        ui.label("Exportar Tudo em Lote").classes("text-base font-bold")
+                        ui.label(
+                            "Executa todos os geradores de uma vez para o perfil selecionado, "
+                            "produzindo SVG, PDF, DXF, PNG, BOM e relatórios técnicos completos "
+                            "em output/satelites, output/subwoofer, output/general e output/combinado."
+                        ).classes("text-sm text-gray-400")
+                    with ui.column().classes("gap-2 items-start"):
+                        profile_select = ui.select(profile_names, value=pname, label="Perfil")\
+                            .props("outlined dense").classes("w-[200px]")
+                        def batch_export():
+                            run_command("all", profile_select.value or pname)
+                        ui.button("Exportar Tudo", on_click=batch_export,
+                                  icon="playlist_play").props("color=positive unelevated").classes("w-[200px]")
+
+            # Comandos individuais
             for section_title, commands in sections:
                 with ui.card().props("flat bordered").classes("w-full"):
-                    ui.label(section_title).classes("text-sm font-bold uppercase q-mb-sm")
-                    with ui.row().classes("w-full gap-4"):
-                        for cmd, label, desc in commands:
-                            with ui.card().props("flat bordered").classes("flex-1 min-w-[150px]"):
-                                ui.label(label).classes("text-base font-bold")
-                                ui.label(desc).classes("text-xs text-gray-400 q-mb-sm")
+                    ui.label(section_title).classes("text-sm font-bold uppercase text-gray-500 q-mb-sm")
+                    with ui.row().classes("w-full gap-3 flex-wrap"):
+                        for cmd, label, icon, color, description in commands:
+                            with ui.card().props("flat bordered").classes("q-pa-md").style("width:260px; flex-shrink:0"):
+                                with ui.row().classes("items-center gap-2 q-mb-xs"):
+                                    ui.icon(icon, size="20px").classes(f"text-{color}")
+                                    ui.label(label).classes("text-sm font-bold")
+                                ui.label(description).classes("text-xs text-gray-400 q-mb-sm")\
+                                    .style("min-height:3.5rem; line-height:1.4")
                                 ui.button("Executar", on_click=lambda c=cmd: run_command(c, pname),
-                                          icon="play_arrow").props("color=primary").classes("w-full")
+                                          icon="play_arrow").props(f"color={color} unelevated size=sm").classes("w-full")
+
             _log_section()
 
 
@@ -479,47 +560,78 @@ function confViewerZoom(val) {
   console.log('[Corte] drag styles injected');
 })();
 
-// ── Event listeners (delegated) ────────────────────────────────────
+// ── Event listeners (delegated) — ÚNICO mousedown unificado ───────
 document.addEventListener('mousedown', function(ev) {
   var preview = document.getElementById('svg-conf-preview');
-  if (!preview) return;
-  if (!preview.contains(ev.target)) return;
-  
-  var panel = _findPanel(ev.target);
-  if (panel && ev.ctrlKey) {
+  if (!preview || !preview.contains(ev.target)) return;
+
+  // MODO TEXTO tem prioridade máxima
+  if (isTextMode()) {
+    // Ctrl+drag → pan (passa para o handler de pan abaixo)
+    if (ev.ctrlKey) {
+      if (!configureViewer) initConfigureViewer();
+      configureViewer.dragging = true;
+      configureViewer.startX = ev.clientX - configureViewer.panX;
+      configureViewer.startY = ev.clientY - configureViewer.panY;
+      preview.style.cursor = 'grabbing';
+      return;
+    }
     ev.preventDefault();
     ev.stopPropagation();
-    console.log('[Corte] Panel rotate 90°, sheet=' + panel.getAttribute('data-sheet') + ' idx=' + panel.getAttribute('data-idx'));
-    var input = document.querySelector('[data-panel-drop-input]');
-    if (input) {
-      const data = {
-        action: 'rotate',
-        sheet: parseInt(panel.getAttribute('data-sheet')),
-        idx: parseInt(panel.getAttribute('data-idx')),
-        t: Date.now()
-      };
-      input.value = '';
-      input.value = JSON.stringify(data);
-      input.dispatchEvent(new Event('change', { bubbles: true }));
+    var textEl = _findText(ev.target);
+    if (textEl) {
+      _selectText(textEl);
+      var tid = textEl.getAttribute('data-text-id') || textEl._virtual_tid;
+      var canDrag = textEl.getAttribute('data-text-id') !== null;
+      if (canDrag) {
+        var curX = parseFloat(textEl.getAttribute('x') || 0);
+        var curY = parseFloat(textEl.getAttribute('y') || 0);
+        _textDragState = {
+          el: textEl,
+          startMouseX: ev.clientX,
+          startMouseY: ev.clientY,
+          startX: curX,
+          startY: curY,
+          tid: textEl.getAttribute('data-text-id'),
+          prop: textEl.getAttribute('data-text-prop'),
+        };
+      }
+    } else {
+      _deselectText();
     }
     return;
   }
 
-  if (!isManualMode()) {
-    if (!configureViewer) initConfigureViewer();
-    configureViewer.dragging = true;
-    configureViewer.startX = ev.clientX - configureViewer.panX;
-    configureViewer.startY = ev.clientY - configureViewer.panY;
-    preview.style.cursor = 'grabbing';
+  var panel = _findPanel(ev.target);
+
+  // MODO MANUAL + Alt → rotacionar painel
+  if (panel && ev.altKey && isManualMode()) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    console.log('[Corte] Panel rotate 90°, sheet=' + panel.getAttribute('data-sheet') + ' idx=' + panel.getAttribute('data-idx'));
+    _sendPanelAction({
+      action: 'rotate',
+      sheet: parseInt(panel.getAttribute('data-sheet')),
+      idx: parseInt(panel.getAttribute('data-idx')),
+    });
     return;
   }
 
-  if (panel) {
-    console.log('[Corte] Panel drag START, sheet=' + panel.getAttribute('data-sheet') + ' idx=' + panel.getAttribute('data-idx'));
+  // MODO MANUAL → drag de painel (sem modificadores)
+  if (isManualMode() && panel && !ev.ctrlKey) {
     ev.preventDefault();
     ev.stopPropagation();
+    console.log('[Corte] Panel drag START, sheet=' + panel.getAttribute('data-sheet') + ' idx=' + panel.getAttribute('data-idx'));
     panelDragStart(ev, panel);
+    return;
   }
+
+  // MODO NORMAL ou Ctrl+click → pan do viewer
+  if (!configureViewer) initConfigureViewer();
+  configureViewer.dragging = true;
+  configureViewer.startX = ev.clientX - configureViewer.panX;
+  configureViewer.startY = ev.clientY - configureViewer.panY;
+  preview.style.cursor = 'grabbing';
 });
 document.addEventListener('mousemove', function(ev) {
   if (dragState) { panelDragMove(ev); return; }
@@ -560,6 +672,33 @@ initConfigureViewer();
 
 function isManualMode() { return _manualMode; }
 
+function _getClientId() {
+  if (window.__nicegui_client_id) return window.__nicegui_client_id;
+  // NiceGUI 2.x injeta o client id como variável JS global via _nicegui
+  if (window._nicegui && window._nicegui.client_id) return window._nicegui.client_id;
+  // fallback: tenta extrair do cookie
+  var m = document.cookie.match(/(?:^|;\s*)client_id=([^;]+)/);
+  if (m) return decodeURIComponent(m[1]);
+  return '';
+}
+
+function _sendPanelAction(data) {
+  data.t = Date.now();
+  data.clientId = _getClientId();
+  // salva estado do viewer antes de re-render
+  window._savedViewer = configureViewer ? {
+    scale: configureViewer.scale,
+    panX: configureViewer.panX,
+    panY: configureViewer.panY
+  } : null;
+  console.log('[Corte] sendPanelAction', JSON.stringify(data));
+  fetch('/api/panel-action', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data)
+  }).catch(function(e) { console.error('[Corte] sendPanelAction fetch error', e); });
+}
+
 // ── Panel Drag & Drop ──────────────────────────────────────────────
 function panelDragStart(ev, panel) {
   if (!configureViewer) initConfigureViewer();
@@ -574,6 +713,8 @@ function panelDragStart(ev, panel) {
   const tMatch = transform ? transform.match(/translate\(([^,]+),\s*([^)]+)\)/) : null;
   const currentTx = tMatch ? parseFloat(tMatch[1]) : 0;
   const currentTy = tMatch ? parseFloat(tMatch[2]) : 0;
+  console.log('[Corte] DragStart attrs: ox='+ox+' oy='+oy+' scale='+scale+' w='+width+' h='+height+' tx='+currentTx+' ty='+currentTy+' sheetW='+sheetWidth+' sheetH='+sheetHeight);
+  console.log('[Corte] DragStart calc: mmX='+((currentTx-ox)/scale)+' mmY='+((currentTy-oy)/scale));
   dragState = {
     sheet: parseInt(panel.getAttribute('data-sheet')),
     idx: parseInt(panel.getAttribute('data-idx')),
@@ -631,8 +772,10 @@ function panelDragMove(ev) {
     const pw = parseFloat(p.getAttribute('data-width') || 0);
     const ph = parseFloat(p.getAttribute('data-height') || 0);
 
-    targetsX.push(px, px + pw, px + pw / 2);
-    targetsY.push(py, py + ph, py + ph / 2);
+    // snap com KERF: espaço uniforme de corte entre peças
+    const KERF = 3.0;
+    targetsX.push(px, px + pw + KERF, px - w - KERF, px + pw / 2);
+    targetsY.push(py, py + ph + KERF, py - h - KERF, py + ph / 2);
   });
 
   let bestDistX = SNAP_THRESHOLD + 1;
@@ -673,33 +816,189 @@ function panelDragEnd(ev) {
   dragState.element.classList.remove('drg-drag');
   dragState.element.classList.add('drg-active');
   setTimeout(function() { if (dragState && dragState.element) dragState.element.classList.remove('drg-active'); }, 1500);
-  var input = document.querySelector('[data-panel-drop-input]');
-  if (input) {
-    var tx = dragState.currentTx !== undefined ? dragState.currentTx : dragState.initialTx;
-    var ty = dragState.currentTy !== undefined ? dragState.currentTy : dragState.initialTy;
-    var mmX = (tx - dragState.ox) / dragState.scale;
-    var mmY = (ty - dragState.oy) / dragState.scale;
-    const data = {
-      action: 'drop',
-      sheet: dragState.sheet,
-      idx: dragState.idx,
-      x: mmX,
-      y: mmY
-    };
-    console.log('[Corte] Drop:', JSON.stringify(data));
-    input.value = JSON.stringify(data);
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-  }
+  var tx = dragState.currentTx !== undefined ? dragState.currentTx : dragState.initialTx;
+  var ty = dragState.currentTy !== undefined ? dragState.currentTy : dragState.initialTy;
+  var mmX = (tx - dragState.ox) / dragState.scale;
+  var mmY = (ty - dragState.oy) / dragState.scale;
+  _sendPanelAction({
+    action: 'drop',
+    sheet: dragState.sheet,
+    idx: dragState.idx,
+    x: mmX,
+    y: mmY
+  });
   dragState = null;
 }
+
+// ── Text Mode ─────────────────────────────────────────────────────
+let _textMode = false;
+let _selectedText = null;
+let _textDragState = null;
+
+function isTextMode() { return _textMode; }
+
+function _setTextMode(val) {
+  _textMode = val;
+  // update cursor on preview
+  var preview = document.getElementById('svg-conf-preview');
+  if (preview) preview.style.cursor = val ? 'crosshair' : 'grab';
+}
+
+function _selectText(el) {
+  // deselect previous
+  if (_selectedText && _selectedText !== el) {
+    _selectedText.removeAttribute('data-text-selected');
+    _selectedText.style.textDecoration = '';
+  }
+  _selectedText = el;
+  if (el) {
+    el.setAttribute('data-text-selected', '1');
+    // para <text> normal sublinha; para <g> do carimbo a cor vem do CSS
+    if (el.tagName && el.tagName.toLowerCase() === 'text') {
+      el.style.textDecoration = 'underline';
+    }
+    var tid = el.getAttribute('data-text-id') || el._virtual_tid || '?';
+    var prop = el.getAttribute('data-text-prop') || el._virtual_prop || '?';
+    var fs = parseFloat(el.getAttribute('font-size') || el.style.fontSize || 3.5);
+    console.log('[Texto] selecionado: id=' + tid + ' prop=' + prop + ' font-size=' + fs);
+  }
+}
+
+function _deselectText() {
+  if (_selectedText) {
+    _selectedText.removeAttribute('data-text-selected');
+    _selectedText.style.textDecoration = '';
+    _selectedText = null;
+  }
+}
+
+function _sendTextAction(data) {
+  data.t = Date.now();
+  data.clientId = _getClientId();
+  console.log('[Texto] action', JSON.stringify(data));
+  fetch('/api/text-action', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data)
+  }).catch(function(e) { console.error('[Texto] fetch error', e); });
+}
+
+function _findText(el) {
+  let depth = 0;
+  while (el && depth < 15) {
+    // texto com data-text-id direto
+    if (el.tagName && el.tagName.toLowerCase() === 'text' &&
+        el.getAttribute && el.getAttribute('data-text-id')) {
+      return el;
+    }
+    // grupo do carimbo (drg-stamp) — qualquer texto filho representa stamp
+    if (el.getAttribute && el.getAttribute('data-text-id') === 'stamp') {
+      // retorna o el como proxy — pode ser o <g> ou um <text> filho
+      // usamos o <g> mesmo, guardando virtual attrs
+      el._virtual_tid = 'stamp';
+      el._virtual_prop = 'font_size_stamp';
+      return el;
+    }
+    // texto dentro de um painel (rótulo) — representa font_size_label
+    if (el.tagName && el.tagName.toLowerCase() === 'text') {
+      let parent = el.parentNode;
+      while (parent && parent !== document) {
+        if (parent.classList && parent.classList.contains('drg-panel')) {
+          el._virtual_tid = 'label';
+          el._virtual_prop = 'font_size_label';
+          return el;
+        }
+        parent = parent.parentNode;
+      }
+    }
+    el = el.parentNode;
+    depth++;
+  }
+  return null;
+}
+
+
+document.addEventListener('mousemove', function(ev) {
+  if (!_textDragState) return;
+  ev.preventDefault();
+  var svgEl = document.querySelector('#svg-conf-preview svg');
+  if (!svgEl) return;
+  var vb = svgEl.getAttribute('viewBox').split(' ').map(Number);
+  var bcr = svgEl.getBoundingClientRect();
+  var pxPerUnit = bcr.width / vb[2];
+  var dx = (ev.clientX - _textDragState.startMouseX) / pxPerUnit;
+  var dy = (ev.clientY - _textDragState.startMouseY) / pxPerUnit;
+  // move element visually
+  _textDragState.el.setAttribute('x', _textDragState.startX + dx);
+  _textDragState.el.setAttribute('y', _textDragState.startY + dy);
+  _textDragState.currentDx = dx;
+  _textDragState.currentDy = dy;
+});
+
+document.addEventListener('mouseup', function(ev) {
+  if (!_textDragState) return;
+  var dx = _textDragState.currentDx || 0;
+  var dy = _textDragState.currentDy || 0;
+  if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+    _sendTextAction({
+      action: 'move',
+      tid: _textDragState.tid,
+      prop: _textDragState.prop,
+      dx: dx,
+      dy: dy,
+    });
+  }
+  _textDragState.el.style.cursor = '';
+  _textDragState = null;
+});
+
+// Scroll over selected text — resize font
+document.addEventListener('wheel', function(ev) {
+  if (!isTextMode() || !_selectedText) return;
+  var preview = document.getElementById('svg-conf-preview');
+  if (!preview || !preview.contains(ev.target)) return;
+  // only if ctrl is NOT held (ctrl+scroll = zoom, already handled)
+  if (ev.ctrlKey) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  var fs = parseFloat(_selectedText.getAttribute('font-size') ||
+    (_selectedText.querySelector && _selectedText.querySelector('text') ?
+      _selectedText.querySelector('text').getAttribute('font-size') : null) || 3.5);
+  var delta = ev.deltaY > 0 ? -0.25 : 0.25;
+  var newFs = Math.max(1.5, Math.round((fs + delta) * 4) / 4);  // 0.25 step, min 1.5
+  _selectedText.setAttribute('font-size', newFs);
+  _sendTextAction({
+    action: 'resize',
+    tid: _selectedText.getAttribute('data-text-id') || _selectedText._virtual_tid,
+    prop: _selectedText.getAttribute('data-text-prop') || _selectedText._virtual_prop,
+    font_size: newFs,
+  });
+}, { capture: true, passive: false });
+
+// Inject text mode styles
+(function injectTextStyles() {
+  var s = document.createElement('style');
+  s.textContent =
+    '#svg-conf-preview[data-text-mode="true"] text[data-text-id] { cursor: move !important; pointer-events: all !important; }' +
+    '#svg-conf-preview[data-text-mode="true"] text[data-text-id]:hover { opacity: 0.6; }' +
+    '#svg-conf-preview[data-text-mode="true"] g.drg-panel text { cursor: ns-resize !important; pointer-events: all !important; }' +
+    '#svg-conf-preview[data-text-mode="true"] g.drg-panel text:hover { opacity: 0.6; }' +
+    '#svg-conf-preview[data-text-mode="true"] g.drg-stamp { cursor: ns-resize !important; pointer-events: all !important; }' +
+    '#svg-conf-preview[data-text-mode="true"] g.drg-stamp:hover text { opacity: 0.6; }' +
+    '#svg-conf-preview text[data-text-selected="1"] { text-decoration: underline; fill: #1565c0 !important; }' +
+    '#svg-conf-preview g[data-text-selected="1"] text { fill: #1565c0 !important; }' +
+    '.text-mode-active { border-bottom: 2px solid currentColor !important; }';
+  document.head.appendChild(s);
+})();
 """
 
 
-def _preview_svg_with_zoom(svg_content: str, manual_mode: bool = False) -> str:
+def _preview_svg_with_zoom(svg_content: str, manual_mode: bool = False, text_mode: bool = False) -> str:
     mode_attr = ' data-manual-mode="true"' if manual_mode else ''
+    text_attr = ' data-text-mode="true"' if text_mode else ''
     return (
         f'<div id="svg-conf-preview" class="conf-svg-preview"'
-        f'  style="transform-origin:0 0;cursor:grab;user-select:none;display:inline-block"{mode_attr}>'
+        f'  style="transform-origin:0 0;cursor:grab;user-select:none;display:inline-block"{mode_attr}{text_attr}>'
         f'{svg_content}</div>'
     )
 
@@ -716,14 +1015,40 @@ def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refre
                 style.colors[pi] = inp.value
 
     manual_mode = [False]
+    text_mode = [False]
 
     def _update_preview():
         _sync_colors()
+        # salva estado e oculta durante re-render para eliminar flicker
+        ui.run_javascript("""
+            window._savedViewer = configureViewer ? {scale: configureViewer.scale, panX: configureViewer.panX, panY: configureViewer.panY} : null;
+            var el = document.getElementById('svg-conf-preview');
+            if (el) el.style.visibility = 'hidden';
+        """)
         svg = _render_cutplan_svg(plan_ref[0], "PREVIEW — PLANTA DE CORTE", style, interactive=manual_mode[0])
         if preview[0] is not None:
             preview[0].clear()
             with preview[0]:
-                ui.html(_preview_svg_with_zoom(svg, manual_mode=manual_mode[0]))
+                ui.html(_preview_svg_with_zoom(svg, manual_mode=manual_mode[0], text_mode=text_mode[0]))
+            # restaura zoom/pan e torna visível
+            ui.run_javascript("""
+                if (window._savedViewer) {
+                    setTimeout(function() {
+                        if (configureViewer) {
+                            configureViewer.scale = window._savedViewer.scale;
+                            configureViewer.panX  = window._savedViewer.panX;
+                            configureViewer.panY  = window._savedViewer.panY;
+                            confViewerUpdate();
+                        }
+                        window._savedViewer = null;
+                        var el = document.getElementById('svg-conf-preview');
+                        if (el) el.style.visibility = 'visible';
+                    }, 50);
+                } else {
+                    var el = document.getElementById('svg-conf-preview');
+                    if (el) el.style.visibility = 'visible';
+                }
+            """)
     if refresh_preview is not None:
         refresh_preview[0] = _update_preview
 
@@ -748,6 +1073,8 @@ def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refre
             import json
             msg = json.loads(data)
             plan = plan_ref[0]
+            sheet = plan.sheets[msg["sheet"]]
+            panel = sheet.panels[msg["idx"]]
             sheet = plan.sheets[msg["sheet"]]
             panel = sheet.panels[msg["idx"]]
             if msg.get("action") == "rotate":
@@ -840,6 +1167,24 @@ def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refre
         ui.notify("PDF exportado", type="positive")
 
     _cfg_dialog = [None]
+    # Referências aos inputs de fonte para sincronização bidirecional
+    _font_inputs: dict[str, object] = {}
+
+    def _sync_font_inputs():
+        """Atualiza os inputs do CONFIG com os valores atuais do estilo."""
+        mapping = {
+            "font_size_title": "font_size_title",
+            "font_size_label": "font_size_label",
+            "font_size_header": "font_size_header",
+            "font_size_stamp": "font_size_stamp",
+        }
+        for key, prop in mapping.items():
+            inp = _font_inputs.get(key)
+            if inp is not None:
+                try:
+                    inp.value = str(getattr(style, prop))
+                except Exception:
+                    pass
 
     def _open_config():
         nonlocal color_pickers, color_select_ref
@@ -868,14 +1213,21 @@ def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refre
                     ui.label("Arraste os painéis para reposicionar manualmente.").classes("text-xs text-gray-400")
 
                 with ui.expansion("Fontes", icon="font_download", group="config").classes("w-full"):
-                    ui.input("Título", value=str(style.font_size_title)).props("outlined dense type=number step=0.5") \
+                    inp_title = ui.input("Título", value=str(style.font_size_title)).props("outlined dense type=number step=0.25") \
                         .on("blur", lambda e: (setattr(style, "font_size_title", float(e.value)), _update_preview()))
-                    ui.input("Rótulo", value=str(style.font_size_label)).props("outlined dense type=number step=0.5") \
+                    _font_inputs["font_size_title"] = inp_title
+
+                    inp_label = ui.input("Rótulo", value=str(style.font_size_label)).props("outlined dense type=number step=0.25") \
                         .on("blur", lambda e: (setattr(style, "font_size_label", float(e.value)), _update_preview()))
-                    ui.input("Cabeçalho", value=str(style.font_size_header)).props("outlined dense type=number step=0.5") \
+                    _font_inputs["font_size_label"] = inp_label
+
+                    inp_header = ui.input("Cabeçalho", value=str(style.font_size_header)).props("outlined dense type=number step=0.25") \
                         .on("blur", lambda e: (setattr(style, "font_size_header", float(e.value)), _update_preview()))
-                    ui.input("Legenda", value=str(style.font_size_stamp)).props("outlined dense type=number step=0.5") \
+                    _font_inputs["font_size_header"] = inp_header
+
+                    inp_stamp = ui.input("Legenda", value=str(style.font_size_stamp)).props("outlined dense type=number step=0.25") \
                         .on("blur", lambda e: (setattr(style, "font_size_stamp", float(e.value)), _update_preview()))
+                    _font_inputs["font_size_stamp"] = inp_stamp
 
                 with ui.expansion("Layout", icon="grid_view", group="config").classes("w-full"):
                     ui.input("Espaçamento", value=str(style.sheet_spacing)).props("outlined dense type=number step=1") \
@@ -921,17 +1273,70 @@ def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refre
 
     def _toggle_mode():
         manual_mode[0] = not manual_mode[0]
+        if manual_mode[0]:
+            text_mode[0] = False
+            ui.run_javascript("_setTextMode(false); var tb = document.querySelector('.text-mode-btn'); if(tb) tb.classList.remove('text-mode-active');")
         val = "true" if manual_mode[0] else "false"
         ui.run_javascript(f"_manualMode = {val}; document.querySelector('.manual-btn').classList.toggle('manual-active');")
         _update_preview()
     action_reg["manual"] = _toggle_mode
 
+    def _on_text_action(data: str):
+        if not data:
+            return
+        try:
+            import json
+            msg = json.loads(data)
+            tid = msg.get("tid", "")
+            action = msg.get("action", "")
+            prop = msg.get("prop", "")
+            overrides = style.text_overrides
+            if tid not in overrides:
+                overrides[tid] = {}
+            if action == "resize" and prop:
+                new_fs = float(msg.get("font_size", getattr(style, prop, 7)))
+                overrides[tid]["font_size"] = new_fs
+                if hasattr(style, prop):
+                    setattr(style, prop, new_fs)
+                _sync_font_inputs()
+                ui.notify(f"Fonte '{tid}': {new_fs:.2f}pt", type="positive", timeout=1500)
+                _update_preview()
+            elif action == "move":
+                dx = float(msg.get("dx", 0))
+                dy = float(msg.get("dy", 0))
+                overrides[tid]["dx"] = overrides[tid].get("dx", 0) + dx
+                overrides[tid]["dy"] = overrides[tid].get("dy", 0) + dy
+                ui.notify(f"Texto '{tid}' movido", type="positive", timeout=1500)
+                _update_preview()
+        except Exception as e:
+            print(f"[text-action] handler erro: {e}")
+
+    def _toggle_text_mode():
+        text_mode[0] = not text_mode[0]
+        if text_mode[0]:
+            manual_mode[0] = False
+            ui.run_javascript("_manualMode = false; var mb = document.querySelector('.manual-btn'); if(mb) mb.classList.remove('manual-active');")
+        val = "true" if text_mode[0] else "false"
+        ui.run_javascript(f"_setTextMode({val}); var tb = document.querySelector('.text-mode-btn'); if(tb) tb.classList.toggle('text-mode-active');")
+        _update_preview()
+    action_reg["texto"] = _toggle_text_mode
+
     with ui.column().classes("w-full flex-1 gap-0"):
-        drop_inp = ui.element('input')
-        drop_inp._props['type'] = 'hidden'
-        drop_inp._props['style'] = 'display:none'
-        drop_inp._props['data-panel-drop-input'] = ''
-        drop_inp.on('change', lambda e: _on_panel_drop(e.args[0] if e.args else ''), args=['target.value'])
+        # Registra handler para este client via endpoint HTTP
+        client_id = ui.context.client.id
+        _panel_action_handlers[client_id] = _on_panel_drop
+        _text_action_handlers[client_id] = _on_text_action
+        # Injeta o client_id no JS para que fetch possa identificar a sessão
+        ui.add_body_html(f'<script>window.__nicegui_client_id = "{client_id}";</script>')
+
+        # Timer que processa as filas no loop correto do NiceGUI
+        def _process_queue():
+            for item in _panel_action_queue.pop(client_id, []):
+                _on_panel_drop(item)
+            for item in _text_action_queue.pop(client_id, []):
+                _on_text_action(item)
+
+        ui.timer(0.1, _process_queue)
 
         sz = PAGE_DIMENSIONS.get(style.page_size, (420, 297))
         with ui.row().classes("w-full items-center justify-between"):
@@ -949,6 +1354,7 @@ def _tab_vistas(style, p_ref, action_reg):
     from drawings.orthographic import generate_satellite_orthographic, generate_subwoofer_orthographic
     preview = [None]
     cab_type = "sat"
+    text_mode = [False]
 
     def _gen_ortho():
         p = get_profile()
@@ -963,9 +1369,50 @@ def _tab_vistas(style, p_ref, action_reg):
         views = _gen_ortho()
         svg = svg_from_ortho(views, "PREVIEW — VISTAS ORTOGRÁFICAS", style=style)
         if preview[0] is not None:
+            ui.run_javascript("window._savedViewer = configureViewer ? {scale: configureViewer.scale, panX: configureViewer.panX, panY: configureViewer.panY} : null; var el = document.getElementById('svg-conf-preview'); if(el) el.style.visibility='hidden';")
             preview[0].clear()
             with preview[0]:
-                ui.html(_preview_svg_with_zoom(svg))
+                ui.html(_preview_svg_with_zoom(svg, text_mode=text_mode[0]))
+            ui.run_javascript("""
+                if (window._savedViewer) {
+                    setTimeout(function() {
+                        if (configureViewer) { configureViewer.scale = window._savedViewer.scale; configureViewer.panX = window._savedViewer.panX; configureViewer.panY = window._savedViewer.panY; confViewerUpdate(); }
+                        window._savedViewer = null;
+                        var el = document.getElementById('svg-conf-preview'); if(el) el.style.visibility='visible';
+                    }, 50);
+                } else { var el = document.getElementById('svg-conf-preview'); if(el) el.style.visibility='visible'; }
+            """)
+
+    def _on_text_action_vistas(data: str):
+        if not data:
+            return
+        try:
+            import json
+            msg = json.loads(data)
+            tid = msg.get("tid", "")
+            action = msg.get("action", "")
+            overrides = style.text_overrides
+            if tid not in overrides:
+                overrides[tid] = {}
+            if action == "resize":
+                new_fs = float(msg.get("font_size", 7))
+                overrides[tid]["font_size"] = new_fs
+                ui.notify(f"Fonte '{tid}': {new_fs:.2f}pt", type="positive", timeout=1500)
+                _update_preview()
+            elif action == "move":
+                overrides[tid]["dx"] = overrides[tid].get("dx", 0) + float(msg.get("dx", 0))
+                overrides[tid]["dy"] = overrides[tid].get("dy", 0) + float(msg.get("dy", 0))
+                ui.notify(f"Texto '{tid}' movido", type="positive", timeout=1500)
+                _update_preview()
+        except Exception as e:
+            print(f"[text-vistas] erro: {e}")
+
+    def _toggle_text_mode_vistas():
+        text_mode[0] = not text_mode[0]
+        val = "true" if text_mode[0] else "false"
+        ui.run_javascript(f"_setTextMode({val}); var tb = document.querySelector('.text-mode-btn'); if(tb) tb.classList.toggle('text-mode-active');")
+        _update_preview()
+    action_reg["texto"] = _toggle_text_mode_vistas
 
     def _save():
         p = p_ref[0]
@@ -995,22 +1442,16 @@ def _tab_vistas(style, p_ref, action_reg):
         with d, ui.card().props("flat bordered").classes("min-w-[400px] max-h-[80vh] overflow-y-auto"):
             with ui.column().classes("w-full gap-4"):
                 with ui.expansion("Margem e Espaçamento", icon="space_bar", group="config").classes("w-full"):
-                    ui.label("Margem e Espaçamento").classes("text-base font-bold q-mb-sm")
                     ui.input("Margem", value=str(style.margin)).props("outlined dense type=number step=1") \
                         .on("blur", lambda e: setattr(style, "margin", float(e.value)) or _update_preview())
                     ui.input("Espaçamento", value=str(style.spacing)).props("outlined dense type=number step=1") \
                         .on("blur", lambda e: setattr(style, "spacing", float(e.value)) or _update_preview())
-
                 with ui.expansion("Aparência", icon="palette", group="config").classes("w-full"):
-                    ui.label("Aparência").classes("text-base font-bold q-mb-sm")
                     ui.select(FONT_CHOICES, value=style.font_family,
                               on_change=lambda e: setattr(style, "font_family", e.value) or _update_preview(),
                               label="Fonte").props("outlined").classes("w-full")
                     ui.color_picker(value=style.dimension_color) \
                         .on("change", lambda e: setattr(style, "dimension_color", e.value) or _update_preview()) \
-                        .props("flat dense").classes("w-full")
-                    ui.color_picker(value=style.view_bg) \
-                        .on("change", lambda e: setattr(style, "view_bg", e.value) or _update_preview()) \
                         .props("flat dense").classes("w-full")
                     ui.checkbox("Mostrar cotas", value=style.show_dimensions) \
                         .on("change", lambda e: setattr(style, "show_dimensions", e.value) or _update_preview())
@@ -1018,8 +1459,8 @@ def _tab_vistas(style, p_ref, action_reg):
                         .on("change", lambda e: setattr(style, "show_centerlines", e.value) or _update_preview())
                     ui.checkbox("Mostrar notas", value=style.show_notes) \
                         .on("change", lambda e: setattr(style, "show_notes", e.value) or _update_preview())
-
         d.open()
+
     def _reset_defaults():
         defaults = OrthoStyle()
         for k in OrthoStyle.__dataclass_fields__:
@@ -1031,6 +1472,15 @@ def _tab_vistas(style, p_ref, action_reg):
     action_reg["perfil"] = _save
     action_reg["reset"] = _reset_defaults
     action_reg["svg"] = _export_svg
+
+    # registra handler de texto
+    client_id = ui.context.client.id
+    _text_action_handlers[client_id] = _on_text_action_vistas
+
+    def _process_queue_vistas():
+        for item in _text_action_queue.pop(client_id, []):
+            _on_text_action_vistas(item)
+    ui.timer(0.1, _process_queue_vistas)
 
     with ui.column().classes("w-full flex-1 gap-3"):
         with ui.card().props("flat bordered no-padding").classes("w-full flex-1 overflow-auto").style("min-height: 500px"):
@@ -1368,65 +1818,139 @@ def configure_page():
             fn()
 
     with ui.row().classes("w-full items-stretch flex-nowrap").style("min-height: calc(100vh - 50px)"):
-        _sidebar()
-        with ui.column().classes("flex-1 p-6 gap-4 overflow-hidden min-w-0"):
-            with ui.row().classes("w-full items-center gap-1 flex-nowrap"):
-                with ui.tabs(on_change=lambda e: current_tab.__setitem__(0, e.value)).classes("flex-shrink-0") as tabs:
-                    ui.tab("Corte", icon="content_cut").props('title="Planta de corte — nesting de painéis"')
-                    ui.tab("Vistas", icon="visibility").props('title="Vistas ortográficas do móvel"')
-                    ui.tab("Cortes", icon="call_split").props('title="Cortes transversais e longitudinais"')
-                    ui.tab("Explodida", icon="open_in_full").props('title="Vista explodida 3D"')
-                    ui.tab("Técnico", icon="description").props('title="Documentação técnica (em breve)"')
-                ui.button("MANUAL", icon="pan_tool",
-                          on_click=lambda: _call("manual")).props('flat dense color=black stack title="Alternar modo manual — arrastar painéis individualmente"')\
-                    .classes("manual-btn ml-6")
-                ui.button("CONFIG", icon="tune",
-                          on_click=lambda: _call("config")).props('flat dense color=black stack title="Abrir configurações de estilo"')
-                ui.button("PREVIEW", icon="refresh",
-                          on_click=lambda: _call("preview")).props('flat dense color=black stack title="Atualizar pré-visualização"')
-                ui.button("SALVAR", icon="save",
-                          on_click=lambda: _call("perfil")).props('flat dense color=black stack title="Salvar estilo no perfil"')
-                ui.button("ZOOM", icon="fit_screen",
-                          on_click=lambda: ui.run_javascript("confViewerReset()"))\
-                    .props('flat dense color=black stack title="Resetar zoom/posição"')
-                ui.label("").classes("w-[45px]")
+        # Sidebar com navegação + sub-menu de Ajustar
+        with ui.column().classes("w-[200px] p-3 gap-1 items-stretch sidebar-bg").style("min-height: calc(100vh - 50px)"):
+            ui.label("Navegação").classes("text-xs font-bold uppercase tracking-wider text-gray-500 mb-2 q-px-sm")
+            for href, icon, label in [
+                ("/", "dashboard", "Dashboard"),
+                ("/generate", "play_circle", "Gerar"),
+                ("/viewer", "visibility", "Visualizar"),
+                ("/profiles", "manage_accounts", "Perfis"),
+                ("/presets", "auto_awesome", "Presets"),
+                ("/drivers", "speaker", "Drivers"),
+                ("/output", "folder", "Saída"),
+            ]:
+                def nav(h=href):
+                    ui.run_javascript(f"window.location.href='{h}'")
+                with ui.row().classes("items-center gap-3 q-px-md q-py-sm cursor-pointer rounded nav-item").on("click", nav):
+                    ui.icon(icon, size="20px").classes("nav-icon")
+                    ui.label(label).classes("text-sm nav-label")
+
+            ui.separator().classes("q-my-xs")
+            ui.label("Ajustar").classes("text-xs font-bold uppercase tracking-wider text-gray-500 q-px-sm q-mt-xs q-mb-xs")
+
+            # Sub-menu das abas — integrado no sidebar
+            tab_items = [
+                ("Corte",     "content_cut",  "Planta de corte"),
+                ("Vistas",    "visibility",   "Vistas ortográficas"),
+                ("Cortes",    "call_split",   "Cortes transversais"),
+                ("Explodida", "open_in_full", "Vista explodida"),
+                ("Técnico",   "description",  "Técnico"),
+            ]
+            active_tab_ref = [current_tab[0]]
+            manual_btn_ref = [None]
+            texto_btn_ref  = [None]
+
+            def _switch_tab(tab_name):
+                current_tab[0] = tab_name
+                active_tab_ref[0] = tab_name
+                # MANUAL só funciona em Corte; TEXTO funciona em Corte, Vistas, Cortes, Explodida
+                tabs_with_manual = {"Corte"}
+                tabs_with_texto  = {"Corte", "Vistas", "Cortes", "Explodida"}
+                if manual_btn_ref[0]:
+                    manual_btn_ref[0].set_visibility(tab_name in tabs_with_manual)
+                if texto_btn_ref[0]:
+                    texto_btn_ref[0].set_visibility(tab_name in tabs_with_texto)
+                # desativa modos ao trocar aba
+                ui.run_javascript("""
+                    _manualMode = false;
+                    _setTextMode(false);
+                    var mb = document.querySelector('.manual-btn'); if(mb) mb.classList.remove('manual-active');
+                    var tb = document.querySelector('.text-mode-btn'); if(tb) tb.classList.remove('text-mode-active');
+                """)
+                ui.run_javascript(f"""
+                    document.querySelectorAll('.ajustar-tab-item').forEach(function(el) {{
+                        el.classList.remove('ajustar-tab-active');
+                    }});
+                    var el = document.getElementById('ajustar-tab-{{}}'.replace('{{}}', '{tab_name}'));
+                    if (el) el.classList.add('ajustar-tab-active');
+                """)
+                tab_panels.set_value(tab_name)
+
+            for tab_name, tab_icon, tab_label in tab_items:
+                is_active = tab_name == current_tab[0]
+                with ui.row().classes(
+                    "items-center gap-3 q-px-md q-py-xs cursor-pointer rounded nav-item ajustar-tab-item" +
+                    (" ajustar-tab-active" if is_active else "")
+                ).props(f'id="ajustar-tab-{tab_name}"').on("click", lambda t=tab_name: _switch_tab(t)):
+                    ui.icon(tab_icon, size="18px").classes("nav-icon")
+                    ui.label(tab_label).classes("text-xs nav-label")
+
+        with ui.column().classes("flex-1 p-4 gap-3 overflow-hidden min-w-0"):
+            # Toolbar compacta só com botões de ação + status
+            with ui.row().classes("w-full items-end gap-2 flex-nowrap").props('id="configure-toolbar"'):
+                with ui.card().props("flat bordered dense").classes("q-pa-xs q-pb-none"):
+                    with ui.row().classes("items-center gap-0 no-wrap"):
+                        manual_btn_ref[0] = ui.button("MANUAL", icon="pan_tool",
+                                  on_click=lambda: _call("manual")).props('flat color=black stack title="Modo manual — arrastar painéis"')\
+                            .classes("manual-btn toolbar-btn")
+                        texto_btn_ref[0] = ui.button("TEXTO", icon="text_fields",
+                                  on_click=lambda: _call("texto")).props('flat color=black stack title="Modo texto — resize/mover textos"')\
+                            .classes("text-mode-btn toolbar-btn")
+                        ui.button("CONFIG", icon="tune",
+                                  on_click=lambda: _call("config")).props('flat color=black stack title="Configurações de estilo"')\
+                            .classes("toolbar-btn")
+                        ui.button("PREVIEW", icon="refresh",
+                                  on_click=lambda: _call("preview")).props('flat color=black stack title="Atualizar preview"')\
+                            .classes("toolbar-btn")
+                        ui.button("SALVAR", icon="save",
+                                  on_click=lambda: _call("perfil")).props('flat color=black stack title="Salvar no perfil"')\
+                            .classes("toolbar-btn")
+                        ui.button("ZOOM", icon="fit_screen",
+                                  on_click=lambda: ui.run_javascript("confViewerReset()"))\
+                            .props('flat color=black stack title="Resetar zoom"').classes("toolbar-btn")
                 _status_labels.clear()
                 refresh_preview = [None]
-                with ui.row().classes("items-center gap-2 flex-1 min-w-0"):
+                with ui.row().classes("items-end gap-2 flex-1 min-w-0"):
                     with ui.card().props("flat bordered dense").classes("status-card q-pa-xs q-px-sm"):
-                        with ui.row().classes("items-center gap-1 no-wrap"):
-                            ui.icon("dashboard").classes("text-gray-400 text-xs")
-                            ui.label("Tipo").classes("text-xs text-gray-400")
+                        with ui.column().classes("gap-0 no-wrap items-start"):
+                            with ui.row().classes("items-center gap-1 no-wrap"):
+                                ui.icon("dashboard", size="12px").classes("text-gray-400")
+                                ui.label("Tipo").classes("text-xs text-gray-400")
                             ui.select(list(cab_labels.values()), value=cabinet_label[0],
                                        on_change=lambda e: (
                                            _gen_plan({v: k for k, v in cab_labels.items()}[e.value]),
-                                           ui.run_javascript(f"confViewerZoom({1})") if refresh_preview[0] else None
+                                           refresh_preview[0]() if refresh_preview[0] else None,
+                                           ui.run_javascript("confViewerZoom(1)") if refresh_preview[0] else None
                                        ),
-                                       ).props("borderless dense").classes("status-select")
+                                       ).props("borderless dense").classes("status-select text-xs font-bold")
                     with ui.card().props("flat bordered dense").classes("status-card q-pa-xs q-px-sm"):
-                        with ui.row().classes("items-center gap-1 no-wrap"):
-                            ui.icon("description").classes("text-gray-400 text-xs")
-                            ui.label("Formato").classes("text-xs text-gray-400")
+                        with ui.column().classes("gap-0 no-wrap items-start"):
+                            with ui.row().classes("items-center gap-1 no-wrap"):
+                                ui.icon("description", size="12px").classes("text-gray-400")
+                                ui.label("Formato").classes("text-xs text-gray-400")
                             ui.select(["A3", "A4"], value=cutplan_style.page_size,
                                        on_change=lambda e: (
                                            setattr(cutplan_style, "page_size", e.value),
                                            _update_status_bar(),
                                            refresh_preview[0]() if refresh_preview[0] else None
                                        ),
-                                       ).props("borderless dense").classes("status-select")
+                                       ).props("borderless dense").classes("status-select text-xs font-bold")
                     with ui.card().props("flat bordered dense").classes("status-card status-card-data q-pa-xs q-px-sm"):
-                        with ui.row().classes("items-center gap-1 no-wrap"):
-                            ui.icon("content_copy").classes("text-gray-400 text-xs")
-                            _status_labels["sheets"] = ui.label("0").classes("text-xs font-bold text-black")
-                            ui.label("chapas").classes("text-xs text-gray-400")
+                        with ui.column().classes("gap-0 no-wrap items-start"):
+                            with ui.row().classes("items-center gap-1 no-wrap"):
+                                ui.icon("content_copy", size="12px").classes("text-gray-400")
+                                ui.label("Nr Chapas").classes("text-xs text-gray-400")
+                            _status_labels["sheets"] = ui.label("0").classes("text-xs font-bold text-black q-pl-xs")
                     with ui.card().props("flat bordered dense").classes("status-card status-card-data q-pa-xs q-px-sm"):
-                        with ui.row().classes("items-center gap-1 no-wrap"):
-                            ui.icon("trending_up").classes("text-gray-400 text-xs")
-                            _status_labels["util"] = ui.label("—").classes("text-xs font-bold text-black")
-                            ui.label("aproveitamento").classes("text-xs text-gray-400")
-
+                        with ui.column().classes("gap-0 no-wrap items-start"):
+                            with ui.row().classes("items-center gap-1 no-wrap"):
+                                ui.icon("trending_up", size="12px").classes("text-gray-400")
+                                ui.label("Aproveit.").classes("text-xs text-gray-400")
+                            _status_labels["util"] = ui.label("—").classes("text-xs font-bold text-black q-pl-xs")
                 _update_status_bar()
-            with ui.tab_panels(tabs, value="Corte").classes("w-full flex-1"):
+
+            with ui.tab_panels(value="Corte").classes("w-full flex-1") as tab_panels:
                 with ui.tab_panel("Corte"):
                     _tab_corte(plan_ref, cutplan_style, p_ref, actions["Corte"], on_cabinet_change=_gen_plan, refresh_preview=refresh_preview)
                 with ui.tab_panel("Vistas"):
@@ -1466,154 +1990,130 @@ function viewerPanMove(clientX, clientY) {
   viewerUpdate();
 }
 function viewerPanEnd() { viewerState.dragging = false; }
-function viewerWheel(deltaY) {
-  const factor = deltaY > 0 ? 0.9 : 1.1;
-  const newScale = Math.max(0.1, Math.min(10, viewerState.scale * factor));
-  viewerState.scale = newScale;
-  viewerUpdate();
-  const slider = document.querySelector('.viewer-zoom-slider input');
-  if (slider) {
-    const evt = new Event('update:model-value', { bubbles: true });
-    slider.value = newScale;
-    slider.dispatchEvent(evt);
-  }
-}
 function viewerReset() {
-  viewerState.scale = 1;
-  viewerState.panX = 0;
-  viewerState.panY = 0;
+  viewerState.scale = 1; viewerState.panX = 0; viewerState.panY = 0;
   viewerUpdate();
 }
+// Ctrl+scroll = zoom | scroll simples = rolar página
+document.addEventListener('wheel', function(ev) {
+  var el = document.getElementById('svg-viewer');
+  if (!el || !el.contains(ev.target)) return;
+  if (!ev.ctrlKey) return;  // sem Ctrl: scroll normal da página
+  ev.preventDefault();
+  var factor = ev.deltaY > 0 ? 0.9 : 1.1;
+  viewerState.scale = Math.max(0.05, Math.min(10, viewerState.scale * factor));
+  viewerUpdate();
+}, { passive: false });
 document.addEventListener('mouseup', function() { viewerState.dragging = false; });
 """
 
 
 @ui.page("/viewer")
+@ui.page("/viewer")
 def viewer_page():
     _header("AuroraCAD — Visualizar")
-
     ui.add_head_html(f"<script>{VIEWER_PAN_JS}</script>", shared=False)
 
     subdirs = sorted([d for d in OUTPUT_DIR.iterdir() if d.is_dir()]) if OUTPUT_DIR.exists() else []
+    subdir_names = [d.name for d in subdirs]
 
-    preview_card = None
-    file_list_holder = [None]
+    preview_card = [None]
+    current_files: list[Path] = []
+    file_select_ref = [None]
 
     def _load_file(filepath: Path):
-        preview_card.clear()
-        with preview_card:
+        if not filepath:
+            return
+        preview_card[0].clear()
+        with preview_card[0]:
             if filepath.suffix == ".svg":
                 try:
-                    import re
+                    import re as _re
                     content = filepath.read_text(encoding="utf-8")
-                    svg_clean = re.sub(r'^<\?xml[^>]*>\s*', '', content)
+                    svg_clean = _re.sub(r'^<\?xml[^>]*>\s*', '', content)
                     ui.html(
                         f'<div id="svg-viewer" class="viewer-svg"'
-                        f'  style="transform-origin:0 0;cursor:grab;user-select:none"'
-                        f'  onmousedown="viewerPanStart(event.clientX, event.clientY);this.style.cursor=\'grabbing\'"'
-                        f'  onmousemove="viewerPanMove(event.clientX, event.clientY)"'
-                        f'  onmouseup="viewerPanEnd();this.style.cursor=\'grab\'"'
-                        f'  onmouseleave="viewerPanEnd();this.style.cursor=\'grab\'"'
-                        f'  onwheel="event.preventDefault();viewerWheel(event.deltaY)">'
+                        f' style="transform-origin:0 0;cursor:grab;user-select:none"'
+                        f' onmousedown="viewerPanStart(event.clientX,event.clientY);this.style.cursor=\'grabbing\'"'
+                        f' onmousemove="viewerPanMove(event.clientX,event.clientY)"'
+                        f' onmouseup="viewerPanEnd();this.style.cursor=\'grab\'"'
+                        f' onmouseleave="viewerPanEnd();this.style.cursor=\'grab\'">'
                         f'{svg_clean}</div>'
                     )
-                except Exception:
-                    ui.label(f"Erro ao carregar {filepath.name}.").classes("text-negative")
+                except Exception as e:
+                    ui.label(f"Erro: {e}").classes("text-negative")
             elif filepath.suffix == ".png":
-                try:
-                    ui.image(str(filepath.resolve())).style("max-width:100%")
-                except Exception:
-                    ui.label(f"Erro ao carregar {filepath.name}.").classes("text-negative")
+                ui.image(str(filepath.resolve())).style("max-width:100%")
 
-    _search_text = [""]
-    _sort_by = ["nome"]
-    _all_files: list[Path] = []
-
-    def _render_filtered():
-        fl = file_list_holder[0]
-        fl.clear()
-        query = _search_text[0].lower().strip()
-        sort = _sort_by[0]
-        filtered = [f for f in _all_files if not query or query in f.name.lower()]
-        if sort == "ext":
-            filtered.sort(key=lambda f: (f.suffix, f.name))
-        elif sort == "tipo":
-            filtered.sort(key=lambda f: (f.suffix, f.name))
-        else:
-            filtered.sort(key=lambda f: f.name.lower())
-        if not filtered:
-            with fl:
-                ui.label("Nenhum arquivo encontrado.").classes("text-sm text-gray-400")
-            return
-        for f in filtered:
-            with fl:
-                ui.button(f.name, icon="image")\
-                    .props("flat dense align=left size=sm")\
-                    .classes("w-full justify-start")\
-                    .on("click", lambda p=f: (_load_file(p), _nav_dialog.close()))
-        _load_file(filtered[0])
-
-    def _enter_folder(folder: Path):
-        nonlocal _all_files
-        fl = file_list_holder[0]
-        if fl is not None:
-            fl.clear()
+    def _enter_folder(folder_name: str):
+        folder = OUTPUT_DIR / folder_name
         if not folder.exists():
             return
-        _all_files = sorted(f for f in folder.iterdir() if f.suffix in (".svg", ".png"))
-        if not _all_files:
-            if fl is not None:
-                with fl:
-                    ui.label("Nenhum SVG/PNG.").classes("text-sm text-gray-400")
-            return
-        _render_filtered()
-
-    _nav_dialog = None
-
-    def _open_nav():
-        nonlocal _nav_dialog
-        if _nav_dialog is not None:
-            _nav_dialog.open()
-            return
-        _nav_dialog = ui.dialog()
-        with _nav_dialog, ui.card().props("flat bordered").classes("min-w-[380px]"):
-            with ui.column().classes("w-full gap-2"):
-                pasta_names = [s.name for s in subdirs]
-                ui.select(pasta_names, value=pasta_names[0] if pasta_names else None,
-                          on_change=lambda e: _enter_folder(OUTPUT_DIR / e.value) if e.value else None,
-                          label="Pasta").props("outlined dense").classes("w-full")
-                ui.separator()
-                ui.label("Arquivos").classes("text-base font-bold")
-                ui.input(placeholder="Buscar...",
-                         on_change=lambda e: (_search_text.__setitem__(0, e.value), _render_filtered()))\
-                    .props("outlined dense clearable").classes("w-full")
-                ui.select(["nome", "ext", "tipo"], value="nome",
-                          on_change=lambda e: (_sort_by.__setitem__(0, e.value), _render_filtered()),
-                          label="Ordem").props("outlined dense").classes("w-full")
-                file_list_holder[0] = ui.column().classes("w-full gap-1 max-h-[300px] overflow-y-auto")
-                ui.button("Fechar", on_click=_nav_dialog.close).props("flat").classes("w-full")
-        if subdirs:
-            _enter_folder(OUTPUT_DIR / subdirs[0].name)
-        _nav_dialog.open()
+        files = sorted(f for f in folder.iterdir() if f.suffix in (".svg", ".png"))
+        current_files.clear()
+        current_files.extend(files)
+        names = [f.name for f in files]
+        sel = file_select_ref[0]
+        if sel is not None:
+            sel.options = names
+            sel.value = names[0] if names else None
+            sel.update()
+        if files:
+            _load_file(files[0])
 
     with ui.row().classes("w-full items-stretch flex-nowrap").style("min-height: calc(100vh - 50px)"):
         _sidebar()
-        with ui.column().classes("flex-1 p-6 gap-4 overflow-hidden min-w-0"):
-            with ui.row().classes("w-full items-center gap-4 flex-nowrap"):
-                ui.label("Zoom").classes("text-xs text-gray-400 flex-shrink-0")
-                slider = ui.slider(min=0.1, max=5.0, step=0.05, value=1.0)\
-                    .props("label-always").classes("flex-1 viewer-zoom-slider")\
-                    .on("update:model-value", lambda e: ui.run_javascript(f"viewerZoom({float(e.args):.2f})"))
-                ui.button(icon="fit_screen", on_click=lambda: ui.run_javascript("viewerReset()"))\
-                    .props('flat dense title="Resetar zoom/posição"')
-                ui.button("Navegar...", icon="folder_open",
-                          on_click=_open_nav).props("outline")
-            preview_card = ui.card().props("flat bordered").classes("w-full flex-1 overflow-hidden")\
-                .style("min-height: 400px; position:relative")
-            with preview_card:
-                ui.label("Selecione um arquivo SVG ou PNG.").classes("text-gray-400")
+        with ui.column().classes("flex-1 p-4 gap-3 overflow-hidden min-w-0"):
+            # Toolbar — mesmo padrão do Ajustar
+            with ui.row().classes("w-full items-end gap-2 flex-nowrap").props('id="viewer-toolbar"'):
+                with ui.card().props("flat bordered dense").classes("q-pa-xs"):
+                    with ui.row().classes("items-center gap-0 no-wrap"):
+                        ui.button("ZOOM", icon="fit_screen",
+                                  on_click=lambda: ui.run_javascript("viewerReset()"))\
+                            .props('flat color=black stack title="Resetar zoom"').classes("toolbar-btn")
+                with ui.card().props("flat bordered dense").classes("status-card q-pa-xs q-px-sm"):
+                    with ui.column().classes("gap-0 no-wrap items-start"):
+                        with ui.row().classes("items-center gap-1 no-wrap"):
+                            ui.icon("folder", size="12px").classes("text-gray-400")
+                            ui.label("Pasta").classes("text-xs text-gray-400")
+                        ui.select(
+                            subdir_names,
+                            value=subdir_names[0] if subdir_names else None,
+                            on_change=lambda e: _enter_folder(e.value) if e.value else None,
+                        ).props("borderless dense").classes("status-select text-xs font-bold")
+                with ui.card().props("flat bordered dense").classes("status-card q-pa-xs q-px-sm"):
+                    with ui.column().classes("gap-0 no-wrap items-start"):
+                        with ui.row().classes("items-center gap-1 no-wrap"):
+                            ui.icon("image", size="12px").classes("text-gray-400")
+                            ui.label("Arquivo").classes("text-xs text-gray-400")
+                        file_sel = ui.select(
+                            [],
+                            value=None,
+                            on_change=lambda e: _load_file(
+                                next((f for f in current_files if f.name == e.value), None)
+                            ) if e.value else None,
+                        ).props("borderless dense").classes("status-select text-xs font-bold")
+                        file_select_ref[0] = file_sel
 
-    # files populated on first dialog open via _open_nav
+            with ui.row().classes("w-full items-center justify-end"):
+                ui.label("Ctrl+scroll = zoom").classes("text-xs text-gray-400 italic")
+
+            preview_card[0] = ui.card().props("flat bordered")\
+                .classes("w-full flex-1 overflow-hidden").style("min-height: 500px")
+            with preview_card[0]:
+                if not subdir_names:
+                    with ui.column().classes("items-center justify-center w-full h-full gap-3").style("min-height:300px"):
+                        ui.icon("folder_off", size="48px").classes("text-gray-400")
+                        ui.label("Nenhum documento gerado ainda.").classes("text-gray-400 text-base")
+                        ui.label("Vá em Gerar → Executar para criar os documentos.").classes("text-gray-400 text-sm")
+                        ui.button("Ir para Gerar", icon="play_circle",
+                                  on_click=lambda: ui.run_javascript("window.location.href='/generate'"))\
+                            .props("outline color=primary")
+                else:
+                    ui.label("Selecione uma pasta.").classes("text-gray-400")
+
+    if subdir_names:
+        ui.timer(0.1, lambda: _enter_folder(subdir_names[0]), once=True)
 
 
 def _progress_indicator():
@@ -2037,6 +2537,20 @@ body.body--light {
 .nav-item:hover { background: var(--sidebar-hover) !important; }
 .header-label { color: var(--header-label) !important; }
 .border-bottom { border-bottom: 1px solid var(--border-color); }
+
+/* Iguala tamanho dos botões de toolbar com as tabs — escopo restrito à toolbar */
+#configure-toolbar .toolbar-btn.q-btn { min-height: 48px !important; padding: 0 10px !important; }
+#configure-toolbar .toolbar-btn.q-btn .q-btn__content span { font-size: 11px !important; }
+#configure-toolbar .toolbar-btn.q-btn .q-btn__content .q-icon { font-size: 18px !important; }
+
+/* Card dos botões — mesma altura dos status cards */
+#configure-toolbar > .q-card:first-child { align-self: stretch; display: flex; align-items: center; padding: 12px 8px 0 8px !important; }
+#viewer-toolbar > .q-card:first-child { align-self: stretch; display: flex; align-items: center; padding: 18px 8px 0 8px !important; }
+
+/* Item ativo no sub-menu de Ajustar */
+.ajustar-tab-active { background: rgba(0,0,0,0.08) !important; }
+.ajustar-tab-active .nav-label { font-weight: 700 !important; color: var(--header-label) !important; }
+.ajustar-tab-active .nav-icon { color: var(--header-label) !important; }
 </style>
 <script>
 document.addEventListener('keydown', function(e) {
@@ -2066,6 +2580,6 @@ document.addEventListener('keydown', function(e) {
 
 if __name__ in {"__main__", "__mp_main__"}:
     app.on_startup(on_startup)
-    ui.run(title="AuroraCAD", dark=None, port=8080, show=True, storage_secret="aurora_cad_secret")
+    ui.run(title="AuroraCAD", dark=None, port=8085, show=True, storage_secret="aurora_cad_secret")
 
 

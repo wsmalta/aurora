@@ -15,9 +15,11 @@ class SatelliteCabinet(Cabinet):
         self._solid_3d = self.build_3d()
 
     def build_3d(self):
-        from core.cad import build_satellite_3d as _build
-
-        return _build(self.spec)
+        try:
+            from core.cad import build_satellite_3d as _build
+            return _build(self.spec)
+        except (RuntimeError, ImportError):
+            return None
 
     def build_panels(self) -> None:
         s = self.spec

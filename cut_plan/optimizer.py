@@ -252,20 +252,23 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
 
     dwg.add(dwg.rect((mx, mx), (W - 2 * mx, H - 2 * mx), fill="none", stroke="#000", stroke_width=0.5))
 
-    dwg.add(
-        dwg.text(
-            title or f"PLANTA DE CORTE â€” {plan.cabinet_name}",
-            insert=(W / 2, 22),
-            text_anchor="middle",
-            font_size=style.font_size_title,
-            font_weight="bold",
-        )
-    )
-
     y_offset = ca_y
     margin = 10
     colors = style.colors
     panel_meta = []
+    text_meta = []  # (text_id, prop) for each drg-text element added in order
+
+    # titulo principal
+    _ov_title = getattr(style, 'text_overrides', {}).get("title", {})
+    _t_title = dwg.text(
+        title or f"PLANTA DE CORTE — {plan.cabinet_name}",
+        insert=(W / 2 + _ov_title.get("dx", 0), 22 + _ov_title.get("dy", 0)),
+        text_anchor="middle",
+        font_size=_ov_title.get("font_size", style.font_size_title),
+        font_weight="bold",
+    )
+    dwg.add(_t_title)
+    text_meta.append(("title", "font_size_title"))
     for sheet_idx, sheet in enumerate(plan.sheets):
         sw, sh = sheet.sheet_width, sheet.sheet_height
         scale = min((ca_w - margin) / sw, (ca_h - 5 - margin) / sh, 1.0)
@@ -280,14 +283,19 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
             f"Chapa {sheet_idx + 1}: {sw:.0f}x{sh:.0f} mm"
             f"  |  {sheet.part_count} pecas  |  {sheet.utilization:.1%}"
         )
-        dwg.add(
-            dwg.text(
-                header_txt,
-                insert=(ox + display_w / 2, oy + display_h + 4),
-                text_anchor="middle",
-                font_size=style.font_size_header,
-            )
+        _ov_hdr = getattr(style, 'text_overrides', {}).get(f"header_{sheet_idx}", {})
+        _t_hdr = dwg.text(
+            header_txt,
+            insert=(ox + display_w / 2 + _ov_hdr.get("dx", 0), oy + display_h + 4 + _ov_hdr.get("dy", 0)),
+            text_anchor="middle",
+            font_size=_ov_hdr.get("font_size", style.font_size_header),
         )
+        dwg.add(_t_hdr)
+        text_meta.append((f"header_{sheet_idx}", "font_size_header"))
+
+        # legenda para painéis pequenos desta chapa: list of (num, name, w, h)
+        sheet_legend = []
+        panel_counter = [0]  # contador global de painéis numerados por chapa
 
         for pi, p in enumerate(sheet.panels):
             px = ox + p.x * scale
@@ -300,44 +308,86 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
             g.attribs['class'] = 'drg-panel'
             g.add(dwg.rect((0, 0), (pw, ph), fill=color, fill_opacity=style.fill_opacity,
                            stroke=color, stroke_width=style.stroke_width))
-            label = p.name
-            if style.show_labels and pw > 25 and ph > 18:
-                g.add(
-                    dwg.text(
-                        label[:20],
-                        insert=(pw / 2, ph / 2 - 4),
+
+            # classificação baseada em mm reais — estável, mas verifica se texto cabe
+            w_mm, h_mm = p.width, p.height
+
+            if style.show_labels:
+                fs = style.font_size_label
+                fs_dim = fs * 0.85
+
+                # estimativa de largura do texto em unidades SVG (Courier ~0.6 * fs por char)
+                name_txt = p.name[:22]
+                dim_txt  = f"{w_mm:.0f}×{h_mm:.0f} mm"
+                est_name_w = len(name_txt) * fs * 0.6
+                est_dim_w  = len(dim_txt)  * fs_dim * 0.6
+                text_fits = (est_name_w < pw * 0.92) and (ph > fs * 2.5)
+
+                if w_mm > 100 and h_mm > 60 and text_fits:
+                    # grande e texto cabe: nome (uma linha) + dimensões
+                    name_y = ph / 2 - fs * 0.6
+                    dim_y  = ph / 2 + fs * 0.8
+                    g.add(dwg.text(
+                        name_txt,
+                        insert=(pw / 2, name_y),
                         text_anchor="middle",
-                        dominant_baseline="central",
-                        font_size=style.font_size_label,
-                        fill=color,
-                        style="pointer-events: none;",
-                    )
-                )
-                g.add(
-                    dwg.text(
-                        f"{p.width:.0f}×{p.height:.0f} mm",
-                        insert=(pw / 2, ph / 2 + 7),
+                        font_size=fs,
+                        fill=color, style="pointer-events: none;",
+                    ))
+                    g.add(dwg.text(
+                        dim_txt,
+                        insert=(pw / 2, dim_y),
                         text_anchor="middle",
-                        dominant_baseline="central",
-                        font_size=style.font_size_label * 0.85,
-                        fill=color,
-                        style="pointer-events: none;",
-                    )
-                )
-            elif style.show_labels and pw > 15 and ph > 8:
-                g.add(
-                    dwg.text(
-                        label[:20],
-                        insert=(pw / 2, ph / 2),
+                        font_size=fs_dim,
+                        fill=color, style="pointer-events: none;",
+                    ))
+                elif w_mm > 8 and h_mm > 5:
+                    # não coube ou peça pequena: número + legenda
+                    panel_counter[0] += 1
+                    num = panel_counter[0]
+                    sheet_legend.append((num, p.name, w_mm, h_mm))
+                    num_fs = max(min(pw * 0.35, ph * 0.35, fs), 1.2)
+                    g.add(dwg.text(
+                        str(num),
+                        insert=(pw / 2, ph / 2 + num_fs * 0.35),
                         text_anchor="middle",
-                        dominant_baseline="central",
-                        font_size=style.font_size_label,
-                        fill=color,
-                        style="pointer-events: none;",
-                    )
-                )
+                        font_size=num_fs,
+                        font_weight="bold",
+                        fill=color, style="pointer-events: none;",
+                    ))
+                # menor que 8×5mm: sem texto
+
             dwg.add(g)
             panel_meta.append((sheet_idx, pi, f"{ox:.1f}", f"{oy:.1f}", f"{scale:.4f}", str(p.x), str(p.y), str(p.width), str(p.height), str(sw), str(sh)))
+
+        # legenda abaixo da chapa (só se houver painéis numerados)
+        if sheet_legend:
+            leg_y = oy + display_h + 7  # abaixo do cabeçalho da chapa
+            leg_x = ox
+            leg_fs = style.font_size_label * 0.8
+            leg_line_h = leg_fs * 1.6
+            cols = 3
+            col_w = display_w / cols
+            for li, (num, name, w, h) in enumerate(sheet_legend):
+                col = li % cols
+                row_i = li // cols
+                tx = leg_x + col * col_w + 2
+                ty = leg_y + row_i * leg_line_h + leg_fs
+                # abbreviate name
+                short = name.split("/")[-1] if "/" in name else name
+                short = short[:22]
+                dwg.add(dwg.text(
+                    f"{num}. {short} {w:.0f}×{h:.0f}mm",
+                    insert=(tx, ty),
+                    font_size=leg_fs,
+                    fill="#444",
+                    style="pointer-events: none;",
+                ))
+            # extra space for legend
+            leg_rows = (len(sheet_legend) + cols - 1) // cols
+            y_offset += leg_rows * leg_line_h + 4
+        else:
+            pass  # y_offset updated below
 
         y_offset += display_h + style.sheet_spacing
         if y_offset > ca_h - 10:
@@ -358,18 +408,22 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
     ]
     row_h = tb_h / len(rows)
     label_col_w = tb_w * 0.38
+    # grupo do carimbo — identificado via data-text-id no <g> para o modo texto
+    stamp_g = dwg.g()
+    stamp_g.attribs['class'] = 'drg-stamp'
     for i, (label, value) in enumerate(rows):
         ry = y0 + i * row_h
         if i > 0:
             dwg.add(dwg.line((x0, ry), (x0 + tb_w, ry), stroke="#000", stroke_width=0.15))
-        dwg.add(
+        stamp_g.add(
             dwg.text(label, insert=(x0 + 2, ry + row_h * 0.65),
                      font_size=style.font_size_stamp, font_weight="bold")
         )
-        dwg.add(
+        stamp_g.add(
             dwg.text(value, insert=(x0 + label_col_w + 2, ry + row_h * 0.65),
                      font_size=style.font_size_stamp)
         )
+    dwg.add(stamp_g)
 
     svg_str = dwg.tostring()
     count = 0
@@ -380,6 +434,33 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
         tag = m.group(0)
         return tag[:-1] + f' data-sheet="{s}" data-idx="{i}" data-ox="{ox}" data-oy="{oy}" data-scale="{sc}" data-x="{px}" data-y="{py}" data-width="{pw}" data-height="{ph}" data-sheet-width="{sw}" data-sheet-height="{sh}" >'
     svg_str = re.sub(r'<g\s[^>]*class="drg-panel"[^>]*>', _add_panel_attrs, svg_str)
+
+    # inject data-text-id="stamp" into the drg-stamp group
+    svg_str = svg_str.replace(
+        '<g class="drg-stamp">',
+        '<g class="drg-stamp" data-text-id="stamp" data-text-prop="font_size_stamp">'
+    )
+    # Each text_meta entry corresponds to a <text> tag with data-drg-text-marker="N"
+    # We injected marker="drg-text-N" via a workaround — instead use positional matching
+    # Strategy: find all <text> tags NOT inside a drg-panel (no pointer-events:none), in order
+    text_count = [0]
+    def _add_text_attrs(m):
+        if text_count[0] >= len(text_meta):
+            return m.group(0)
+        tid, prop = text_meta[text_count[0]]
+        text_count[0] += 1
+        tag = m.group(0)
+        insert_pos = tag.rfind('>')
+        attrs = f' data-text-id="{tid}" data-text-prop="{prop}" class="drg-text"'
+        return tag[:insert_pos] + attrs + tag[insert_pos:]
+
+    # Match <text ...> opening tags that do NOT have pointer-events style (those are panel labels)
+    svg_str = re.sub(
+        r'<text\b(?:(?!pointer-events)[^>])*>',
+        _add_text_attrs,
+        svg_str,
+        count=len(text_meta)
+    )
     return svg_str
 
 

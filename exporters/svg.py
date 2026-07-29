@@ -286,7 +286,7 @@ def svg_from_ortho(
 
     layout: list[tuple[str, float, float]] = []
     front_x = pad
-    front_y = y_title + 18
+    front_y = y_title + abs(s.view_label_y) + 10
 
     for name in views:
         if name == "front":
@@ -356,7 +356,7 @@ def svg_from_section(
             f'font-weight="bold">{title}</text>\n'
         )
 
-    y_offset = s.title_y + 18
+    y_offset = s.title_y + abs(s.view_label_y) + 10
     x_offset = pad
     col = 0
     for name, view in sections.items():

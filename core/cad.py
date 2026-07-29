@@ -10,22 +10,30 @@ The box is centered at origin. Front face is at X=+depth/2, back face at X=-dept
 
 try:
     import cadquery as cq
-    CADQUERY_AVAILABLE = True
-except (ImportError, Exception):
-    cq = None
-    CADQUERY_AVAILABLE = False
+    _CQ_AVAILABLE = True
+except ImportError:
+    cq = None  # type: ignore
+    _CQ_AVAILABLE = False
+
+from config.master_spec import SatelliteSpec, SubwooferSpec
+from models.center import CenterSpec
 
 
-def _check_cq():
-    if not CADQUERY_AVAILABLE or cq is None:
-        raise ImportError(
-            "CadQuery / OCP não está disponível neste ambiente Python. "
-            "A visualização 2D (SVG, PDF, DXF), BOM e interface web continuam funcionando normalmente."
+def _require_cq():
+    if not _CQ_AVAILABLE:
+        raise RuntimeError(
+            "CadQuery não está instalado. Instale 'cadquery' e 'OCP' para exportar modelos 3D."
         )
 
 
 def build_satellite_3d(spec: SatelliteSpec):
-    _check_cq()
+    """Build the satellite cabinet as a CadQuery solid.
+
+    Construction:
+      - Outer box: depth x width x height centered at origin
+      - Inner cavity subtracted, offset toward back (front panel is 2x thicker)
+    """
+    _require_cq()
     d, w, h = spec.depth, spec.width, spec.height
     ft, pt = spec.front, spec.panel  # front thickness, panel thickness
 
@@ -42,7 +50,12 @@ def build_satellite_3d(spec: SatelliteSpec):
 
 
 def build_subwoofer_3d(spec: SubwooferSpec):
-    _check_cq()
+    """Build the subwoofer cabinet as a CadQuery solid.
+
+    Includes the central divider so internal cavity volume matches the
+    dual-chamber formula (2 x chamber volume).
+    """
+    _require_cq()
     d, w, h = spec.depth, spec.width, spec.height
     ft, pt = spec.front, spec.panel
 
@@ -64,7 +77,7 @@ def build_subwoofer_3d(spec: SubwooferSpec):
 
 
 def build_center_3d(spec: CenterSpec):
-    _check_cq()
+    _require_cq()
     d, w, h = spec.depth, spec.width, spec.height
     ft, pt = spec.front, spec.panel
 
