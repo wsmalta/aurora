@@ -1952,6 +1952,8 @@ def configure_page():
     from models.satellite import SatelliteCabinet
     from models.subwoofer import SubwooferCabinet
     from config.profile import save_profile, profile_path
+    from config.system_topology import list_topologies, get_topology, topology_choices
+    from config.builders import resolve_topology
     import os
 
     p = get_profile()
@@ -2143,6 +2145,24 @@ def configure_page():
                                        on_change=_switch_cab,
                                        ).props("borderless dense").classes("status-select text-xs font-bold")
                             cab_select_ref[0] = _cab_select
+                    with ui.card().props("flat bordered dense").classes("status-card q-pa-xs q-px-sm"):
+                        with ui.column().classes("gap-0 no-wrap items-start"):
+                            with ui.row().classes("items-center gap-1 no-wrap"):
+                                ui.icon("lan", size="12px").classes("text-gray-400")
+                                ui.label("Topologia").classes("text-xs text-gray-400")
+                            def _switch_topology(e):
+                                p = get_profile()
+                                p.topology = e.value
+                                topo = get_topology(e.value)
+                                p.drivers = {pos.name: pos.default_driver for pos in topo.positions}
+                                save_profile(p, profile_path(p.name) if p.name else profile_path("default"))
+                                ui.notify(f"Topologia alterada para {e.value}", type="positive")
+                                cab = cab_type_ref[0]
+                                for fn in _preview_updaters:
+                                    fn()
+                            ui.select(topology_choices(), value=p.topology,
+                                       on_change=_switch_topology,
+                                       ).props("borderless dense").classes("status-select text-xs font-bold")
                     with ui.card().props("flat bordered dense").classes("status-card q-pa-xs q-px-sm"):
                         with ui.column().classes("gap-0 no-wrap items-start"):
                             with ui.row().classes("items-center gap-1 no-wrap"):
