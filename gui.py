@@ -1371,12 +1371,12 @@ def _tab_vistas(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
 
     def _gen_ortho():
         p = get_profile()
-        if cab_type_ref[0] == "sat":
-            specs = build_satellite_spec(p)
-            return generate_satellite_orthographic(specs, p.satellite_driver)
-        else:
+        if cab_type_ref[0] == "sub":
             sub_specs = build_subwoofer_spec(p)
             return generate_subwoofer_orthographic(sub_specs)
+        else:
+            specs = build_satellite_spec(p)
+            return generate_satellite_orthographic(specs, p.satellite_driver)
 
     def _update_preview():
         views = _gen_ortho()
@@ -1521,12 +1521,12 @@ def _tab_cortes(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
 
     def _gen_sections():
         p = get_profile()
-        if cab_type_ref[0] == "sat":
-            specs = build_satellite_spec(p)
-            return generate_satellite_sections(specs, p.satellite_driver)
-        else:
+        if cab_type_ref[0] == "sub":
             sub_specs = build_subwoofer_spec(p)
             return generate_subwoofer_sections(sub_specs, p.subwoofer_driver)
+        else:
+            specs = build_satellite_spec(p)
+            return generate_satellite_sections(specs, p.satellite_driver)
 
     def _update_preview():
         sections = _gen_sections()
@@ -1661,12 +1661,12 @@ def _tab_explodida(style, p_ref, action_reg, cab_type_ref, preview_updaters=None
 
     def _gen_exploded():
         p = get_profile()
-        if cab_type_ref[0] == "sat":
-            specs = build_satellite_spec(p)
-            return generate_satellite_exploded(specs)
-        else:
+        if cab_type_ref[0] == "sub":
             sub_specs = build_subwoofer_spec(p)
             return generate_subwoofer_exploded(sub_specs)
+        else:
+            specs = build_satellite_spec(p)
+            return generate_satellite_exploded(specs)
 
     def _update_preview():
         ev = _gen_exploded()
@@ -1838,8 +1838,17 @@ def _tab_tecnico(style, p_ref, action_reg):
     action_reg["reset"] = _reset_defaults
     action_reg["perfil"] = _save
 
-    with ui.column().classes("w-full flex-1 gap-3"):
-        ui.label("Preview dos documentos técnicos em breve").classes("text-gray-400 italic")
+    with ui.column().classes("w-full flex-1 gap-4"):
+        ui.label("Configuração de Estilo Técnico").classes("text-base font-bold")
+        ui.label("As configurações abaixo afetam a aparência dos documentos técnicos (MEM, GEN, capas).").classes("text-sm text-gray-500")
+        with ui.card().props("flat bordered").classes("w-full q-pa-md"):
+            with ui.column().classes("gap-2"):
+                ui.label("Fonte: " + style.font_family.split(",")[0]).classes("text-sm")
+                ui.label("Cor do banner: " + style.cover_banner).classes("text-sm")
+                ui.label("Cor do texto: " + style.body_text).classes("text-sm")
+                ui.label("Fundo da seção: " + style.section_bg).classes("text-sm")
+                ui.label("Margem: " + str(style.margin) + " mm").classes("text-sm")
+        ui.label("Use o botão CONFIG na barra para alterar as cores e fontes.").classes("text-xs text-gray-400 italic")
 
 
 @ui.page("/configure")
