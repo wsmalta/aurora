@@ -223,7 +223,7 @@ def home():
                                 ui.icon(icon, size="20px").classes(f"text-{color}")
                                 ui.label(label).classes("text-sm font-bold")
                             ui.label(description).classes("text-xs text-gray-400 q-mb-sm")\
-                                .style("min-height:3.5rem; line-height:1.4")
+                                .style("min-height:5.5rem; line-height:1.4")
                             if cmd:
                                 ui.button("Executar", on_click=lambda c=cmd: run_command(c, current_profile_name or "default"),
                                           icon="play_arrow").props(f"color={color} unelevated size=sm").classes("w-full")
@@ -275,7 +275,7 @@ def generate():
                                     ui.icon(icon, size="20px").classes(f"text-{color}")
                                     ui.label(label).classes("text-sm font-bold")
                                 ui.label(description).classes("text-xs text-gray-400 q-mb-sm")\
-                                    .style("min-height:3.5rem; line-height:1.4")
+                                    .style("min-height:5.5rem; line-height:1.4")
                                 ui.button("Executar", on_click=lambda c=cmd: run_command(c, current_profile_name or "default"),
                                           icon="play_arrow").props(f"color={color} unelevated size=sm").classes("w-full")
 
