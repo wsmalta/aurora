@@ -309,10 +309,12 @@ def profiles():
                 ui.label("Detalhes").classes("text-base font-bold q-mb-sm")
                 if current_profile:
                     p = current_profile
+                    topo_label = next((v for k, v in topology_choices() if k == p.topology), p.topology)
                     for label, value in [
                         ("Nome", p.name), ("Descrição", p.description or "—"),
                         ("Cliente", p.client or "—"), ("Objetivo", p.goal),
-                        ("Assinatura", p.sound_signature), ("Acabamento", p.finish or "—"),
+                        ("Assinatura", p.sound_signature), ("Topologia", topo_label),
+                        ("Acabamento", p.finish or "—"),
                         ("Driver Sat", p.satellite_driver), ("Driver Sub", p.subwoofer_driver),
                         ("Tweeter", p.tweeter_driver),
                         ("Sala", f"{p.room.width}×{p.room.length}×{p.room.height} m"),
@@ -582,6 +584,12 @@ def profile_edit(name: str):
                     bind("client", "Cliente")
                     bind("goal", "Objetivo")
                     bind("sound_signature", "Assinatura")
+                    topo_opts = {k: v for k, v in topology_choices()}
+                    ui.select(topo_opts, value=p.topology, label="Topologia",
+                              on_change=lambda e: (
+                                  edited_data.__setitem__("topology", e.value) or
+                                  edited_data.__setitem__("drivers", {pos.name: pos.default_driver for pos in get_topology(e.value).positions})
+                              )).props("outlined").classes("w-full")
                     bind("finish", "Acabamento")
                     budget_inp = ui.input("Orçamento (R$)", value=str(p.budget) if p.budget else "0").props("outlined").classes("w-full")
                     budget_inp.on("blur", lambda e: edited_data.__setitem__("budget", float(e.value or 0)))
@@ -2160,7 +2168,8 @@ def configure_page():
                                 cab = cab_type_ref[0]
                                 for fn in _preview_updaters:
                                     fn()
-                            ui.select(topology_choices(), value=p.topology,
+                            topo_opts = {k: v for k, v in topology_choices()}
+                            ui.select(topo_opts, value=p.topology,
                                        on_change=_switch_topology,
                                        ).props("borderless dense").classes("status-select text-xs font-bold")
                     with ui.card().props("flat bordered dense").classes("status-card q-pa-xs q-px-sm"):
