@@ -88,6 +88,31 @@ class OrthoView:
         )
         self.line(x - 5, y - 3, x + 5, y - 3, stroke="#000", stroke_width=0.8)
 
+    def cutting_plane_line(self, x1, y1, x2, y2, label_a, label_b, arrow_side_a="left", arrow_side_b="right"):
+        """Desenha linha de corte (traço-ponto) com labels e setas nas extremidades."""
+        self.line(x1, y1, x2, y2, stroke="#000", stroke_width=0.5, stroke_dasharray="14,4,2,4")
+        fs = FONTS.section_mark
+        if x1 == x2:
+            self.text(x1, y1 - 8, label_a, font_size=fs, font_weight="bold",
+                      font_family="Courier New", text_anchor="middle")
+            dx = -6 if arrow_side_a == "left" else 6
+            self.line(x1, y1, x1 + dx, y1 + 6, stroke="#000", stroke_width=0.8)
+            self.line(x1, y1, x1 + dx, y1 - 6, stroke="#000", stroke_width=0.8)
+            self.text(x2, y2 + 8, label_b, font_size=fs, font_weight="bold",
+                      font_family="Courier New", text_anchor="middle")
+            dx2 = -6 if arrow_side_b == "left" else 6
+            self.line(x2, y2, x2 + dx2, y2 - 6, stroke="#000", stroke_width=0.8)
+            self.line(x2, y2, x2 + dx2, y2 + 6, stroke="#000", stroke_width=0.8)
+        else:
+            self.text(x1, y1 - 8, label_a, font_size=fs, font_weight="bold",
+                      font_family="Courier New", text_anchor="middle")
+            self.line(x1, y1 - 5, x1 + 6, y1, stroke="#000", stroke_width=0.8)
+            self.line(x1, y1 - 5, x1 - 6, y1, stroke="#000", stroke_width=0.8)
+            self.text(x2, y2 - 8, label_b, font_size=fs, font_weight="bold",
+                      font_family="Courier New", text_anchor="middle")
+            self.line(x2, y2 - 5, x2 + 6, y2, stroke="#000", stroke_width=0.8)
+            self.line(x2, y2 - 5, x2 - 6, y2, stroke="#000", stroke_width=0.8)
+
     def leader(self, x, y, text, direction="right", offset=10, font_size=None):
         fs = font_size or FONTS.leader
         if direction == "right":
@@ -197,8 +222,11 @@ def generate_satellite_orthographic(spec=None, sat_driver_key="BOMBER6-100-4") -
         f'Woofer 6" ({DRIVERS[sat_driver_key].name})',
         text_anchor="middle",
     )
-    front.section_mark(cx + p, p, "A")
-    front.section_mark(cx + p + 30, p, "B")
+    # Corte A-A: linha vertical no centro (longitudinal / perfil)
+    front.cutting_plane_line(cx + p, p, cx + p, s.height + p, "A", "A", arrow_side_a="right", arrow_side_b="right")
+    # Corte B-B: linha horizontal no 1/3 inferior (atravessa a travessa inferior)
+    bb_y = s.height - int(s.internal_height / 3)
+    front.cutting_plane_line(p, bb_y + p, s.width + p, bb_y + p, "B", "B")
     front.note(5, s.height + p + 34, "Corte A-A / B-B: ver SAT-003", font_size=FONTS.note, fill="#666")
     front.note(5, s.height + p + 52, "Usinagem frente: ver SAT-004", font_size=FONTS.note, fill="#666")
     front.note(5, s.height + p + 70, "Travessa: ver SAT-005", font_size=FONTS.note, fill="#666")
@@ -269,8 +297,10 @@ def generate_subwoofer_orthographic(spec=None) -> dict[str, OrthoView]:
         font_size=FONTS.note,
         fill="#666",
     )
-    front.section_mark(s.driver_left_x + p, p, "A")
-    front.section_mark(s.width + p, cy, "B")
+    # Corte A-A: linha vertical no centro do driver esquerdo (longitudinal)
+    front.cutting_plane_line(s.driver_left_x + p, p, s.driver_left_x + p, s.height + p, "A", "A", arrow_side_a="right", arrow_side_b="right")
+    # Corte B-B: linha horizontal no centro dos drivers
+    front.cutting_plane_line(p, cy, s.width + p, cy, "B", "B")
     front.note(5, s.height + p + 112, "Corte A-A / B-B: ver SUB-003", font_size=FONTS.note, fill="#666")
     front.note(5, s.height + p + 130, "Usinagem frente: ver SUB-004", font_size=FONTS.note, fill="#666")
     front.note(5, s.height + p + 148, "Travessas: ver SUB-005", font_size=FONTS.note, fill="#666")
