@@ -201,7 +201,7 @@ def home():
                     ]
                     with ui.row().classes("w-full gap-3 flex-wrap"):
                         for label, value, icon_name in info_cards:
-                            with ui.card().props("flat bordered").classes("q-pa-sm").style("width:160px; flex-shrink:0"):
+                            with ui.card().props("flat bordered").classes("q-pa-sm").style("width:180px; flex-shrink:0"):
                                 with ui.row().classes("items-center gap-1 q-mb-xs"):
                                     ui.icon(icon_name, size="16px").classes("text-gray-400")
                                     ui.label(label).classes("text-xs text-gray-500")
@@ -218,7 +218,7 @@ def home():
                         ("info", "Info Técnica", "info", "secondary", "Exibe resumo técnico no log: dimensões, volumes, pesos e curvas de resposta."),
                         (None, "Abrir Saída", "folder_open", "grey", "Abre a pasta de saída no explorador de arquivos."),
                     ]:
-                        with ui.card().props("flat bordered").classes("q-pa-md").style("width:240px; flex-shrink:0"):
+                        with ui.card().props("flat bordered").classes("q-pa-md").style("width:260px; flex-shrink:0"):
                             with ui.row().classes("items-center gap-2 q-mb-xs"):
                                 ui.icon(icon, size="20px").classes(f"text-{color}")
                                 ui.label(label).classes("text-sm font-bold")
