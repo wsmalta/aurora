@@ -1473,6 +1473,19 @@ def _tab_vistas(style, p_ref, action_reg):
                         .on("change", lambda e: setattr(style, "show_centerlines", e.value) or _update_preview())
                     ui.checkbox("Mostrar notas", value=style.show_notes) \
                         .on("change", lambda e: setattr(style, "show_notes", e.value) or _update_preview())
+                with ui.expansion("Texto (data-text-id)", icon="text_fields", group="config").classes("w-full"):
+                    ov = style.text_overrides
+                    def _fs_input(tid, label, default_fs):
+                        cur = ov.get(tid, {}).get("font_size", default_fs)
+                        def _on_change(e, _tid=tid, _default=default_fs):
+                            if _tid not in ov:
+                                ov[_tid] = {}
+                            ov[_tid]["font_size"] = float(e.value)
+                            _update_preview()
+                        ui.input(label, value=str(cur)).props("outlined dense type=number step=0.5 min=2 max=48") \
+                            .on("blur", _on_change)
+                    _fs_input("title", "Título (pt)", 6)
+                    _fs_input("view_label_front", "View Label (pt)", 9)
         d.open()
 
     def _reset_defaults():
@@ -1509,6 +1522,7 @@ def _tab_cortes(style, p_ref, action_reg):
     from drawings.sections import generate_satellite_sections, generate_subwoofer_sections
     preview = [None]
     cab_type = "sat"
+    text_mode = [False]
 
     def _gen_sections():
         p = get_profile()
@@ -1525,7 +1539,7 @@ def _tab_cortes(style, p_ref, action_reg):
         if preview[0] is not None:
             preview[0].clear()
             with preview[0]:
-                ui.html(_preview_svg_with_zoom(svg))
+                ui.html(_preview_svg_with_zoom(svg, text_mode=text_mode[0]))
 
     def _save():
         p = p_ref[0]
@@ -1573,6 +1587,20 @@ def _tab_cortes(style, p_ref, action_reg):
                     ui.color_picker(value=style.dimension_color) \
                         .on("change", lambda e: setattr(style, "dimension_color", e.value) or _update_preview()) \
                         .props("flat dense").classes("w-full")
+                with ui.expansion("Texto (data-text-id)", icon="text_fields", group="config").classes("w-full"):
+                    ov = style.text_overrides
+                    def _fs_input(tid, label, default_fs):
+                        cur = ov.get(tid, {}).get("font_size", default_fs)
+                        def _on_change(e, _tid=tid, _default=default_fs):
+                            if _tid not in ov:
+                                ov[_tid] = {}
+                            ov[_tid]["font_size"] = float(e.value)
+                            _update_preview()
+                        ui.input(label, value=str(cur)).props("outlined dense type=number step=0.5 min=2 max=48") \
+                            .on("blur", _on_change)
+                    _fs_input("title", "Título (pt)", 6)
+                    _fs_input("section_label_A-A", "Label Corte A-A (pt)", 9)
+                    _fs_input("section_label_B-B", "Label Corte B-B (pt)", 9)
 
         d.open()
     def _reset_defaults():
@@ -1586,6 +1614,43 @@ def _tab_cortes(style, p_ref, action_reg):
     action_reg["perfil"] = _save
     action_reg["reset"] = _reset_defaults
     action_reg["svg"] = _export_svg
+
+    def _on_text_action_cortes(data: str):
+        if not data:
+            return
+        try:
+            import json
+            msg = json.loads(data)
+            tid = msg.get("tid", "")
+            action = msg.get("action", "")
+            overrides = style.text_overrides
+            if tid not in overrides:
+                overrides[tid] = {}
+            if action == "resize":
+                new_fs = float(msg.get("font_size", 7))
+                overrides[tid]["font_size"] = new_fs
+                _update_preview()
+            elif action == "move":
+                overrides[tid]["dx"] = overrides[tid].get("dx", 0) + float(msg.get("dx", 0))
+                overrides[tid]["dy"] = overrides[tid].get("dy", 0) + float(msg.get("dy", 0))
+                _update_preview()
+        except Exception as e:
+            print(f"[text-cortes] erro: {e}")
+
+    def _toggle_text_mode_cortes():
+        text_mode[0] = not text_mode[0]
+        val = "true" if text_mode[0] else "false"
+        ui.run_javascript(f"_setTextMode({val}); var tb = document.querySelector('.text-mode-btn'); if(tb) tb.classList.toggle('text-mode-active');")
+        _update_preview()
+    action_reg["texto"] = _toggle_text_mode_cortes
+
+    client_id = ui.context.client.id
+    _text_action_handlers[client_id] = _on_text_action_cortes
+
+    def _process_queue_cortes():
+        for item in _text_action_queue.pop(client_id, []):
+            _on_text_action_cortes(item)
+    ui.timer(0.1, _process_queue_cortes)
 
     with ui.column().classes("w-full flex-1 gap-3"):
         ui.label("Preview Cortes").classes("text-xs text-gray-400")
@@ -1601,6 +1666,7 @@ def _tab_explodida(style, p_ref, action_reg):
     from drawings.exploded import generate_satellite_exploded, generate_subwoofer_exploded
     preview = [None]
     cab_type = "sat"
+    text_mode = [False]
 
     def _gen_exploded():
         p = get_profile()
@@ -1617,7 +1683,7 @@ def _tab_explodida(style, p_ref, action_reg):
         if preview[0] is not None:
             preview[0].clear()
             with preview[0]:
-                ui.html(_preview_svg_with_zoom(svg))
+                ui.html(_preview_svg_with_zoom(svg, text_mode=text_mode[0]))
 
     def _save():
         p = p_ref[0]
@@ -1661,6 +1727,18 @@ def _tab_explodida(style, p_ref, action_reg):
                     ui.color_picker(value=style.balloon_fill) \
                         .on("change", lambda e: setattr(style, "balloon_fill", e.value) or _update_preview()) \
                         .props("flat dense").classes("w-full")
+                with ui.expansion("Texto (data-text-id)", icon="text_fields", group="config").classes("w-full"):
+                    ov = style.text_overrides
+                    def _fs_input(tid, label, default_fs):
+                        cur = ov.get(tid, {}).get("font_size", default_fs)
+                        def _on_change(e, _tid=tid, _default=default_fs):
+                            if _tid not in ov:
+                                ov[_tid] = {}
+                            ov[_tid]["font_size"] = float(e.value)
+                            _update_preview()
+                        ui.input(label, value=str(cur)).props("outlined dense type=number step=0.5 min=2 max=48") \
+                            .on("blur", _on_change)
+                    _fs_input("title", "Título (pt)", 6)
 
         d.open()
     def _reset_defaults():
@@ -1674,6 +1752,43 @@ def _tab_explodida(style, p_ref, action_reg):
     action_reg["perfil"] = _save
     action_reg["reset"] = _reset_defaults
     action_reg["svg"] = _export_svg
+
+    def _on_text_action_explodida(data: str):
+        if not data:
+            return
+        try:
+            import json
+            msg = json.loads(data)
+            tid = msg.get("tid", "")
+            action = msg.get("action", "")
+            overrides = style.text_overrides
+            if tid not in overrides:
+                overrides[tid] = {}
+            if action == "resize":
+                new_fs = float(msg.get("font_size", 7))
+                overrides[tid]["font_size"] = new_fs
+                _update_preview()
+            elif action == "move":
+                overrides[tid]["dx"] = overrides[tid].get("dx", 0) + float(msg.get("dx", 0))
+                overrides[tid]["dy"] = overrides[tid].get("dy", 0) + float(msg.get("dy", 0))
+                _update_preview()
+        except Exception as e:
+            print(f"[text-explodida] erro: {e}")
+
+    def _toggle_text_mode_explodida():
+        text_mode[0] = not text_mode[0]
+        val = "true" if text_mode[0] else "false"
+        ui.run_javascript(f"_setTextMode({val}); var tb = document.querySelector('.text-mode-btn'); if(tb) tb.classList.toggle('text-mode-active');")
+        _update_preview()
+    action_reg["texto"] = _toggle_text_mode_explodida
+
+    client_id = ui.context.client.id
+    _text_action_handlers[client_id] = _on_text_action_explodida
+
+    def _process_queue_explodida():
+        for item in _text_action_queue.pop(client_id, []):
+            _on_text_action_explodida(item)
+    ui.timer(0.1, _process_queue_explodida)
 
     with ui.column().classes("w-full flex-1 gap-3"):
         ui.label("Preview Vista Explodida").classes("text-xs text-gray-400")

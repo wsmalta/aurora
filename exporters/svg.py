@@ -106,7 +106,12 @@ def _render_element(elem) -> str:
             if est_w > max_width:
                 props["textLength"] = f"{max_width:.0f}"
                 props["lengthAdjust"] = "spacing"
-        attr = " ".join(f'{k.replace("_", "-")}="{v}"' for k, v in props.items())
+        data_attrs = ""
+        if "data_text_id" in p:
+            data_attrs += f' data-text-id="{p["data_text_id"]}"'
+        if "data_text_prop" in p:
+            data_attrs += f' data-text-prop="{p["data_text_prop"]}"'
+        attr = " ".join(f'{k.replace("_", "-")}="{v}"' for k, v in props.items()) + data_attrs
         text = p["text"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         return f'  <text {attr}>{text}</text>\n'
     elif t == "hatch":
@@ -308,21 +313,30 @@ def svg_from_ortho(
     total_w = pad + fw + gap + max(sw, rw) + pad
     total_h = 36 + max(fh, sh) + gap + max(th, rh) + pad
 
+    ov = getattr(s, 'text_overrides', {})
     lines = [_svg_header(total_w, total_h), _svg_styles(), _arrow_defs()]
     if title:
+        t_ov = ov.get("title", {})
+        t_x = total_w / 2 + t_ov.get("dx", 0)
+        t_y = y_title + t_ov.get("dy", 0)
+        t_fs = t_ov.get("font_size", _SVG_FONTS.title.font_size)
         lines.append(
-            f'  <text x="{total_w / 2}" y="{y_title}" text-anchor="middle" '
-            f'font-family="{s.font_family}" font-size="{_SVG_FONTS.title.font_size}" '
-            f'font-weight="bold">{title}</text>\n'
+            f'  <text x="{t_x}" y="{t_y}" text-anchor="middle" '
+            f'font-family="{s.font_family}" font-size="{t_fs}" '
+            f'font-weight="bold" data-text-id="title">{title}</text>\n'
         )
 
     for name, ox, oy in layout:
         view = views[name]
+        v_ov = ov.get(f"view_label_{name}", {})
+        v_x = view.width / 2 + v_ov.get("dx", 0)
+        v_y = s.view_label_y + v_ov.get("dy", 0)
+        v_fs = v_ov.get("font_size", _SVG_FONTS.view_label)
         lines.append(f'  <g transform="translate({ox:.1f}, {oy:.1f})">\n')
         lines.append(
-            f'    <text x="{view.width / 2}" y="{s.view_label_y}" text-anchor="middle" '
-            f'font-family="{s.font_family}" font-size="{_SVG_FONTS.view_label}" '
-            f'font-weight="bold">{view.name}</text>\n'
+            f'    <text x="{v_x}" y="{v_y}" text-anchor="middle" '
+            f'font-family="{s.font_family}" font-size="{v_fs}" '
+            f'font-weight="bold" data-text-id="view_label_{name}">{view.name}</text>\n'
         )
         for elem in view.elements:
             lines.append("    " + _render_element(elem))
@@ -348,23 +362,32 @@ def svg_from_section(
     total_w = cols * (max_w + spacing) + pad
     total_h = rows_v * (max_h + spacing) + 40
 
+    ov = getattr(s, 'text_overrides', {})
     lines = [_svg_header(total_w, total_h), _svg_styles(), _arrow_defs()]
     if title:
+        t_ov = ov.get("title", {})
+        t_x = total_w / 2 + t_ov.get("dx", 0)
+        t_y = s.title_y + t_ov.get("dy", 0)
+        t_fs = t_ov.get("font_size", _SVG_FONTS.title.font_size)
         lines.append(
-            f'  <text x="{total_w / 2}" y="{s.title_y}" text-anchor="middle" '
-            f'font-family="{s.font_family}" font-size="{_SVG_FONTS.title.font_size}" '
-            f'font-weight="bold">{title}</text>\n'
+            f'  <text x="{t_x}" y="{t_y}" text-anchor="middle" '
+            f'font-family="{s.font_family}" font-size="{t_fs}" '
+            f'font-weight="bold" data-text-id="title">{title}</text>\n'
         )
 
     y_offset = s.title_y + abs(s.view_label_y) + 10
     x_offset = pad
     col = 0
     for name, view in sections.items():
+        v_ov = ov.get(f"section_label_{name}", {})
+        v_x = view.width / 2 + v_ov.get("dx", 0)
+        v_y = s.view_label_y + v_ov.get("dy", 0)
+        v_fs = v_ov.get("font_size", _SVG_FONTS.view_label)
         lines.append(f'  <g transform="translate({x_offset}, {y_offset})">\n')
         lines.append(
-            f'    <text x="{view.width / 2}" y="{s.view_label_y}" text-anchor="middle" '
-            f'font-family="{s.font_family}" font-size="{_SVG_FONTS.view_label}" '
-            f'font-weight="bold">{view.name}</text>\n'
+            f'    <text x="{v_x}" y="{v_y}" text-anchor="middle" '
+            f'font-family="{s.font_family}" font-size="{v_fs}" '
+            f'font-weight="bold" data-text-id="section_label_{name}">{view.name}</text>\n'
         )
         for elem in view.elements:
             lines.append("    " + _render_element(elem))
@@ -387,15 +410,20 @@ def svg_from_exploded(
     style: Optional[ExplodedStyle] = None,
 ) -> str:
     s = style or ExplodedStyle()
+    ov = getattr(s, 'text_overrides', {})
     off = s.pad
     w = ev.width + off * 2
     h = ev.height + off * 2 + 10
     lines = [_svg_header(w, h), _svg_styles(), _arrow_defs()]
     if title:
+        t_ov = ov.get("title", {})
+        t_x = w / 2 + t_ov.get("dx", 0)
+        t_y = s.title_y + t_ov.get("dy", 0)
+        t_fs = t_ov.get("font_size", _SVG_FONTS.title.font_size)
         lines.append(
-            f'  <text x="{w / 2}" y="{s.title_y}" text-anchor="middle" '
-            f'font-family="{s.font_family}" font-size="{_SVG_FONTS.title.font_size}" '
-            f'font-weight="bold">{title}</text>\n'
+            f'  <text x="{t_x}" y="{t_y}" text-anchor="middle" '
+            f'font-family="{s.font_family}" font-size="{t_fs}" '
+            f'font-weight="bold" data-text-id="title">{title}</text>\n'
         )
     lines.append(f'  <g transform="translate({off}, {off + 6})">\n')
     for elem in ev.elements:

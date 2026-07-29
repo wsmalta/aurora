@@ -107,8 +107,10 @@ class SectionStyle(BaseDrawingStyle):
     spacing: float = 40
     pad: float = 20
     columns: int = 2
+    min_width: float = 100
     title_y: float = 18
     view_label_y: float = -14
+    text_overrides: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -117,6 +119,7 @@ class ExplodedStyle(BaseDrawingStyle):
     balloon_radius: float = 7
     balloon_fill: str = "#f5e6a3"
     title_y: float = 16
+    text_overrides: dict = field(default_factory=dict)
 
 
 @dataclass
