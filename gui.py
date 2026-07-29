@@ -232,24 +232,6 @@ def generate():
         _sidebar()
         with ui.column().classes("flex-1 p-6 gap-4"):
 
-            # Exportação em lote
-            with ui.card().props("flat bordered").classes("w-full"):
-                with ui.row().classes("items-start gap-4 flex-wrap"):
-                    with ui.column().classes("flex-1 gap-1"):
-                        ui.label("Exportar Tudo em Lote").classes("text-base font-bold")
-                        ui.label(
-                            "Executa todos os geradores de uma vez para o perfil selecionado, "
-                            "produzindo SVG, PDF, DXF, PNG, BOM e relatórios técnicos completos "
-                            "em output/satelites, output/subwoofer, output/general e output/combinado."
-                        ).classes("text-sm text-gray-400")
-                    with ui.column().classes("gap-2 items-start"):
-                        profile_select = ui.select(profile_names, value=pname, label="Perfil")\
-                            .props("outlined dense").classes("w-[200px]")
-                        def batch_export():
-                            run_command("all", profile_select.value or pname)
-                        ui.button("Exportar Tudo", on_click=batch_export,
-                                  icon="playlist_play").props("color=positive unelevated").classes("w-[200px]")
-
             # Comandos individuais
             for section_title, commands in sections:
                 with ui.card().props("flat bordered").classes("w-full"):
