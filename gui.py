@@ -1362,17 +1362,16 @@ def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refre
     _update_preview()
 
 
-def _tab_vistas(style, p_ref, action_reg):
+def _tab_vistas(style, p_ref, action_reg, cab_type_ref):
     from drawings.config import OrthoStyle, FONT_CHOICES, PAGE_DIMENSIONS
     from exporters.svg import svg_from_ortho, write_svg
     from drawings.orthographic import generate_satellite_orthographic, generate_subwoofer_orthographic
     preview = [None]
-    cab_type = "sat"
     text_mode = [False]
 
     def _gen_ortho():
         p = get_profile()
-        if cab_type == "sat":
+        if cab_type_ref[0] == "sat":
             specs = build_satellite_spec(p)
             return generate_satellite_orthographic(specs, p.satellite_driver)
         else:
@@ -1443,11 +1442,6 @@ def _tab_vistas(style, p_ref, action_reg):
         out.write_text(svg, encoding="utf-8")
         ui.notify("SVG exportado", type="positive")
 
-    def _switch_cab_type(name):
-        nonlocal cab_type
-        cab_type = "sub" if name == "Subwoofer" else "sat"
-        _update_preview()
-
     _cfg_dialog = [None]
 
     def _open_config():
@@ -1516,17 +1510,16 @@ def _tab_vistas(style, p_ref, action_reg):
     _update_preview()
 
 
-def _tab_cortes(style, p_ref, action_reg):
+def _tab_cortes(style, p_ref, action_reg, cab_type_ref):
     from drawings.config import SectionStyle, FONT_CHOICES, PAGE_DIMENSIONS
     from exporters.svg import svg_from_section
     from drawings.sections import generate_satellite_sections, generate_subwoofer_sections
     preview = [None]
-    cab_type = "sat"
     text_mode = [False]
 
     def _gen_sections():
         p = get_profile()
-        if cab_type == "sat":
+        if cab_type_ref[0] == "sat":
             specs = build_satellite_spec(p)
             return generate_satellite_sections(specs, p.satellite_driver)
         else:
@@ -1555,11 +1548,6 @@ def _tab_cortes(style, p_ref, action_reg):
         svg = svg_from_section(sections, "EXPORTADO — CORTES", style=style)
         out.write_text(svg, encoding="utf-8")
         ui.notify("SVG exportado", type="positive")
-
-    def _switch_cab_type(name):
-        nonlocal cab_type
-        cab_type = "sub" if name == "Subwoofer" else "sat"
-        _update_preview()
 
     _cfg_dialog = [None]
 
@@ -1660,17 +1648,16 @@ def _tab_cortes(style, p_ref, action_reg):
     _update_preview()
 
 
-def _tab_explodida(style, p_ref, action_reg):
+def _tab_explodida(style, p_ref, action_reg, cab_type_ref):
     from drawings.config import ExplodedStyle, FONT_CHOICES, PAGE_DIMENSIONS
     from exporters.svg import svg_from_exploded
     from drawings.exploded import generate_satellite_exploded, generate_subwoofer_exploded
     preview = [None]
-    cab_type = "sat"
     text_mode = [False]
 
     def _gen_exploded():
         p = get_profile()
-        if cab_type == "sat":
+        if cab_type_ref[0] == "sat":
             specs = build_satellite_spec(p)
             return generate_satellite_exploded(specs)
         else:
@@ -1699,11 +1686,6 @@ def _tab_explodida(style, p_ref, action_reg):
         svg = svg_from_exploded(ev, "EXPORTADO — VISTA EXPLODIDA", style=style)
         out.write_text(svg, encoding="utf-8")
         ui.notify("SVG exportado", type="positive")
-
-    def _switch_cab_type(name):
-        nonlocal cab_type
-        cab_type = "sub" if name == "Subwoofer" else "sat"
-        _update_preview()
 
     _cfg_dialog = [None]
 
@@ -1890,6 +1872,7 @@ def configure_page():
     plan_ref = [None]
     p_ref = [p]
     cabinet_label = ["Satélite S-165"]
+    cab_type_ref = ["sat"]
     cab_labels = {"sat": "Satélite S-165", "sub": "Subwoofer Dual 10", "sistema": "Sistema 2.1"}
     _status_labels = {}
     _preview_updaters = []
@@ -2048,12 +2031,16 @@ def configure_page():
                             with ui.row().classes("items-center gap-1 no-wrap"):
                                 ui.icon("dashboard", size="12px").classes("text-gray-400")
                                 ui.label("Tipo").classes("text-xs text-gray-400")
+                            def _switch_cab(e):
+                                cab = {v: k for k, v in cab_labels.items()}[e.value]
+                                cab_type_ref[0] = cab
+                                cabinet_label[0] = e.value
+                                _gen_plan(cab)
+                                _update_status_bar()
+                                if refresh_preview[0]:
+                                    refresh_preview[0]()
                             ui.select(list(cab_labels.values()), value=cabinet_label[0],
-                                       on_change=lambda e: (
-                                           _gen_plan({v: k for k, v in cab_labels.items()}[e.value]),
-                                           refresh_preview[0]() if refresh_preview[0] else None,
-                                           ui.run_javascript("confViewerZoom(1)") if refresh_preview[0] else None
-                                       ),
+                                       on_change=_switch_cab,
                                        ).props("borderless dense").classes("status-select text-xs font-bold")
                     with ui.card().props("flat bordered dense").classes("status-card q-pa-xs q-px-sm"):
                         with ui.column().classes("gap-0 no-wrap items-start"):
@@ -2085,11 +2072,11 @@ def configure_page():
                 with ui.tab_panel("Corte"):
                     _tab_corte(plan_ref, cutplan_style, p_ref, actions["Corte"], on_cabinet_change=_gen_plan, refresh_preview=refresh_preview)
                 with ui.tab_panel("Vistas"):
-                    _tab_vistas(ortho_style, p_ref, actions["Vistas"])
+                    _tab_vistas(ortho_style, p_ref, actions["Vistas"], cab_type_ref)
                 with ui.tab_panel("Cortes"):
-                    _tab_cortes(section_style, p_ref, actions["Cortes"])
+                    _tab_cortes(section_style, p_ref, actions["Cortes"], cab_type_ref)
                 with ui.tab_panel("Explodida"):
-                    _tab_explodida(exploded_style, p_ref, actions["Explodida"])
+                    _tab_explodida(exploded_style, p_ref, actions["Explodida"], cab_type_ref)
                 with ui.tab_panel("Técnico"):
                     _tab_tecnico(technical_style, p_ref, actions["Técnico"])
 
