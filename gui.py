@@ -140,6 +140,11 @@ def _load_profile(name: str):
     current_profile = load_profile(profile_path(name))
 
 
+def _change_profile(name: str):
+    global current_profile_name
+    current_profile_name = name
+
+
 def run_command(cmd: str, profile_name: str = None):
     import threading
     log(f"$ py aurora.py {cmd}" + (f" --profile {profile_name}" if profile_name else ""))
@@ -203,8 +208,6 @@ def home():
 @ui.page("/generate")
 def generate():
     _header("AuroraCAD — Gerar Documentos")
-    pname = current_profile_name
-    profile_names = _refresh_profile_list()
 
     # Definição detalhada de cada comando
     sections = [
@@ -232,18 +235,6 @@ def generate():
         _sidebar()
         with ui.column().classes("flex-1 p-6 gap-4"):
 
-            # Seletor de perfil
-            with ui.card().props("flat bordered").classes("w-full"):
-                with ui.row().classes("items-center gap-4 flex-wrap"):
-                    ui.icon("badge", size="20px").classes("text-primary")
-                    ui.label("Perfil ativo:").classes("text-sm text-gray-500")
-                    def _change_profile(name):
-                        global current_profile_name
-                        current_profile_name = name
-                    profile_select = ui.select(profile_names, value=pname, label="Perfil",
-                                               on_change=lambda e: _change_profile(e.value))\
-                        .props("outlined dense").classes("w-[250px]")
-
             # Comandos individuais
             for section_title, commands in sections:
                 with ui.card().props("flat bordered").classes("w-full"):
@@ -256,7 +247,7 @@ def generate():
                                     ui.label(label).classes("text-sm font-bold")
                                 ui.label(description).classes("text-xs text-gray-400 q-mb-sm")\
                                     .style("min-height:3.5rem; line-height:1.4")
-                                ui.button("Executar", on_click=lambda c=cmd: run_command(c, profile_select.value or pname),
+                                ui.button("Executar", on_click=lambda c=cmd: run_command(c, current_profile_name or "default"),
                                           icon="play_arrow").props(f"color={color} unelevated size=sm").classes("w-full")
 
             _log_section()
@@ -2116,15 +2107,18 @@ def _progress_indicator():
     return spinner
 
 def _header(title: str):
+    profile_names = _refresh_profile_list()
+    pname = current_profile_name or "default"
     with ui.header(elevated=True).classes("items-center justify-between q-px-md"):
         with ui.row().classes("items-center gap-2"):
             ui.icon("graphic_eq", size="28px").classes("text-primary")
             ui.label(title).classes("text-base font-bold")
         ui.space()
         with ui.row().classes("items-center gap-2"):
-            ui.icon("person", size="18px").classes("text-gray-400")
-            name = current_profile_name or "default"
-            ui.label(name).classes("text-sm header-label font-bold")
+            ui.icon("badge", size="18px").classes("text-gray-400")
+            ui.select(profile_names, value=pname, label="Perfil",
+                      on_change=lambda e: _change_profile(e.value))\
+                .props("outlined dense options-dense").classes("w-[180px] header-profile-select")
 
 
 def _sidebar(dark_toggle=None):
