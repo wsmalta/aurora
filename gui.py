@@ -1786,71 +1786,6 @@ def _tab_explodida(style, p_ref, action_reg, cab_type_ref, preview_updaters=None
     _update_preview()
 
 
-def _tab_tecnico(style, p_ref, action_reg):
-    from drawings.config import TechnicalStyle, FONT_CHOICES
-
-    def _save():
-        p = p_ref[0]
-        p.technical_style = TechnicalStyle(**asdict(style))
-        name = current_profile_name or "default"
-        save_profile(p, profile_path(name))
-        ui.notify("Estilo salvo no perfil!", type="positive")
-
-    _cfg_dialog = [None]
-
-    def _open_config():
-        d = ui.dialog()
-        _cfg_dialog[0] = d
-        with d, ui.card().props("flat bordered").classes("min-w-[400px] max-h-[80vh] overflow-y-auto"):
-            with ui.column().classes("w-full gap-4"):
-                with ui.expansion("Margem", icon="space_bar", group="config").classes("w-full"):
-                    ui.input("Margem", value=str(style.margin)).props("outlined dense type=number step=1") \
-                        .on("blur", lambda e: setattr(style, "margin", float(e.value)))
-
-                with ui.expansion("Aparência", icon="palette", group="config").classes("w-full"):
-                    ui.label("Aparência").classes("text-base font-bold q-mb-sm")
-                    ui.select(FONT_CHOICES, value=style.font_family,
-                              on_change=lambda e: setattr(style, "font_family", e.value),
-                              label="Fonte").props("outlined").classes("w-full")
-                    ui.color_picker(value=style.section_bg) \
-                        .on("change", lambda e: setattr(style, "section_bg", e.value)).props("flat dense") \
-                        .classes("w-full")
-                    ui.color_picker(value=style.section_text) \
-                        .on("change", lambda e: setattr(style, "section_text", e.value)).props("flat dense") \
-                        .classes("w-full")
-                    ui.color_picker(value=style.table_header_bg) \
-                        .on("change", lambda e: setattr(style, "table_header_bg", e.value)).props("flat dense") \
-                        .classes("w-full")
-                    ui.color_picker(value=style.body_text) \
-                        .on("change", lambda e: setattr(style, "body_text", e.value)).props("flat dense") \
-                        .classes("w-full")
-                    ui.color_picker(value=style.cover_banner) \
-                        .on("change", lambda e: setattr(style, "cover_banner", e.value)).props("flat dense") \
-                        .classes("w-full")
-
-        d.open()
-    def _reset_defaults():
-        defaults = TechnicalStyle()
-        for k in TechnicalStyle.__dataclass_fields__:
-            setattr(style, k, getattr(defaults, k))
-
-    action_reg["config"] = _open_config
-    action_reg["reset"] = _reset_defaults
-    action_reg["perfil"] = _save
-
-    with ui.column().classes("w-full flex-1 gap-4"):
-        ui.label("Configuração de Estilo Técnico").classes("text-base font-bold")
-        ui.label("As configurações abaixo afetam a aparência dos documentos técnicos (MEM, GEN, capas).").classes("text-sm text-gray-500")
-        with ui.card().props("flat bordered").classes("w-full q-pa-md"):
-            with ui.column().classes("gap-2"):
-                ui.label("Fonte: " + style.font_family.split(",")[0]).classes("text-sm")
-                ui.label("Cor do banner: " + style.cover_banner).classes("text-sm")
-                ui.label("Cor do texto: " + style.body_text).classes("text-sm")
-                ui.label("Fundo da seção: " + style.section_bg).classes("text-sm")
-                ui.label("Margem: " + str(style.margin) + " mm").classes("text-sm")
-        ui.label("Use o botão CONFIG na barra para alterar as cores e fontes.").classes("text-xs text-gray-400 italic")
-
-
 @ui.page("/configure")
 def configure_page():
     from nicegui import app
@@ -1868,7 +1803,7 @@ def configure_page():
     from dataclasses import asdict
     from drawings.config import (
         CutPlanStyle, OrthoStyle, SectionStyle, ExplodedStyle,
-        TechnicalStyle, COLOR_SCHEMES, PAGE_DIMENSIONS,
+        COLOR_SCHEMES, PAGE_DIMENSIONS,
     )
     from cut_plan.optimizer import optimize, plan_to_png, plan_to_pdf_visual
     from models.satellite import SatelliteCabinet
@@ -1881,7 +1816,6 @@ def configure_page():
     ortho_style = OrthoStyle(**asdict(p.ortho_style))
     section_style = SectionStyle(**asdict(p.section_style))
     exploded_style = ExplodedStyle(**asdict(p.exploded_style))
-    technical_style = TechnicalStyle(**asdict(p.technical_style))
 
     plan = None
     plan_ref = [None]
@@ -1938,7 +1872,7 @@ def configure_page():
 
     _gen_plan("sat")
 
-    actions = {"Corte": {}, "Vistas": {}, "Cortes": {}, "Explodida": {}, "Técnico": {}}
+    actions = {"Corte": {}, "Vistas": {}, "Cortes": {}, "Explodida": {}}
     current_tab = ["Corte"]
 
     def _call(name):
@@ -1974,7 +1908,6 @@ def configure_page():
                 ("Vistas",    "visibility",   "Vistas ortográficas"),
                 ("Cortes",    "call_split",   "Cortes transversais"),
                 ("Explodida", "open_in_full", "Vista explodida"),
-                ("Técnico",   "description",  "Técnico"),
             ]
             active_tab_ref = [current_tab[0]]
             manual_btn_ref = [None]
@@ -2092,8 +2025,6 @@ def configure_page():
                     _tab_cortes(section_style, p_ref, actions["Cortes"], cab_type_ref, preview_updaters=_preview_updaters)
                 with ui.tab_panel("Explodida"):
                     _tab_explodida(exploded_style, p_ref, actions["Explodida"], cab_type_ref, preview_updaters=_preview_updaters)
-                with ui.tab_panel("Técnico"):
-                    _tab_tecnico(technical_style, p_ref, actions["Técnico"])
 
 
 # ── Viewer ───────────────────────────────────────────────────────────────────
@@ -2141,7 +2072,6 @@ document.addEventListener('mouseup', function() { viewerState.dragging = false; 
 """
 
 
-@ui.page("/viewer")
 @ui.page("/viewer")
 def viewer_page():
     _header("AuroraCAD — Visualizar")
