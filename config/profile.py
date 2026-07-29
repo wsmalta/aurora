@@ -19,6 +19,7 @@ from acoustic.calculator import DRIVERS
 from acoustic.driver_db import load_all_specs
 from core.material import MDF_ULTRA
 from drawings.config import CutPlanStyle, DrawingConfig, OrthoStyle, SectionStyle, ExplodedStyle, TechnicalStyle
+from config.system_topology import SystemTopology, SpeakerPosition, get_topology, list_topologies
 
 
 @dataclass
@@ -60,7 +61,14 @@ class ProjectProfile:
     # Room
     room: RoomConfig = field(default_factory=RoomConfig)
 
-    # Drivers
+    # Topology
+    topology: str = "2.1"
+    drivers: dict[str, str] = field(default_factory=lambda: {
+        "Front L/R": "BOMBER6-100-4",
+        "Subwoofer": "BOMBER10-4",
+    })
+
+    # Drivers (legacy — kept for backward compat, migrated to drivers dict)
     satellite_driver: str = "BOMBER6-100-4"
     subwoofer_driver: str = "BOMBER10-4"
     tweeter_driver: str = "DC28F-8"
@@ -136,6 +144,24 @@ def _dict_to_profile(data: dict) -> ProjectProfile:
         data["exploded_style"] = ExplodedStyle(**data["exploded_style"])
     if isinstance(data.get("technical_style"), dict):
         data["technical_style"] = TechnicalStyle(**data["technical_style"])
+
+    # Migrate legacy topology → if no topology field, default to 2.1
+    if "topology" not in data:
+        data["topology"] = "2.1"
+
+    # Migrate legacy drivers → populate drivers dict if empty
+    if not data.get("drivers"):
+        legacy = data.get("satellite_driver", "BOMBER6-100-4")
+        legacy_sub = data.get("subwoofer_driver", "BOMBER10-4")
+        topology_name = data.get("topology", "2.1")
+        topo = get_topology(topology_name)
+        drivers = {}
+        for pos in topo.positions:
+            if pos.cab_type == "subwoofer":
+                drivers[pos.name] = legacy_sub
+            else:
+                drivers[pos.name] = legacy
+        data["drivers"] = drivers
 
     filtered = {}
     for k, v in data.items():

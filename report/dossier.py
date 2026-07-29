@@ -5,6 +5,7 @@ from typing import Optional
 from config.profile import (
     ProjectProfile, resolve_profile, build_satellite_spec, build_subwoofer_spec,
 )
+from config.builders import resolve_topology, get_driver_label
 from acoustic.calculator import sealed_box, DRIVERS
 from exporters.bom import generate_bom, format_bom_text
 from cut_plan.optimizer import optimize, report as cutplan_report, CutPlan
@@ -15,28 +16,43 @@ from models.subwoofer import SubwooferCabinet
 @dataclass
 class DossierDriver:
     model: str
-    role: str
-    type: str
+    position_name: str
+    cab_type: str
     qty: int
-    fs: float
-    qts: float
-    vas: float
-    vb: float
-    qtc: float
-    fc: float
-    f3: float
-    alignment: str
+    driver_label: str
+    fs: float = 0
+    qts: float = 0
+    vas: float = 0
+    vb: float = 0
+    qtc: float = 0
+    fc: float = 0
+    f3: float = 0
+    alignment: str = "N/A"
+    type_: str = ""
 
 
 @dataclass
 class DossierCabinet:
-    name: str
-    code: str
-    dimensions: str
-    internal_volume: float
-    weight_kg: float
-    panel_count: int
-    mdf_area_m2: float
+    position_name: str
+    cab_type: str
+    qty: int
+    driver_key: str
+    dimensions: str = ""
+    internal_volume: float = 0
+    weight_kg: float = 0
+    panel_count: int = 0
+    mdf_area_m2: float = 0
+
+
+@dataclass
+class DossierPositionSummary:
+    position_name: str
+    cab_type: str
+    qty: int
+    driver_key: str
+    driver_label: str
+    volume_l: float = 0
+    weight_kg: float = 0
 
 
 @dataclass
@@ -46,6 +62,9 @@ class ConsolidatedDossier:
     profile_name: str = ""
     goal: str = ""
     sound_signature: str = ""
+    topology_name: str = "2.1"
+    topology_label: str = "2.1 — Home Theater Básico"
+    topology_desc: str = ""
     cabinets: list[DossierCabinet] = field(default_factory=list)
     drivers: list[DossierDriver] = field(default_factory=list)
     bom_text: str = ""
@@ -59,106 +78,92 @@ def build_dossier(profile: ProjectProfile | str | None = None) -> ConsolidatedDo
     if profile is None or isinstance(profile, str):
         profile = resolve_profile(profile)
 
-    sat_spec = build_satellite_spec(profile)
-    sub_spec = build_subwoofer_spec(profile)
-
-    sat_cab = SatelliteCabinet(spec=sat_spec)
-    sub_cab = SubwooferCabinet(spec=sub_spec)
-
-    sat_bom = generate_bom(sat_cab)
-    sub_bom = generate_bom(sub_cab)
-    all_bom = sat_bom + sub_bom
-
-    bom_lines = []
-    bom_lines.append("\n═══ SATÉLITE ═══")
-    bom_lines.append(format_bom_text(sat_cab))
-    bom_lines.append("\n═══ SUBWOOFER ═══")
-    bom_lines.append(format_bom_text(sub_cab))
-    bom_text = "\n".join(bom_lines)
-
+    topo, resolved = resolve_topology(profile)
     drivers_db = DRIVERS
 
+    cabinets = []
     driver_info = []
-    sub_driver_key = profile.subwoofer_driver
-    sat_driver_key = profile.satellite_driver
-    tweeter_key = profile.tweeter_driver
+    all_cabs = []
+    bom_parts = []
 
-    sub_ts = drivers_db.get(sub_driver_key)
-    if sub_ts:
-        vb = sub_spec.internal_volume_liters_per_chamber
-        r = sealed_box(sub_ts, vb)
-        driver_info.append(DossierDriver(
-            model=sub_driver_key, role="Subwoofer",
-            type="10\"",
-            qty=2,
-            fs=sub_ts.fs, qts=sub_ts.qts, vas=sub_ts.vas,
-            vb=vb, qtc=r.qtc, fc=r.fc, f3=r.f3,
-            alignment=r.alignment,
-        ))
+    for rp in resolved:
+        cab = None
+        spec = None
+        if rp.cab_type == "satellite" and rp.spec_sat:
+            spec = rp.spec_sat
+            cab = SatelliteCabinet(spec=spec)
+        elif rp.cab_type == "subwoofer" and rp.spec_sub:
+            spec = rp.spec_sub
+            cab = SubwooferCabinet(spec=spec)
 
-    sat_ts = drivers_db.get(sat_driver_key)
-    if sat_ts:
-        vb = sat_spec.internal_volume_liters
-        r = sealed_box(sat_ts, vb)
-        driver_info.append(DossierDriver(
-            model=sat_driver_key, role="Woofer",
-            type="6.5\"",
-            qty=2,
-            fs=sat_ts.fs, qts=sat_ts.qts, vas=sat_ts.vas,
-            vb=vb, qtc=r.qtc, fc=r.fc, f3=r.f3,
-            alignment=r.alignment,
-        ))
+        if cab:
+            all_cabs.append(cab)
+            bom_rows = generate_bom(cab)
+            bom_parts.append((rp.position.name, bom_rows))
+            cabinets.append(DossierCabinet(
+                position_name=rp.position.name,
+                cab_type=rp.cab_type,
+                qty=rp.qty,
+                driver_key=rp.driver_key,
+                dimensions=f"{spec.width:.0f} × {spec.height:.0f} × {spec.depth:.0f} mm",
+                internal_volume=spec.internal_volume_liters if hasattr(spec, 'internal_volume_liters') else 0,
+                weight_kg=cab.estimate_weight_kg(),
+                panel_count=len(cab.panels),
+                mdf_area_m2=cab.total_mdf_area_m2,
+            ))
 
-    tweeter_ts = drivers_db.get(tweeter_key)
-    if tweeter_ts:
-        driver_info.append(DossierDriver(
-            model=tweeter_key, role="Tweeter",
-            type="1\"",
-            qty=2,
-            fs=tweeter_ts.fs, qts=tweeter_ts.qts, vas=tweeter_ts.vas,
-            vb=0, qtc=0, fc=0, f3=0,
-            alignment="N/A",
-        ))
+        ts = drivers_db.get(rp.driver_key)
+        if ts:
+            vb = 0
+            if spec:
+                vb = getattr(spec, 'internal_volume_liters', 0) or getattr(spec, 'internal_volume_liters_per_chamber', 0)
+            r = sealed_box(ts, vb) if vb > 0 else None
+            driver_info.append(DossierDriver(
+                model=rp.driver_key,
+                position_name=rp.position.name,
+                cab_type=rp.cab_type,
+                qty=rp.qty,
+                driver_label=get_driver_label(rp.driver_key),
+                fs=ts.fs, qts=ts.qts, vas=ts.vas,
+                vb=vb, qtc=r.qtc if r else 0,
+                fc=r.fc if r else 0, f3=r.f3 if r else 0,
+                alignment=r.alignment if r else "N/A",
+                type_=f'{ts.sd_cm2:.0f} cm²',
+            ))
 
-    cut_plan = optimize([sat_cab, sub_cab])
+    # BOM
+    bom_lines = []
+    for pos_name, rows in bom_parts:
+        bom_lines.append(f"\n═══ {pos_name} ═══")
+        for r in rows:
+            w = r.get("width", 0)
+            h = r.get("height", 0)
+            t = r.get("thickness", 0)
+            q = r.get("qty", 0)
+            bom_lines.append(f"  {r.get('code',''):6s} {r.get('name',''):20s} {w:6.0f}×{h:6.0f}×{t:.0f}  qty:{q}")
+    bom_text = "\n".join(bom_lines)
 
-    cabinets = [
-        DossierCabinet(
-            name="Satélite S-165", code="SAT",
-            dimensions=f"{sat_spec.width:.0f} × {sat_spec.height:.0f} × {sat_spec.depth:.0f} mm",
-            internal_volume=sat_spec.internal_volume_liters,
-            weight_kg=sat_cab.estimate_weight_kg(),
-            panel_count=len(sat_cab.panels),
-            mdf_area_m2=sat_cab.total_mdf_area_m2,
-        ),
-        DossierCabinet(
-            name='Subwoofer Dual 10"', code="SUB",
-            dimensions=f"{sub_spec.width:.0f} × {sub_spec.height:.0f} × {sub_spec.depth:.0f} mm",
-            internal_volume=sub_spec.internal_volume_liters_per_chamber * 2,
-            weight_kg=sub_cab.estimate_weight_kg(),
-            panel_count=len(sub_cab.panels),
-            mdf_area_m2=sub_cab.total_mdf_area_m2,
-        ),
-    ]
+    cut_plan = optimize(all_cabs) if all_cabs else None
 
     notes = []
-
     for d in driver_info:
-        if d.role == "Subwoofer" and 0.5 <= d.qtc <= 1.2:
-            pass
-        elif d.role == "Subwoofer":
-            notes.append(f"Subwoofer Qtc={d.qtc:.2f} fora da faixa ideal (0.5–1.2)")
+        if d.cab_type == "subwoofer" and d.vb > 0:
+            if not (0.5 <= d.qtc <= 1.2):
+                notes.append(f"{d.position_name}: Qtc={d.qtc:.2f} fora da faixa ideal (0.5–1.2)")
 
     return ConsolidatedDossier(
         profile_name=profile.name,
         goal=profile.goal,
         sound_signature=profile.sound_signature,
+        topology_name=topo.name,
+        topology_label=topo.label,
+        topology_desc=topo.description,
         cabinets=cabinets,
         drivers=driver_info,
         bom_text=bom_text,
-        bom_rows=all_bom,
+        bom_rows=[],
         cut_plan=cut_plan,
-        cut_plan_text=cutplan_report(cut_plan),
+        cut_plan_text=cutplan_report(cut_plan) if cut_plan else "",
         notes=notes,
     )
 
@@ -210,24 +215,28 @@ def dossier_to_pdf(d: ConsolidatedDossier, filepath: str | Path) -> None:
     c.drawCentredString(W / 2, H * 0.7 - 20, d.project_subtitle)
     c.setFont("Helvetica", 10)
     c.drawCentredString(W / 2, H * 0.7 - 40, f"Perfil: {d.profile_name}")
-    c.drawCentredString(W / 2, H * 0.7 - 55, f"Goal: {d.goal}  |  Assinatura: {d.sound_signature}")
+    c.drawCentredString(W / 2, H * 0.7 - 55, f"Topologia: {d.topology_label}")
     c.setFont("Helvetica", 8)
     c.setFillColor(HexColor("#999999"))
     c.drawCentredString(W / 2, 30 * mm, "Gerado por AuroraCAD em 2026")
     c.setFillColor(black)
 
-    # ── Page 2: Cabinets ──
+    # ── Page 2: Topology + Cabinets ──
     y = _new_page()
-    _page_header("Gabinete")
-    y -= 20
+    _page_header(f"Topologia: {d.topology_label}")
+    y -= 18
+    for label, val in [("Descrição", d.topology_desc)]:
+        y = _draw_row(label, val, y)
+    y -= 10
     for cab in d.cabinets:
         c.setFont("Helvetica-Bold", 11)
-        c.drawString(mx + 5, y, f"{cab.name} ({cab.code})")
+        c.drawString(mx + 5, y, f"{cab.position_name} ({cab.cab_type}) x{cab.qty}")
         y -= 18
         for label, val in [
+            ("Driver", cab.driver_key),
             ("Dimensões", cab.dimensions),
-            ("Volume interno", f"{cab.internal_volume:.1f} L"),
-            ("Peso estimado", f"{cab.weight_kg:.0f} kg"),
+            ("Volume", f"{cab.internal_volume:.1f} L"),
+            ("Peso", f"{cab.weight_kg:.0f} kg"),
             ("Painéis", str(cab.panel_count)),
             ("Área MDF", f"{cab.mdf_area_m2:.2f} m²"),
         ]:
@@ -236,11 +245,11 @@ def dossier_to_pdf(d: ConsolidatedDossier, filepath: str | Path) -> None:
 
     # ── Page 3: Acoustics ──
     y = _new_page()
-    _page_header("Acústica")
+    _page_header("Acústica por Posição")
     y -= 20
     for di in d.drivers:
         c.setFont("Helvetica-Bold", 10)
-        c.drawString(mx + 5, y, f"{di.role}: {di.model} ({di.qty}x)")
+        c.drawString(mx + 5, y, f"{di.position_name}: {di.model} ({di.qty}x)")
         y -= 16
         rows = [("Fs", f"{di.fs:.1f} Hz"), ("Qts", f"{di.qts:.3f}"), ("Vas", f"{di.vas:.1f} L")]
         if di.vb > 0:

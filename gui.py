@@ -380,10 +380,9 @@ def dossier_page():
                     extra()
 
         def _driver_card(d_i):
-            rows = [
-                ("Tipo", d_i.type), ("Qtd", str(d_i.qty)),
-                ("Fs", f"{d_i.fs:.1f} Hz"), ("Qts", f"{d_i.qts:.3f}"), ("Vas", f"{d_i.vas:.1f} L"),
-            ]
+            rows = [("Qtd", str(d_i.qty)), ("Fs", f"{d_i.fs:.1f} Hz")]
+            if d_i.qts:
+                rows += [("Qts", f"{d_i.qts:.3f}"), ("Vas", f"{d_i.vas:.1f} L")]
             if d_i.vb > 0:
                 rows += [
                     ("Vb", f"{d_i.vb:.1f} L"), ("Qtc", f"{d_i.qtc:.2f}"),
@@ -391,17 +390,18 @@ def dossier_page():
                     ("Alinhamento", d_i.alignment),
                 ]
             def _badge():
-                if d_i.role == "Subwoofer":
+                if d_i.cab_type == "subwoofer" and d_i.vb > 0:
                     ok = 0.5 <= d_i.qtc <= 1.2
                     cls = "text-green-400" if ok else "text-yellow-400"
                     txt = "✓ Qtc ideal" if ok else f"⚠ Qtc={d_i.qtc:.2f}"
                     ui.label(txt).classes(f"{cls} text-xs q-mt-xs")
-            _card(f"{d_i.role}: {d_i.model}", rows, _badge)
+            _card(f"{d_i.position_name}: {d_i.model[:20]}", rows, _badge)
 
         def _cab_card(cab):
-            _card(f"{cab.name} ({cab.code})", [
+            _card(f"{cab.position_name} x{cab.qty}", [
+                ("Tipo", cab.cab_type),
                 ("Dimensões", cab.dimensions),
-                ("Volume interno", f"{cab.internal_volume:.1f} L"),
+                ("Volume", f"{cab.internal_volume:.1f} L"),
                 ("Peso", f"{cab.weight_kg:.0f} kg"),
                 ("Painéis", str(cab.panel_count)),
                 ("Área MDF", f"{cab.mdf_area_m2:.2f} m²"),
@@ -409,44 +409,77 @@ def dossier_page():
 
         d = build_dossier(current_profile_name)
 
-        with ui.column().classes("flex-1 p-6").style("max-width: 820px"):
+        with ui.column().classes("flex-1 p-6").style("max-width: 860px"):
             with ui.row().classes("w-full items-center justify-between q-mb-md"):
-                ui.label("Relatório Consolidado").classes("text-xl font-bold")
+                ui.label(f"Relatório Consolidado — {d.topology_label}").classes("text-xl font-bold")
                 ui.button("Exportar PDF", icon="picture_as_pdf",
                           on_click=lambda: _export_dossier_pdf(d)).props("color=primary unelevated")
 
             ui.separator().classes("q-mb-md")
 
-            # Row 1: Sistema + Satélite
+            # Row 1: Sistema + first cabinet
+            items = [("Sistema", [
+                ("Projeto", d.project_name),
+                ("Perfil", d.profile_name),
+                ("Topologia", d.topology_name),
+                ("Goal", d.goal),
+                ("Assinatura", d.sound_signature),
+            ])]
+            if d.cabinets:
+                cab = d.cabinets[0]
+                items.append((f"{cab.position_name} x{cab.qty}", [
+                    ("Tipo", cab.cab_type),
+                    ("Dimensões", cab.dimensions),
+                    ("Volume", f"{cab.internal_volume:.1f} L"),
+                    ("Peso", f"{cab.weight_kg:.0f} kg"),
+                    ("Painéis", str(cab.panel_count)),
+                ]))
             with ui.row().classes("w-full gap-3"):
-                _card("Sistema", [
-                    ("Projeto", d.project_name),
-                    ("Subtítulo", d.project_subtitle),
-                    ("Perfil", d.profile_name),
-                    ("Goal", d.goal),
-                    ("Assinatura", d.sound_signature),
-                ])
-                if len(d.cabinets) > 0:
-                    _cab_card(d.cabinets[0])
+                for title, rows in items:
+                    _card(title, rows)
 
-            # Row 2: Subwoofer + Sub Driver
-            cabs = d.cabinets
-            drivers = d.drivers
-            with ui.row().classes("w-full gap-3"):
-                if len(cabs) > 1:
-                    _cab_card(cabs[1])
-                if len(drivers) > 0:
-                    _driver_card(drivers[0])
+            # Remaining cabinets + drivers in pairs
+            cabs = d.cabinets[1:] if len(d.cabinets) > 1 else []
+            drivers = list(d.drivers)
+            remaining = []
+            i, j = 0, 0
+            while i < len(cabs) or j < len(drivers):
+                pair = []
+                if i < len(cabs):
+                    cab = cabs[i]; i += 1
+                    pair.append(("cab", cab))
+                if j < len(drivers):
+                    dr = drivers[j]; j += 1
+                    pair.append(("drv", dr))
+                if len(pair) == 1 and (i < len(cabs) or j < len(drivers)):
+                    if i < len(cabs):
+                        pair.append(("cab", cabs[i])); i += 1
+                    elif j < len(drivers):
+                        pair.append(("drv", drivers[j])); j += 1
+                if pair:
+                    with ui.row().classes("w-full gap-3"):
+                        for typ, obj in pair:
+                            if typ == "cab":
+                                r = [("Tipo", obj.cab_type), ("Dimensões", obj.dimensions),
+                                     ("Volume", f"{obj.internal_volume:.1f} L"),
+                                     ("Peso", f"{obj.weight_kg:.0f} kg")]
+                                _card(f"{obj.position_name} x{obj.qty}", r)
+                            else:
+                                r = [("Qtd", str(obj.qty)), ("Fs", f"{obj.fs:.1f} Hz")]
+                                if obj.qts:
+                                    r += [("Qts", f"{obj.qts:.3f}"), ("Vas", f"{obj.vas:.1f} L")]
+                                if obj.vb > 0:
+                                    r += [("Vb", f"{obj.vb:.1f} L"), ("Qtc", f"{obj.qtc:.2f}"),
+                                          ("Fc", f"{obj.fc:.1f} Hz"), ("F3", f"{obj.f3:.1f} Hz"),
+                                          ("Alinhamento", obj.alignment)]
+                                def badge(obj=obj):
+                                    if obj.cab_type == "subwoofer" and obj.vb > 0:
+                                        ok = 0.5 <= obj.qtc <= 1.2
+                                        t = "✓ Qtc ideal" if ok else f"⚠ Qtc={obj.qtc:.2f}"
+                                        ui.label(t).classes(f"{'text-green-400' if ok else 'text-yellow-400'} text-xs q-mt-xs")
+                                _card(f"{obj.position_name}: {obj.model[:20]}", r, badge)
 
-            # Row 3: remaining drivers in pairs
-            remaining = drivers[1:]
-            for i in range(0, len(remaining), 2):
-                with ui.row().classes("w-full gap-3"):
-                    _driver_card(remaining[i])
-                    if i + 1 < len(remaining):
-                        _driver_card(remaining[i + 1])
-
-            # Row 4: Notes + Cut Plan
+            # Notes + Cut Plan
             with ui.row().classes("w-full gap-3"):
                 if d.notes:
                     with ui.card().props("flat bordered").classes("flex-1"):
