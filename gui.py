@@ -214,8 +214,8 @@ def home():
                 ui.label("Ações Rápidas").classes("text-sm font-bold uppercase text-gray-500 q-mb-sm")
                 with ui.row().classes("w-full gap-3 flex-wrap"):
                     for cmd, label, icon, color, description in [
-                        ("all", "Gerar Tudo", "play_arrow", "primary", "Executa todos os geradores em sequência: satélites, subwoofer, GEN, MEM, sistema combinado e modelos 3D."),
-                        ("info", "Info Técnica", "info", "secondary", "Exibe resumo técnico no log: dimensões, volumes, pesos e curvas de resposta."),
+                        ("all", "Gerar Tudo", "play_arrow", "primary", "Executa TODOS os geradores: satélites, subwoofer, GEN, MEM, sistema e modelos 3D."),
+                        ("info", "Info Técnica", "info", "secondary", "Resumo técnico: dimensões, volumes, pesos e curvas de resposta."),
                         (None, "Abrir Saída", "folder_open", "grey", "Abre a pasta de saída no explorador de arquivos."),
                     ]:
                         with ui.card().props("flat bordered").classes("q-pa-md").style("flex:1; min-width:200px"):
@@ -241,22 +241,22 @@ def generate():
     # Definição detalhada de cada comando
     sections = [
         ("Principal", [
-            ("all",      "Tudo",     "play_arrow", "primary",   "Executa todos os geradores em sequência: satélites, subwoofer, GEN, MEM, sistema combinado e modelos 3D."),
-            ("info",     "Info",     "info",       "secondary", "Exibe resumo técnico no log: dimensões, volumes, pesos e curvas de resposta. Não gera arquivos."),
-            ("validate", "Validar",  "check_circle","teal",     "Verifica se as especificações estão dentro dos limites de fabricação e acústica."),
+            ("all",      "Tudo",     "play_arrow", "primary",   "Executa TODOS os geradores: satélites, subwoofer, GEN, MEM, sistema e modelos 3D."),
+            ("info",     "Info",     "info",       "secondary", "Resumo técnico: dimensões, volumes, pesos e curvas de resposta."),
+            ("validate", "Validar",  "check_circle","teal",     "Verifica limites de fabricação e parâmetros acústicos."),
         ]),
         ("Satélite / Subwoofer", [
-            ("sat", "Satélites",  "speaker",      "primary", "Gera todos os documentos do satélite S-165: vistas ortográficas, cortes, explodida, painel frontal, planta de corte, BOM, relatório e curva de resposta."),
-            ("sub", "Subwoofer",  "surround_sound","primary", "Gera todos os documentos do subwoofer dual 10\": mesmos tipos de documento do satélite adaptados para o gabinete do subwoofer."),
+            ("sat", "Satélites",  "speaker",      "primary", "Documentos do satélite S-165: vistas, cortes, explodida, painel, BOM e curva de resposta."),
+            ("sub", "Subwoofer",  "surround_sound","primary", "Documentos do subwoofer dual 10: vistas, cortes, explodida, painel, BOM."),
         ]),
         ("Documentação", [
-            ("gen", "Geral (GEN)",    "description", "primary", "Gera os documentos gerais do projeto: GEN-001 Matriz de Dimensões, GEN-002 Especificação de Fabricação, GEN-003 BOM geral, GEN-004 Índice de Revisões."),
-            ("mem", "Memorial (MEM)", "menu_book",   "primary", "Gera o Volume III — Memorial: MEM-001 Especificações, MEM-002 Materiais, MEM-003 Cabeamento, MEM-004 Posicionamento, MEM-005 Checklist."),
+            ("gen", "Geral (GEN)",    "description", "primary", "Documentos gerais: GEN-001 Matriz, GEN-002 Fabricação, GEN-003 BOM, GEN-004 Revisões."),
+            ("mem", "Memorial (MEM)", "menu_book",   "primary", "Memorial: MEM-001 Especificações, MEM-002 Materiais, MEM-003 Cabeamento."),
         ]),
         ("Sistema / Modelos 3D", [
-            ("sistema", "Sistema 2.1", "view_in_ar",   "primary", "Planta de corte combinada (2 satélites + subwoofer + canal central numa única chapa), modelos STEP 3D e relatórios técnicos unificados do sistema completo."),
-            ("step",    "STEP 3D",     "view_in_ar",   "indigo",  "Exporta os modelos 3D dos gabinetes em formato STEP (CAD). Compatível com Fusion 360, SolidWorks, FreeCAD."),
-            ("stl",     "STL 3D",      "print",        "purple",  "Exporta os modelos 3D em formato STL para impressão 3D ou visualização."),
+            ("sistema", "Sistema 2.1", "view_in_ar",   "primary", "Planta combinada (2 satélites + sub + central), STEP 3D e relatórios do sistema."),
+            ("step",    "STEP 3D",     "view_in_ar",   "indigo",  "Exporta modelos 3D em STEP. Compatível com Fusion 360, SolidWorks, FreeCAD."),
+            ("stl",     "STL 3D",      "print",        "purple",  "Exporta modelos 3D em STL para impressão ou visualização."),
         ]),
     ]
 
