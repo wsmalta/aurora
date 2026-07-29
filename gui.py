@@ -1016,7 +1016,7 @@ def _preview_svg_with_zoom(svg_content: str, manual_mode: bool = False, text_mod
         f'{svg_content}</div>'
     )
 
-def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refresh_preview=None):
+def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refresh_preview=None, preview_updaters=None):
     from drawings.config import CutPlanStyle, COLOR_SCHEMES, PAGE_DIMENSIONS
     cabinet_opts = {"Satélite S-165": "sat", "Subwoofer Dual 10": "sub", "Sistema 2.1": "sistema"}
     color_pickers = []
@@ -1033,7 +1033,6 @@ def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refre
 
     def _update_preview():
         _sync_colors()
-        # salva estado e oculta durante re-render para eliminar flicker
         ui.run_javascript("""
             window._savedViewer = configureViewer ? {scale: configureViewer.scale, panX: configureViewer.panX, panY: configureViewer.panY} : null;
             var el = document.getElementById('svg-conf-preview');
@@ -1044,7 +1043,6 @@ def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refre
             preview[0].clear()
             with preview[0]:
                 ui.html(_preview_svg_with_zoom(svg, manual_mode=manual_mode[0], text_mode=text_mode[0]))
-            # restaura zoom/pan e torna visível
             ui.run_javascript("""
                 if (window._savedViewer) {
                     setTimeout(function() {
@@ -1065,6 +1063,8 @@ def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refre
             """)
     if refresh_preview is not None:
         refresh_preview[0] = _update_preview
+    if preview_updaters is not None:
+        preview_updaters.append(_update_preview)
 
     def _check_overlap(plan, sheet_idx, moved_idx) -> bool:
         sheet = plan.sheets[sheet_idx]
@@ -1362,7 +1362,7 @@ def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refre
     _update_preview()
 
 
-def _tab_vistas(style, p_ref, action_reg, cab_type_ref):
+def _tab_vistas(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
     from drawings.config import OrthoStyle, FONT_CHOICES, PAGE_DIMENSIONS
     from exporters.svg import svg_from_ortho, write_svg
     from drawings.orthographic import generate_satellite_orthographic, generate_subwoofer_orthographic
@@ -1493,6 +1493,8 @@ def _tab_vistas(style, p_ref, action_reg, cab_type_ref):
     action_reg["perfil"] = _save
     action_reg["reset"] = _reset_defaults
     action_reg["svg"] = _export_svg
+    if preview_updaters is not None:
+        preview_updaters.append(_update_preview)
 
     # registra handler de texto
     client_id = ui.context.client.id
@@ -1510,7 +1512,7 @@ def _tab_vistas(style, p_ref, action_reg, cab_type_ref):
     _update_preview()
 
 
-def _tab_cortes(style, p_ref, action_reg, cab_type_ref):
+def _tab_cortes(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
     from drawings.config import SectionStyle, FONT_CHOICES, PAGE_DIMENSIONS
     from exporters.svg import svg_from_section
     from drawings.sections import generate_satellite_sections, generate_subwoofer_sections
@@ -1602,6 +1604,8 @@ def _tab_cortes(style, p_ref, action_reg, cab_type_ref):
     action_reg["perfil"] = _save
     action_reg["reset"] = _reset_defaults
     action_reg["svg"] = _export_svg
+    if preview_updaters is not None:
+        preview_updaters.append(_update_preview)
 
     def _on_text_action_cortes(data: str):
         if not data:
@@ -1648,7 +1652,7 @@ def _tab_cortes(style, p_ref, action_reg, cab_type_ref):
     _update_preview()
 
 
-def _tab_explodida(style, p_ref, action_reg, cab_type_ref):
+def _tab_explodida(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
     from drawings.config import ExplodedStyle, FONT_CHOICES, PAGE_DIMENSIONS
     from exporters.svg import svg_from_exploded
     from drawings.exploded import generate_satellite_exploded, generate_subwoofer_exploded
@@ -1734,6 +1738,8 @@ def _tab_explodida(style, p_ref, action_reg, cab_type_ref):
     action_reg["perfil"] = _save
     action_reg["reset"] = _reset_defaults
     action_reg["svg"] = _export_svg
+    if preview_updaters is not None:
+        preview_updaters.append(_update_preview)
 
     def _on_text_action_explodida(data: str):
         if not data:
@@ -2037,8 +2043,8 @@ def configure_page():
                                 cabinet_label[0] = e.value
                                 _gen_plan(cab)
                                 _update_status_bar()
-                                if refresh_preview[0]:
-                                    refresh_preview[0]()
+                                for fn in _preview_updaters:
+                                    fn()
                             ui.select(list(cab_labels.values()), value=cabinet_label[0],
                                        on_change=_switch_cab,
                                        ).props("borderless dense").classes("status-select text-xs font-bold")
@@ -2070,13 +2076,13 @@ def configure_page():
 
             with ui.tab_panels(value="Corte").classes("w-full flex-1") as tab_panels:
                 with ui.tab_panel("Corte"):
-                    _tab_corte(plan_ref, cutplan_style, p_ref, actions["Corte"], on_cabinet_change=_gen_plan, refresh_preview=refresh_preview)
+                    _tab_corte(plan_ref, cutplan_style, p_ref, actions["Corte"], on_cabinet_change=_gen_plan, refresh_preview=refresh_preview, preview_updaters=_preview_updaters)
                 with ui.tab_panel("Vistas"):
-                    _tab_vistas(ortho_style, p_ref, actions["Vistas"], cab_type_ref)
+                    _tab_vistas(ortho_style, p_ref, actions["Vistas"], cab_type_ref, preview_updaters=_preview_updaters)
                 with ui.tab_panel("Cortes"):
-                    _tab_cortes(section_style, p_ref, actions["Cortes"], cab_type_ref)
+                    _tab_cortes(section_style, p_ref, actions["Cortes"], cab_type_ref, preview_updaters=_preview_updaters)
                 with ui.tab_panel("Explodida"):
-                    _tab_explodida(exploded_style, p_ref, actions["Explodida"], cab_type_ref)
+                    _tab_explodida(exploded_style, p_ref, actions["Explodida"], cab_type_ref, preview_updaters=_preview_updaters)
                 with ui.tab_panel("Técnico"):
                     _tab_tecnico(technical_style, p_ref, actions["Técnico"])
 
