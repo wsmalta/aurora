@@ -239,3 +239,102 @@ class TestSvgStyles:
         style = ExplodedStyle(pad=10, balloon_radius=6)
         svg = svg_from_exploded(view, "EXPLODIDA", style=style)
         assert "<svg" in svg
+
+
+class TestTextOverridePersistence:
+    """Text position overrides (data-pos-id) must persist across save/reload.
+
+    Regression: `data-pos-id` was computed in `_render_element_styled` but never
+    emitted as an SVG attribute. The drag JS then fell back to the group
+    `data-text-id` (e.g. "info"), storing position under the group key, which the
+    renderer ignores for position — moved texts reverted to default after reload.
+    """
+
+    def _ortho_svg(self, title="TESTE", style=None):
+        from drawings.orthographic import generate_satellite_orthographic
+        from exporters.svg import svg_from_ortho
+
+        views = generate_satellite_orthographic()
+        return svg_from_ortho(views, title, style=style)
+
+    def test_data_pos_id_is_emitted(self):
+        svg = self._ortho_svg()
+        import re
+
+        assert re.search(r'data-pos-id="[^"]+"', svg) is not None
+
+    def test_pos_id_includes_group_and_coords(self):
+        svg = self._ortho_svg()
+        import re
+
+        m = re.search(r'data-pos-id="(info_[^"]+)"', svg)
+        assert m is not None
+        pos_id = m.group(1)
+        parts = pos_id.split("_")
+        assert parts[0] == "info"
+        assert float(parts[1]) >= 0
+        assert float(parts[2]) >= 0
+
+    def test_move_override_applied_after_reload(self):
+        import re
+        from dataclasses import asdict
+        from drawings.config import OrthoStyle
+        from exporters.svg import svg_from_ortho
+        from drawings.orthographic import generate_satellite_orthographic
+
+        # style copy like _tab_vistas
+        style = OrthoStyle()
+        svg = self._ortho_svg(style=style)
+        m = re.search(r'<text ([^>]*data-pos-id="(info_[^"]+)")', svg)
+        assert m, "expected an info text with data-pos-id"
+        pos_id = m.group(2)
+
+        # simulate a move (like _on_text_action_vistas)
+        style.text_overrides[pos_id] = {"x": 999.0, "y": 888.0}
+
+        # re-render must apply the override
+        views = generate_satellite_orthographic()
+        svg2 = svg_from_ortho(views, "TESTE", style=style)
+        m2 = re.search(rf'<text ([^>]*data-pos-id="{pos_id}")[^>]*>([^<]*)</text>', svg2)
+        assert m2, "moved text missing after re-render"
+        attrs = m2.group(1)
+        assert float(re.search(r'x="([\d.]+)"', attrs).group(1)) == 999.0
+        assert float(re.search(r'y="([\d.]+)"', attrs).group(1)) == 888.0
+
+        # save/load round-trip (OrthoStyle ** asdict → profile.json → OrthoStyle)
+        import io, json
+        saved = asdict(style)
+        loaded_style = OrthoStyle(**json.loads(json.dumps(saved)))
+        views3 = generate_satellite_orthographic()
+        svg3 = svg_from_ortho(views3, "TESTE", style=loaded_style)
+        m3 = re.search(rf'<text ([^>]*data-pos-id="{pos_id}")[^>]*>', svg3)
+        assert m3, "moved text lost after save/load round-trip"
+        attrs3 = m3.group(1)
+        assert float(re.search(r'x="([\d.]+)"', attrs3).group(1)) == 999.0
+        assert float(re.search(r'y="([\d.]+)"', attrs3).group(1)) == 888.0
+
+    def test_title_and_view_label_have_pos_id(self):
+        import re
+
+        svg = self._ortho_svg()
+        assert re.search(r'data-text-id="title"[^>]*data-pos-id="title_', svg)
+        assert re.search(r'data-text-id="view_label"[^>]*data-pos-id="view_label_', svg)
+
+    def test_wrap_prancha_still_extracts_title(self):
+        from exporters.svg import wrap_for_prancha
+
+        svg = self._ortho_svg("SAT-002 — VISTAS ORTOGRAFICAS")
+        wrapped = wrap_for_prancha(svg, code="SAT-002", scale="1:5")
+        assert wrapped.count("SAT-002 — VISTAS ORTOGRAFICAS") == 1
+        assert "data-pos-id" in wrapped
+
+    def test_group_font_override_still_applies(self):
+        import re
+        from drawings.config import OrthoStyle
+
+        style = OrthoStyle()
+        style.font_size_info = 12.5
+        svg = self._ortho_svg(style=style)
+        m = re.search(r'<text ([^>]*data-text-id="info")[^>]*>', svg)
+        assert m
+        assert 'font-size="12.5"' in m.group(1)

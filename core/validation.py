@@ -1,7 +1,8 @@
 """Validation module — automated checks for design integrity."""
 
 import math
-from config.master_spec import SatelliteSpec, SubwooferSpec
+from config.master_spec import SatelliteSpec, SubwooferSpec, AtmosSpec
+from models.center import CenterSpec
 from core.cabinet import Cabinet
 
 
@@ -20,6 +21,8 @@ def validate_spec(spec) -> list[ValidationError]:
         _validate_satellite(spec, errors)
     elif isinstance(spec, SubwooferSpec):
         _validate_subwoofer(spec, errors)
+    elif isinstance(spec, CenterSpec):
+        _validate_center(spec, errors)
     return errors
 
 
@@ -28,12 +31,62 @@ def _check(cond: bool, msg: str, errors: list, sev: str = "ERROR"):
         errors.append(ValidationError(msg, sev))
 
 
+def _validate_center(s: CenterSpec, errors: list):
+    _check(s.width > 0, f"width={s.width} deve ser > 0", errors)
+    _check(s.height > 0, f"height={s.height} deve ser > 0", errors)
+    _check(s.depth > 0, f"depth={s.depth} deve ser > 0", errors)
+
+    for wx in s.woofer_center_xs:
+        _check(
+            wx - s.woofer_recess_diameter / 2 >= 0 and
+            wx + s.woofer_recess_diameter / 2 <= s.width,
+            f"Central Woofer X={wx} (diâmetro {s.woofer_recess_diameter} mm) excede a largura da caixa ({s.width} mm)",
+            errors,
+        )
+    _check(
+        s.tweeter_center_x - s.tweeter_recess_diameter / 2 >= 0 and
+        s.tweeter_center_x + s.tweeter_recess_diameter / 2 <= s.width,
+        f"Central Tweeter (diâmetro {s.tweeter_recess_diameter} mm) excede a largura da caixa ({s.width} mm)",
+        errors,
+    )
+    _check(
+        s.transducer_center_y - max(s.woofer_recess_diameter, s.tweeter_recess_diameter) / 2 >= 0 and
+        s.transducer_center_y + max(s.woofer_recess_diameter, s.tweeter_recess_diameter) / 2 <= s.height,
+        f"Transdutores excedem a altura da caixa central ({s.height} mm)",
+        errors,
+    )
+    if s.layout == "mtm" and s.woofer_center_x2 > 0:
+        tw_left = s.tweeter_center_x - s.tweeter_recess_diameter / 2
+        wf1_right = s.woofer_center_x + s.woofer_recess_diameter / 2
+        wf2_left = s.woofer_center_x2 - s.woofer_recess_diameter / 2
+        _check(
+            wf1_right <= tw_left,
+            f"MTM: rebaixo do woofer esquerdo (borda {wf1_right:.0f}) colide com o tweeter (borda {tw_left:.0f})",
+            errors,
+        )
+        _check(
+            s.woofer_center_x2 > s.woofer_center_x,
+            f"MTM: woofer_center_x2 ({s.woofer_center_x2}) deve ser > woofer_center_x ({s.woofer_center_x})",
+            errors,
+        )
+    _check(
+        s.woofer_cutout < s.woofer_recess_diameter,
+        f"Woofer cutout ({s.woofer_cutout}) < recess ({s.woofer_recess_diameter})",
+        errors,
+    )
+    _check(
+        s.tweeter_cutout < s.tweeter_recess_diameter,
+        f"Tweeter cutout ({s.tweeter_cutout}) < recess ({s.tweeter_recess_diameter})",
+        errors,
+    )
+
+
 def _validate_satellite(s: SatelliteSpec, errors: list):
     _check(s.width > 0, f"width={s.width} deve ser > 0", errors)
     _check(s.height > 0, f"height={s.height} deve ser > 0", errors)
     _check(s.depth > 0, f"depth={s.depth} deve ser > 0", errors)
-    _check(s.panel == 18, f"panel={s.panel} deve ser 18 mm", errors)
-    _check(s.front == 36, f"front={s.front} deve ser 36 mm (dupla)", errors)
+    _check(s.panel >= 10, f"panel={s.panel} deve ser >= 10 mm", errors)
+    _check(s.front >= s.panel, f"front={s.front} deve ser >= panel ({s.panel}) (frente dupla)", errors)
 
     margin = 10
     _check(
@@ -72,55 +125,85 @@ def _validate_satellite(s: SatelliteSpec, errors: list):
         errors,
     )
 
-    _check(s.brace_width > 0, f"brace_width={s.brace_width} deve ser > 0", errors)
-    _check(s.brace_height > 0, f"brace_height={s.brace_height} deve ser > 0", errors)
+    # Driver physical bounds vs cabinet dimensions
     _check(
-        s.brace_width <= s.internal_depth,
-        f"brace_width ({s.brace_width:.0f}) > internal_depth ({s.internal_depth:.0f})",
+        s.woofer_center_x - s.woofer_recess_diameter / 2 >= 0 and
+        s.woofer_center_x + s.woofer_recess_diameter / 2 <= s.width,
+        f"Woofer rebaixo ({s.woofer_recess_diameter} mm) excede a largura da caixa ({s.width} mm)",
         errors,
     )
     _check(
-        s.brace_height <= s.internal_width,
-        f"brace_height ({s.brace_height:.0f}) > internal_width ({s.internal_width:.0f})",
+        s.woofer_center_y - s.woofer_recess_diameter / 2 >= 0 and
+        s.woofer_center_y + s.woofer_recess_diameter / 2 <= s.height,
+        f"Woofer rebaixo ({s.woofer_recess_diameter} mm) excede a altura da caixa ({s.height} mm)",
         errors,
     )
     _check(
-        s.brace_window_w < s.brace_width,
-        f"brace_window_w ({s.brace_window_w}) >= brace_width ({s.brace_width})",
+        s.tweeter_center_x - s.tweeter_recess_diameter / 2 >= 0 and
+        s.tweeter_center_x + s.tweeter_recess_diameter / 2 <= s.width,
+        f"Tweeter rebaixo ({s.tweeter_recess_diameter} mm) excede a largura da caixa ({s.width} mm)",
         errors,
     )
     _check(
-        s.brace_window_h < s.brace_height,
-        f"brace_window_h ({s.brace_window_h}) >= brace_height ({s.brace_height})",
-        errors,
-    )
-    _check(
-        0 < s.brace_pos_y1 < s.internal_height,
-        f"brace_pos_y1={s.brace_pos_y1} fora de (0, {s.internal_height})",
-        errors,
-    )
-    _check(
-        0 < s.brace_pos_y2 < s.internal_height,
-        f"brace_pos_y2={s.brace_pos_y2} fora de (0, {s.internal_height})",
-        errors,
-    )
-    _check(
-        s.brace_pos_y1 < s.brace_pos_y2,
-        f"brace_pos_y1 ({s.brace_pos_y1}) >= brace_pos_y2 ({s.brace_pos_y2})",
+        s.tweeter_center_y - s.tweeter_recess_diameter / 2 >= 0 and
+        s.tweeter_center_y + s.tweeter_recess_diameter / 2 <= s.height,
+        f"Tweeter rebaixo ({s.tweeter_recess_diameter} mm) excede a altura da caixa ({s.height} mm)",
         errors,
     )
 
+    has_brace = s.brace_type != "none" and s.brace_quantity > 0
+    if has_brace:
+        _check(s.brace_width > 0, f"brace_width={s.brace_width} deve ser > 0", errors)
+        _check(s.brace_height > 0, f"brace_height={s.brace_height} deve ser > 0", errors)
+        _check(
+            s.brace_width <= s.internal_depth,
+            f"brace_width ({s.brace_width:.0f}) > internal_depth ({s.internal_depth:.0f})",
+            errors,
+        )
+        _check(
+            s.brace_height <= s.internal_width,
+            f"brace_height ({s.brace_height:.0f}) > internal_width ({s.internal_width:.0f})",
+            errors,
+        )
+        _check(
+            s.brace_window_w < s.brace_width,
+            f"brace_window_w ({s.brace_window_w}) >= brace_width ({s.brace_width})",
+            errors,
+        )
+        _check(
+            s.brace_window_h < s.brace_height,
+            f"brace_window_h ({s.brace_window_h}) >= brace_height ({s.brace_height})",
+            errors,
+        )
+        _check(
+            0 < s.brace_pos_y1 < s.internal_height,
+            f"brace_pos_y1={s.brace_pos_y1} fora de (0, {s.internal_height})",
+            errors,
+        )
+        _check(
+            0 < s.brace_pos_y2 < s.internal_height,
+            f"brace_pos_y2={s.brace_pos_y2} fora de (0, {s.internal_height})",
+            errors,
+        )
+        _check(
+            s.brace_pos_y1 < s.brace_pos_y2,
+            f"brace_pos_y1 ({s.brace_pos_y1}) >= brace_pos_y2 ({s.brace_pos_y2})",
+            errors,
+        )
+
     vol = s.internal_volume_liters
-    _check(10 < vol < 15, f"Volume interno ({vol:.2f} L) fora da faixa esperada 10-15 L", errors, "WARN")
+    if not isinstance(s, AtmosSpec):
+        _check(10 < vol < 15, f"Volume interno ({vol:.2f} L) fora da faixa esperada 10-15 L", errors, "WARN")
 
 
 def _validate_subwoofer(s: SubwooferSpec, errors: list):
     _check(s.width > 0, f"width={s.width} deve ser > 0", errors)
     _check(s.height > 0, f"height={s.height} deve ser > 0", errors)
     _check(s.depth > 0, f"depth={s.depth} deve ser > 0", errors)
-    _check(s.panel == 18, f"panel={s.panel} deve ser 18 mm", errors)
-    _check(s.front == 36, f"front={s.front} deve ser 36 mm (dupla)", errors)
-    _check(s.divider == 36, f"divider={s.divider} deve ser 36 mm (dupla)", errors)
+    _check(s.panel >= 10, f"panel={s.panel} deve ser >= 10 mm", errors)
+    _check(s.front >= s.panel, f"front={s.front} deve ser >= panel ({s.panel}) (frente dupla)", errors)
+    if s.has_divider:
+        _check(s.divider >= s.panel, f"divider={s.divider} deve ser >= panel ({s.panel}) (divisória dupla)", errors)
 
     _check(
         s.driver_center_y - s.driver_cutout / 2 >= 10,
@@ -133,18 +216,17 @@ def _validate_subwoofer(s: SubwooferSpec, errors: list):
         errors,
     )
 
-    lx = s.driver_left_x
-    rx = s.driver_right_x
-    _check(
-        lx - s.driver_cutout / 2 >= 10,
-        f"Driver A borda: {lx - s.driver_cutout / 2:.0f} < 10",
-        errors,
-    )
-    _check(
-        rx + s.driver_cutout / 2 <= s.width - 10,
-        f"Driver B borda: {rx + s.driver_cutout / 2:.0f} > {s.width - 10}",
-        errors,
-    )
+    for x in s.driver_centers_x:
+        _check(
+            x - s.driver_cutout / 2 >= 10,
+            f"Driver borda (x={x:.0f}): {x - s.driver_cutout / 2:.0f} < 10",
+            errors,
+        )
+        _check(
+            x + s.driver_cutout / 2 <= s.width - 10,
+            f"Driver borda (x={x:.0f}): {x + s.driver_cutout / 2:.0f} > {s.width - 10}",
+            errors,
+        )
 
     _check(
         s.driver_cutout < s.driver_recess_diameter,
@@ -154,6 +236,23 @@ def _validate_subwoofer(s: SubwooferSpec, errors: list):
     _check(
         s.driver_screw_pcd > s.driver_cutout and s.driver_screw_pcd < s.driver_recess_diameter,
         f"Driver PCD ({s.driver_screw_pcd}) must be between cutout ({s.driver_cutout}) and recess ({s.driver_recess_diameter})",
+        errors,
+    )
+
+    # Driver physical bounds vs chamber/cabinet dimensions
+    for x in s.driver_centers_x:
+        left_lim = 0.0 if not s.has_divider else s.divider / 2
+        right_lim = s.width if not s.has_divider else s.width - s.divider / 2
+        _check(
+            x - s.driver_recess_diameter / 2 >= left_lim - 0.01 and
+            x + s.driver_recess_diameter / 2 <= right_lim + 0.01,
+            f"Subwoofer em x={x:.0f} (diâmetro/rebaixo {s.driver_recess_diameter} mm) excede os limites do gabinete/câmara",
+            errors,
+        )
+    _check(
+        s.driver_center_y - s.driver_recess_diameter / 2 >= 0 and
+        s.driver_center_y + s.driver_recess_diameter / 2 <= s.height,
+        f"Subwoofer (diâmetro/rebaixo {s.driver_recess_diameter} mm) excede a altura da caixa ({s.height} mm)",
         errors,
     )
 
@@ -196,11 +295,12 @@ def _validate_subwoofer(s: SubwooferSpec, errors: list):
     )
 
     cw = s.chamber_width
-    _check(
-        abs(cw * 2 + s.divider - s.internal_width) < 1,
-        f"Camaras: {cw:.0f}*2 + {s.divider} = {cw*2+s.divider:.0f} != internal_width {s.internal_width:.0f}",
-        errors,
-    )
+    if s.has_divider:
+        _check(
+            abs(cw * 2 + s.divider - s.internal_width) < 1,
+            f"Camaras: {cw:.0f}*2 + {s.divider} = {cw*2+s.divider:.0f} != internal_width {s.internal_width:.0f}",
+            errors,
+        )
 
     vol = s.internal_volume_liters_per_chamber
     _check(25 < vol < 35, f"Volume por camara ({vol:.2f} L) fora da faixa 25-35 L", errors, "WARN")
@@ -231,7 +331,10 @@ def run_all(spec) -> list[ValidationError]:
     errors = validate_spec(spec)
     try:
         from core.cabinet import Cabinet
-        if isinstance(spec, SatelliteSpec):
+        if isinstance(spec, AtmosSpec):
+            from models.atmos import AtmosCabinet
+            cab = AtmosCabinet(spec=spec)
+        elif isinstance(spec, SatelliteSpec):
             from models.satellite import SatelliteCabinet
             cab = SatelliteCabinet()
         elif isinstance(spec, SubwooferSpec):

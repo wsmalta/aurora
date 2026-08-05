@@ -6,6 +6,9 @@ from pathlib import Path
 from typing import Optional
 
 from pydantic import BaseModel, Field
+from core.log import get_logger
+
+log = get_logger(__name__)
 
 
 class DriverSpec(BaseModel):
@@ -34,6 +37,7 @@ class DriverSpec(BaseModel):
     cms: Optional[float] = None     # Suspension compliance (mm/N)
     impedance: Optional[float] = None  # Nominal impedance (ohms)
     coil_diameter_mm: Optional[float] = None
+    magnet_diameter_mm: Optional[float] = None  # Motor magnet diameter (for brace window sizing)
     cone_material: str = ""
     surround_material: str = ""
     frame_material: str = ""
@@ -81,7 +85,7 @@ def load_all_specs() -> dict[str, DriverSpec]:
             spec = load_spec(p)
             specs[spec.driver_key()] = spec
         except Exception as e:
-            print(f"[WARN] Erro ao carregar {p.name}: {e}")
+            log.warning("Erro ao carregar %s: %s", p.name, e)
     return specs
 
 

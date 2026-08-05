@@ -23,6 +23,8 @@ from reportlab.pdfbase.ttfonts import TTFont
 from core.cabinet import Cabinet
 from models.satellite import SatelliteCabinet
 from models.subwoofer import SubwooferCabinet
+from models.center import CenterCabinet
+from models.atmos import AtmosCabinet
 from cut_plan.optimizer import optimize, report as cutplan_report
 from acoustic.calculator import sealed_box, system_summary, DRIVERS
 from exporters.fonts import use
@@ -185,9 +187,12 @@ def generate_report(cabinet: Cabinet, filepath: str, driver_key: str = None, mat
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     spec = cabinet.spec
     is_sat = isinstance(cabinet, SatelliteCabinet)
+    is_cen = isinstance(cabinet, CenterCabinet)
+    is_atm = isinstance(cabinet, AtmosCabinet)
+    single_cab = is_sat or is_cen or is_atm
     if driver_key is None:
-        driver_key = "BOMBER6-100-4" if is_sat else "BOMBER10-4"
-    vol = cabinet.internal_volume_liters if is_sat else cabinet.chamber_volume_liters
+        driver_key = "BOMBER6-100-4" if single_cab else "BOMBER10-4"
+    vol = cabinet.internal_volume_liters if single_cab else cabinet.chamber_volume_liters
     driver = DRIVERS[driver_key]
     ac_r = sealed_box(driver, vol)
 
@@ -221,13 +226,21 @@ def generate_report(cabinet: Cabinet, filepath: str, driver_key: str = None, mat
     if is_sat:
         y = _field(c, "Woofer:", f'{DRIVERS[driver_key].name} (6")', x, y)
         y = _field(c, "Tweeter:", 'Dome 1"', x, y)
+    elif is_cen:
+        y = _field(c, "Driver:", f'{DRIVERS[driver_key].name} (6.5")', x, y)
+        y = _field(c, "Configuracao:", 'Woofer + Tweeter, caixa selada', x, y)
+        y = _field(c, "Volume interno:", f"{cabinet.internal_volume_liters:.1f} L", x, y)
+    elif is_atm:
+        y = _field(c, "Driver:", f'{DRIVERS[driver_key].name} (6.5")', x, y)
+        y = _field(c, "Configuracao:", 'Atmos de teto, caixa selada compacta', x, y)
+        y = _field(c, "Volume interno:", f"{cabinet.internal_volume_liters:.1f} L", x, y)
     else:
         y = _field(c, "Driver:", f'{DRIVERS[driver_key].name} (10")', x, y)
         y = _field(c, "Configuracao:", 'Dual 10", 2 camaras seladas', x, y)
         y = _field(c, "Volume/camara:", f"{cabinet.chamber_volume_liters:.1f} L", x, y)
     y -= 2 * mm
 
-    vol_formula = cabinet.internal_volume_liters if is_sat else cabinet.chamber_volume_liters * 2
+    vol_formula = cabinet.internal_volume_liters if single_cab else cabinet.chamber_volume_liters * 2
     y = _field(
         c,
         "Volume interno:",
@@ -480,7 +493,7 @@ def generate_system_report(filepath: str, sat_driver_key="BOMBER6-100-4", sub_dr
     c.setFillColor(GREY)
     notes = [
         "Todas as cotas em milimetros. Tolerancia geral: +/- 0.3 mm",
-        f"{material_name} 18 mm. Frente dupla (36 mm) em todos os modulos",
+        f"{material_name}. Frente dupla em todos os modulos",
         "Este relatorio substitui as versoes individuais SAT-011, SUB-011",
     ]
     y = _draw_multiline(c, notes, x + 3 * mm, y, font_size=7, leading=9)

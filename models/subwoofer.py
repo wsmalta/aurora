@@ -3,7 +3,7 @@
 from core.cabinet import Cabinet
 from core.panel import Panel, Cutout, Recess, Hole, screw_holes_on_pcd
 from core.material import MDF_ULTRA
-from config.master_spec import SubwooferSpec, MDF_NOMINAL
+from config.master_spec import SubwooferSpec
 
 
 class SubwooferCabinet(Cabinet):
@@ -22,8 +22,7 @@ class SubwooferCabinet(Cabinet):
 
     def build_panels(self) -> None:
         s = self.spec
-        lx = s.driver_left_x
-        rx = s.driver_right_x
+        centers = s.driver_centers_x
         cy = s.driver_center_y
         body_depth = s.depth - s.front
 
@@ -31,24 +30,22 @@ class SubwooferCabinet(Cabinet):
             name="Frente externa",
             width=s.width,
             height=s.height,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             recesses=[
                 Recess(
-                    x=lx,
+                    x=cx,
                     y=cy,
                     diameter=s.driver_recess_diameter,
                     depth=s.driver_recess_depth,
-                ),
-                Recess(
-                    x=rx,
-                    y=cy,
-                    diameter=s.driver_recess_diameter,
-                    depth=s.driver_recess_depth,
-                ),
+                )
+                for cx in centers
             ],
-            holes=screw_holes_on_pcd(lx, cy, s.driver_screw_pcd, s.driver_screw_count, 5.5)
-            + screw_holes_on_pcd(rx, cy, s.driver_screw_pcd, s.driver_screw_count, 5.5),
+            holes=[
+                h
+                for cx in centers
+                for h in screw_holes_on_pcd(cx, cy, s.driver_screw_pcd, s.driver_screw_count, 5.5)
+            ],
             corner_radius=s.corner_radius,
             notes="Rebaixos dos subwoofers",
         )
@@ -58,21 +55,17 @@ class SubwooferCabinet(Cabinet):
             name="Frente interna",
             width=s.width,
             height=s.height,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             cutouts=[
                 Cutout(
-                    x=lx,
+                    x=cx,
                     y=cy,
                     diameter=s.driver_cutout,
-                    description="Sub A passante",
-                ),
-                Cutout(
-                    x=rx,
-                    y=cy,
-                    diameter=s.driver_cutout,
-                    description="Sub B passante",
-                ),
+                    description=("Sub passante" if len(centers) == 1 else "Sub A passante"
+                                  if i == 0 else "Sub B passante"),
+                )
+                for i, cx in enumerate(centers)
             ],
             chamfer=True,
             notes="Cortes passantes + chanfros",
@@ -83,9 +76,9 @@ class SubwooferCabinet(Cabinet):
             name="Fundo",
             width=s.internal_width,
             height=s.internal_height,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
-            notes="Dois furos para bornes",
+            notes=("Furo para borne" if len(centers) == 1 else "Dois furos para bornes"),
         )
         self.add_panel(back)
 
@@ -93,7 +86,7 @@ class SubwooferCabinet(Cabinet):
             name="Lateral esquerda",
             width=s.height,
             height=body_depth,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             notes="Painel estrutural",
         )
@@ -103,7 +96,7 @@ class SubwooferCabinet(Cabinet):
             name="Lateral direita",
             width=s.height,
             height=body_depth,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             notes="Painel estrutural",
         )
@@ -113,7 +106,7 @@ class SubwooferCabinet(Cabinet):
             name="Topo",
             width=s.internal_width,
             height=body_depth,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             notes="Entre laterais",
         )
@@ -123,49 +116,78 @@ class SubwooferCabinet(Cabinet):
             name="Base",
             width=s.internal_width,
             height=body_depth,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             notes="Entre laterais",
         )
         self.add_panel(bottom)
 
-        for i in range(s.brace_quantity):
-            brace = Panel(
-                name=f"Travessa estrutural {i + 1}",
-                width=s.brace_width,
-                height=s.brace_height,
-                thickness=MDF_NOMINAL,
+        if s.brace_type != "none" and s.brace_quantity > 0:
+            chamber_width = s.chamber_width
+            inner_d = s.depth - s.front - s.panel
+            for i in range(s.brace_quantity):
+                if s.brace_type == "window":
+                    bw, bh = chamber_width, s.internal_height
+                    note = "Window brace — com furo central"
+                elif s.brace_type == "vertical":
+                    bw, bh = inner_d - 20, s.chamber_height - 20
+                    note = "Travessa vertical"
+                else:
+                    bw, bh = s.brace_width, s.brace_height
+                    note = "Travessa horizontal com janela"
+                brace = Panel(
+                    name=f"Travessa estrutural {i + 1}",
+                    width=bw,
+                    height=bh,
+                    thickness=s.panel,
+                    quantity=1,
+                    notes=note,
+                )
+                self.add_panel(brace)
+
+        if s.has_divider:
+            div_a = Panel(
+                name="Divisória A",
+                width=s.internal_height,
+                height=body_depth,
+                thickness=s.panel,
                 quantity=1,
-                notes="Uma janela central",
+                notes="Metade da divisória dupla",
             )
-            self.add_panel(brace)
+            self.add_panel(div_a)
 
-        div_a = Panel(
-            name="Divisória A",
-            width=s.internal_height,
-            height=body_depth,
-            thickness=MDF_NOMINAL,
-            quantity=1,
-            notes="Metade da divisória dupla",
-        )
-        self.add_panel(div_a)
-
-        div_b = Panel(
-            name="Divisória B",
-            width=s.internal_height,
-            height=body_depth,
-            thickness=MDF_NOMINAL,
-            quantity=1,
-            notes="Metade da divisória dupla",
-        )
-        self.add_panel(div_b)
+            div_b = Panel(
+                name="Divisória B",
+                width=s.internal_height,
+                height=body_depth,
+                thickness=s.panel,
+                quantity=1,
+                notes="Metade da divisória dupla",
+            )
+            self.add_panel(div_b)
 
     def estimate_weight_kg(self) -> float:
         mdf_mass = self.total_mdf_mass_kg
-        drivers_mass = 9.0
+        drivers_mass = 4.5 * self.spec.num_drivers
         hardware_mass = 0.5
         return round(mdf_mass + drivers_mass + hardware_mass, 1)
 
     @property
+    def width(self) -> float:
+        return self.spec.width
+
+    @property
+    def height(self) -> float:
+        return self.spec.height
+
+    @property
+    def depth(self) -> float:
+        return self.spec.depth
+
+    @property
     def chamber_volume_liters(self) -> float:
         return round(self.spec.internal_volume_liters_per_chamber, 2)
+
+    @property
+    def total_volume_liters(self) -> float:
+        return round(self.spec.total_volume_liters, 2)

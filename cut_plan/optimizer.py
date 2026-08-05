@@ -45,6 +45,7 @@ class PlacedRect:
     width: float
     height: float
     rotated: bool = False
+    thickness: float = 18
 
     @property
     def area_m2(self) -> float:
@@ -182,6 +183,7 @@ def _try_sheet(panels: list[CutPanel], sw: float, sh: float) -> CutPlan | None:
                 width=rect.width - KERF,
                 height=rect.height - KERF,
                 rotated=(rect.width != orig.width) or (rect.height != orig.height),
+                thickness=getattr(orig, "thickness", 18),
             )
             sheet.panels.append(placed)
         plan.sheets.append(sheet)
@@ -197,6 +199,9 @@ def optimize(
         cabinets = [cabinets]
 
     panels = _build_cut_panels(cabinets)
+    if not panels:
+        return CutPlan(cabinet_name="Sistema", sheets=[], total_parts=0, total_area_stock_m2=0.0, total_area_used_m2=0.0)
+
     total_net = sum((p.width - KERF) * (p.height - KERF) for p in panels)
 
     if sheet_width and sheet_height:
@@ -227,8 +232,80 @@ def optimize(
         if fallback:
             plans.append(fallback)
 
+    if not plans:
+        return CutPlan(cabinet_name="Sistema", sheets=[], total_parts=len(panels), total_area_stock_m2=0.0, total_area_used_m2=0.0)
+
     best = min(plans, key=lambda p: p.total_area_stock_m2)
     return best
+
+
+def plan_to_layout(plan: CutPlan) -> list[list[dict]]:
+    """Serialize a CutPlan's panel positions for persistence in a profile."""
+    return [
+        [
+            {
+                "name": p.name,
+                "x": p.x,
+                "y": p.y,
+                "width": p.width,
+                "height": p.height,
+                "rotated": p.rotated,
+            }
+            for p in sheet.panels
+        ]
+        for sheet in plan.sheets
+    ]
+
+
+def apply_layout(plan: CutPlan, layout: list[list[dict]] | None) -> None:
+    """Re-apply a saved manual layout by matching panel names within each sheet index.
+
+    Handles duplicate names (e.g. satellite braces with ``quantity=2``): panels are
+    matched by name AND occurrence order, so every saved panel position is restored
+    (a plain ``{name: panel}`` dict would collapse duplicates and lose positions).
+    """
+    if not layout:
+        return
+    for si, saved_sheet in enumerate(layout):
+        if si >= len(plan.sheets):
+            break
+        by_name: dict[str, list] = {}
+        for p in plan.sheets[si].panels:
+            by_name.setdefault(p.name, []).append(p)
+        seen: dict[str, int] = {}
+        for sp in saved_sheet:
+            name = sp.get("name")
+            if not name or name not in by_name:
+                continue
+            occ = seen.get(name, 0)
+            seen[name] = occ + 1
+            if occ >= len(by_name[name]):
+                continue
+            panel = by_name[name][occ]
+            panel.x = float(sp.get("x", panel.x))
+            panel.y = float(sp.get("y", panel.y))
+            panel.width = float(sp.get("width", panel.width))
+            panel.height = float(sp.get("height", panel.height))
+            panel.rotated = bool(sp.get("rotated", panel.rotated))
+
+
+def _permissive_svg_validator(dwg):
+    """Habilita atributos data-* (ex: data-pos-id) no svgwrite sem quebrar a validação."""
+    from svgwrite.validator2 import Full11Validator
+
+    class _PermissiveValidator(Full11Validator):
+        def is_valid_svg_attribute(self, elementname, attributename):
+            if attributename.startswith("data-"):
+                return True
+            return super().is_valid_svg_attribute(elementname, attributename)
+
+        def check_svg_attribute_value(self, elementname, attributename, value):
+            if attributename.startswith("data-"):
+                return
+            return super().check_svg_attribute_value(elementname, attributename, value)
+
+    dwg.validator = _PermissiveValidator()
+    return dwg
 
 
 def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=False) -> str:
@@ -248,6 +325,7 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
     ca_h = H - ca_y - 10 - 60 - 4
 
     dwg = svgwrite.Drawing(size=(f"{W}mm", f"{H}mm"), viewBox=f"0 0 {W} {H}")
+    _permissive_svg_validator(dwg)
     dwg.defs.add(dwg.style("text { font-family: Courier New, monospace; }"))
 
     dwg.add(dwg.rect((mx, mx), (W - 2 * mx, H - 2 * mx), fill="none", stroke="#000", stroke_width=0.5))
@@ -256,19 +334,22 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
     margin = 10
     colors = style.colors
     panel_meta = []
-    text_meta = []  # (text_id, prop) for each drg-text element added in order
 
     # titulo principal
     _ov_title = getattr(style, 'text_overrides', {}).get("title", {})
+    _tx = _ov_title.get("x", W / 2 + _ov_title.get("dx", 0))
+    _ty = _ov_title.get("y", 22 + _ov_title.get("dy", 0))
     _t_title = dwg.text(
         title or f"PLANTA DE CORTE — {plan.cabinet_name}",
-        insert=(W / 2 + _ov_title.get("dx", 0), 22 + _ov_title.get("dy", 0)),
+        insert=(_tx, _ty),
         text_anchor="middle",
         font_size=_ov_title.get("font_size", style.font_size_title),
         font_weight="bold",
     )
+    _t_title.attribs['data-text-id'] = 'title'
+    _t_title.attribs['data-text-prop'] = 'font_size_title'
+    _t_title.attribs['class'] = 'drg-text'
     dwg.add(_t_title)
-    text_meta.append(("title", "font_size_title"))
     for sheet_idx, sheet in enumerate(plan.sheets):
         sw, sh = sheet.sheet_width, sheet.sheet_height
         scale = min((ca_w - margin) / sw, (ca_h - 5 - margin) / sh, 1.0)
@@ -284,14 +365,18 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
             f"  |  {sheet.part_count} pecas  |  {sheet.utilization:.1%}"
         )
         _ov_hdr = getattr(style, 'text_overrides', {}).get(f"header_{sheet_idx}", {})
+        _hx = _ov_hdr.get("x", ox + display_w / 2 + _ov_hdr.get("dx", 0))
+        _hy = _ov_hdr.get("y", oy + display_h + 4 + _ov_hdr.get("dy", 0))
         _t_hdr = dwg.text(
             header_txt,
-            insert=(ox + display_w / 2 + _ov_hdr.get("dx", 0), oy + display_h + 4 + _ov_hdr.get("dy", 0)),
+            insert=(_hx, _hy),
             text_anchor="middle",
             font_size=_ov_hdr.get("font_size", style.font_size_header),
         )
+        _t_hdr.attribs['data-text-id'] = f'header_{sheet_idx}'
+        _t_hdr.attribs['data-text-prop'] = 'font_size_header'
+        _t_hdr.attribs['class'] = 'drg-text'
         dwg.add(_t_hdr)
-        text_meta.append((f"header_{sheet_idx}", "font_size_header"))
 
         # legenda para painéis pequenos desta chapa: list of (num, name, w, h)
         sheet_legend = []
@@ -327,34 +412,52 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
                     # grande e texto cabe: nome (uma linha) + dimensões
                     name_y = ph / 2 - fs * 0.6
                     dim_y  = ph / 2 + fs * 0.8
-                    g.add(dwg.text(
+                    _ovn = getattr(style, 'text_overrides', {}).get(f"label_{sheet_idx}_{pi}_name", {})
+                    _t1 = dwg.text(
                         name_txt,
-                        insert=(pw / 2, name_y),
+                        insert=(_ovn.get("x", pw / 2), _ovn.get("y", name_y)),
                         text_anchor="middle",
                         font_size=fs,
                         fill=color, style="pointer-events: none;",
-                    ))
-                    g.add(dwg.text(
+                    )
+                    _t1.attribs['data-text-id'] = 'label'
+                    _t1.attribs['data-text-prop'] = 'font_size_label'
+                    _t1.attribs['data-pos-id'] = f'label_{sheet_idx}_{pi}_name'
+                    _t1.attribs['class'] = 'drg-text'
+                    g.add(_t1)
+                    _ovd = getattr(style, 'text_overrides', {}).get(f"label_{sheet_idx}_{pi}_dim", {})
+                    _t2 = dwg.text(
                         dim_txt,
-                        insert=(pw / 2, dim_y),
+                        insert=(_ovd.get("x", pw / 2), _ovd.get("y", dim_y)),
                         text_anchor="middle",
                         font_size=fs_dim,
                         fill=color, style="pointer-events: none;",
-                    ))
+                    )
+                    _t2.attribs['data-text-id'] = 'label'
+                    _t2.attribs['data-text-prop'] = 'font_size_label'
+                    _t2.attribs['data-pos-id'] = f'label_{sheet_idx}_{pi}_dim'
+                    _t2.attribs['class'] = 'drg-text'
+                    g.add(_t2)
                 elif w_mm > 8 and h_mm > 5:
                     # não coube ou peça pequena: número + legenda
                     panel_counter[0] += 1
                     num = panel_counter[0]
                     sheet_legend.append((num, p.name, w_mm, h_mm))
                     num_fs = max(min(pw * 0.35, ph * 0.35, fs), 1.2)
-                    g.add(dwg.text(
+                    _ovn = getattr(style, 'text_overrides', {}).get(f"label_{sheet_idx}_{pi}_num", {})
+                    _t3 = dwg.text(
                         str(num),
-                        insert=(pw / 2, ph / 2 + num_fs * 0.35),
+                        insert=(_ovn.get("x", pw / 2), _ovn.get("y", ph / 2 + num_fs * 0.35)),
                         text_anchor="middle",
                         font_size=num_fs,
                         font_weight="bold",
                         fill=color, style="pointer-events: none;",
-                    ))
+                    )
+                    _t3.attribs['data-text-id'] = 'label'
+                    _t3.attribs['data-text-prop'] = 'font_size_label'
+                    _t3.attribs['data-pos-id'] = f'label_{sheet_idx}_{pi}_num'
+                    _t3.attribs['class'] = 'drg-text'
+                    g.add(_t3)
                 # menor que 8×5mm: sem texto
 
             dwg.add(g)
@@ -376,13 +479,19 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
                 # abbreviate name
                 short = name.split("/")[-1] if "/" in name else name
                 short = short[:22]
-                dwg.add(dwg.text(
+                _ovl = getattr(style, 'text_overrides', {}).get(f"info_{sheet_idx}_{li}", {})
+                _t4 = dwg.text(
                     f"{num}. {short} {w:.0f}×{h:.0f}mm",
-                    insert=(tx, ty),
+                    insert=(_ovl.get("x", tx), _ovl.get("y", ty)),
                     font_size=leg_fs,
                     fill="#444",
                     style="pointer-events: none;",
-                ))
+                )
+                _t4.attribs['data-text-id'] = 'info'
+                _t4.attribs['data-text-prop'] = 'font_size_info'
+                _t4.attribs['data-pos-id'] = f'info_{sheet_idx}_{li}'
+                _t4.attribs['class'] = 'drg-text'
+                dwg.add(_t4)
             # extra space for legend
             leg_rows = (len(sheet_legend) + cols - 1) // cols
             y_offset += leg_rows * leg_line_h + 4
@@ -439,27 +548,6 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
     svg_str = svg_str.replace(
         '<g class="drg-stamp">',
         '<g class="drg-stamp" data-text-id="stamp" data-text-prop="font_size_stamp">'
-    )
-    # Each text_meta entry corresponds to a <text> tag with data-drg-text-marker="N"
-    # We injected marker="drg-text-N" via a workaround — instead use positional matching
-    # Strategy: find all <text> tags NOT inside a drg-panel (no pointer-events:none), in order
-    text_count = [0]
-    def _add_text_attrs(m):
-        if text_count[0] >= len(text_meta):
-            return m.group(0)
-        tid, prop = text_meta[text_count[0]]
-        text_count[0] += 1
-        tag = m.group(0)
-        insert_pos = tag.rfind('>')
-        attrs = f' data-text-id="{tid}" data-text-prop="{prop}" class="drg-text"'
-        return tag[:insert_pos] + attrs + tag[insert_pos:]
-
-    # Match <text ...> opening tags that do NOT have pointer-events style (those are panel labels)
-    svg_str = re.sub(
-        r'<text\b(?:(?!pointer-events)[^>])*>',
-        _add_text_attrs,
-        svg_str,
-        count=len(text_meta)
     )
     return svg_str
 
@@ -628,7 +716,9 @@ def plan_to_dxf(plan: CutPlan, filepath: str, title: str = "") -> None:
         ctx.title_block.title = title or f"PLANTA DE CORTE â€” {plan.cabinet_name}"
         ctx.title_block.drawing_number = "CORTE-001"
         ctx.title_block.scale = "1:10"
-        ctx.title_block.material = "MDF 18 mm"
+        _panels = plan.sheets[0].panels if plan.sheets and plan.sheets[0].panels else []
+        _thickness = getattr(_panels[0], 'thickness', 18) if _panels else 18
+        ctx.title_block.material = f"MDF {_thickness:.0f} mm"
 
         y_offset = 60
         margin = 20

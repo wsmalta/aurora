@@ -15,8 +15,33 @@
     "length": 4.0,
     "height": 2.7
   },
+  "electronics": {
+    "amplifier": "AVR receiver 7.2 ch",
+    "power_supply": "",
+    "target_voltage_v": 28.0,
+    "gain_limit_db": 0.0,
+    "channels": 5,
+    "amp_power_w": 220.0
+  },
+  "crossover": {
+    "passive_hz": 2500.0,
+    "subwoofer_hz": 80.0,
+    "order": 2
+  },
+  "design": {
+    "mode": "frozen",
+    "allow_constraint_violation": false,
+    "max_iterations": 20,
+    "stall_limit": 5
+  },
+  "topology": "2.1",
+  "drivers": {
+    "Front L/R": "BOMBER6-100-4",
+    "Subwoofer": "BOMBER10-4"
+  },
   "satellite_driver": "BOMBER6-100-4",
   "subwoofer_driver": "BOMBER10-4",
+  "center_driver": "BOMBER6-100-4",
   "tweeter_driver": "DC28F-8",
   "preferred_drivers": [
     "DC160-8",
@@ -25,18 +50,20 @@
   "satellite_name": "Satélite S-165",
   "subwoofer_name": "Subwoofer Dual 10\"",
   "center_name": "Canal Central C-100",
+  "atmos_name": "Atmos A-100",
   "satellite_code": "SAT",
   "subwoofer_code": "SUB",
   "center_code": "CEN",
+  "atmos_code": "ATM",
   "satellite": {
     "width": 200,
     "height": 470,
     "depth": 235,
     "panel": 18,
     "front": 36,
-    "woofer_diameter": 165,
-    "woofer_cutout": 146,
-    "woofer_recess_diameter": 176,
+    "woofer_diameter": 166.1,
+    "woofer_cutout": 142.3,
+    "woofer_recess_diameter": 168,
     "woofer_recess_depth": 7,
     "woofer_screw_count": 8,
     "woofer_screw_size": "M5",
@@ -53,11 +80,11 @@
     "corner_radius": 8,
     "chamfer_angle": 45,
     "chamfer_width": 18,
-    "brace_width": 164,
-    "brace_height": 160,
-    "brace_window_count": 4,
-    "brace_window_radius": 10,
-    "brace_min_rib": 25
+    "brace_window_radius": 15,
+    "brace_frame": 22,
+    "brace_quantity": 2,
+    "brace_type": "horizontal",
+    "brace_anchor_from_top": false
   },
   "subwoofer": {
     "width": 620,
@@ -66,9 +93,9 @@
     "panel": 18,
     "front": 36,
     "divider": 36,
-    "driver_diameter": 250,
-    "driver_cutout": 235,
-    "driver_recess_diameter": 250,
+    "driver_diameter": 254,
+    "driver_cutout": 233,
+    "driver_recess_diameter": 254,
     "driver_recess_depth": 7,
     "driver_screw_count": 8,
     "driver_screw_size": "M5",
@@ -77,26 +104,31 @@
     "corner_radius": 8,
     "chamfer_angle": 45,
     "chamfer_width": 18,
-    "brace_width": 274,
-    "brace_height": 70,
-    "brace_window_w": 150,
-    "brace_window_h": 35,
-    "brace_window_radius": 17.5,
-    "brace_quantity": 4
+    "brace_window_radius": 15,
+    "brace_frame": 40,
+    "brace_quantity": 4,
+    "brace_type": "horizontal",
+    "brace_anchor_from_top": true,
+    "brace_magnet_clearance": 25,
+    "brace_min_border": 50,
+    "brace_default_magnet_diameter": 134,
+    "num_chambers": 2
   },
   "center": {
+    "layout": "side_by_side",
     "width": 420,
-    "height": 150,
+    "height": 210,
     "depth": 200,
     "panel": 18,
     "front": 36,
-    "woofer_diameter": 100,
-    "woofer_cutout": 85,
-    "woofer_recess_diameter": 110,
-    "woofer_recess_depth": 5,
-    "woofer_screw_count": 4,
-    "woofer_screw_pcd": 95,
+    "woofer_diameter": 166.1,
+    "woofer_cutout": 142.3,
+    "woofer_recess_diameter": 168,
+    "woofer_recess_depth": 7,
+    "woofer_screw_count": 8,
+    "woofer_screw_pcd": 157,
     "woofer_center_x": 140,
+    "woofer_center_x2": 0,
     "tweeter_diameter": 25,
     "tweeter_cutout": 74,
     "tweeter_recess_diameter": 104,
@@ -104,20 +136,691 @@
     "tweeter_screw_count": 4,
     "tweeter_screw_pcd": 92,
     "tweeter_center_x": 280,
-    "transducer_center_y": 48,
-    "corner_radius": 8
+    "transducer_center_y": 105,
+    "corner_radius": 8,
+    "brace_type": "none",
+    "brace_quantity": 0
+  },
+  "atmos": {
+    "width": 200,
+    "height": 320,
+    "depth": 180,
+    "panel": 18,
+    "front": 18,
+    "woofer_diameter": 166.1,
+    "woofer_cutout": 142.3,
+    "woofer_recess_diameter": 168,
+    "woofer_recess_depth": 7,
+    "woofer_screw_count": 8,
+    "woofer_screw_size": "M5",
+    "woofer_screw_pcd": 157,
+    "tweeter_diameter": 25,
+    "tweeter_cutout": 74,
+    "tweeter_recess_diameter": 104,
+    "tweeter_recess_depth": 5,
+    "tweeter_screw_count": 4,
+    "tweeter_screw_size": "M4",
+    "tweeter_screw_pcd": 92,
+    "tweeter_center_y": 60,
+    "woofer_center_y": 180,
+    "corner_radius": 8,
+    "chamfer_angle": 45,
+    "chamfer_width": 18,
+    "brace_window_radius": 15,
+    "brace_frame": 22,
+    "brace_quantity": 0,
+    "brace_type": "none",
+    "brace_anchor_from_top": false
   },
   "material": {
     "name": "MDF Ultra Premium",
     "density_kgm3": 760,
     "thickness_mm": 18
   },
-  "finish": "",
+  "finish": "Preto Fosco",
+  "use_advanced_specs": true,
+  "advanced_engineering": {
+    "satellite": {
+      "custom_dimensions": false,
+      "width": 200.0,
+      "height": 470.0,
+      "depth": 235.0,
+      "wood_thickness": 18.0,
+      "wood_type": "MDF Ultra Premium",
+      "density": 760,
+      "lining_material": "Manta de Poliéster 40 mm",
+      "lining_enabled": true,
+      "enclosure_type": "Selada (Closed)",
+      "brace_type": "horizontal",
+      "brace_quantity": 2,
+      "manufacturer_volume_l": 0.0
+    },
+    "subwoofer": {
+      "custom_dimensions": false,
+      "width": 620.0,
+      "height": 420.0,
+      "depth": 340.0,
+      "wood_thickness": 18.0,
+      "wood_type": "MDF Ultra Premium",
+      "density": 760,
+      "lining_material": "Manta de Poliéster 40 mm",
+      "lining_enabled": true,
+      "enclosure_type": "Selada (Closed)",
+      "brace_type": "horizontal",
+      "brace_quantity": 4,
+      "sub_mode": "Dual 10\" (Duas Câmaras / 2 Drivers)",
+      "manufacturer_volume_l": 0.0
+    },
+    "center": {
+      "custom_dimensions": false,
+      "width": 420,
+      "height": 210,
+      "depth": 200,
+      "wood_thickness": 18,
+      "wood_type": "MDF Ultra Premium",
+      "density": 760,
+      "lining_material": "Manta de Poliéster 40 mm",
+      "lining_enabled": true,
+      "enclosure_type": "Selada (Closed)"
+    }
+  },
+  "cutplan_style": {
+    "font_size_title": 4.75,
+    "font_size_label": 2.5,
+    "font_size_header": 3.5,
+    "font_size_stamp": 3.5,
+    "sheet_spacing": 16,
+    "margin": 14,
+    "colors": [
+      "#e74c3c",
+      "#3498db",
+      "#2ecc71",
+      "#f39c12",
+      "#9b59b6",
+      "#1abc9c",
+      "#e67e22",
+      "#2c3e50",
+      "#c0392b",
+      "#16a085"
+    ],
+    "show_labels": true,
+    "page_size": "A3",
+    "fill_opacity": 0.15,
+    "stroke_width": 0.4,
+    "color_scheme": "Default",
+    "text_overrides": {
+      "title": {
+        "x": 197.82915477960174,
+        "y": 24.381252325730095,
+        "font_size": 4.75
+      }
+    }
+  },
+  "ortho_style": {
+    "page_size": "A3",
+    "margin": 14,
+    "font_family": "Courier New, monospace",
+    "show_dimensions": true,
+    "show_centerlines": true,
+    "show_notes": true,
+    "dimension_color": "#d00",
+    "stroke_main": 1.0,
+    "stroke_detail": 0.5,
+    "stroke_dim": 0.3,
+    "view_bg": "#fafafa",
+    "title_color": "#1a5276",
+    "spacing": 40,
+    "scale": 0.08,
+    "pad": 20,
+    "title_y": 18,
+    "view_label_y": -14,
+    "font_size_title": 12.75,
+    "font_size_view_label": 8.5,
+    "font_size_info": 7.0,
+    "font_size_dim": 9.0,
+    "text_overrides": {
+      "view_label": {
+        "x": 49.301964362777824,
+        "y": -30.66877457424589,
+        "font_size": 8.5
+      },
+      "section_label_aa": {
+        "x": 48.8099827229574,
+        "y": -31.99174577704798
+      },
+      "title": {
+        "x": 87.25338289058794,
+        "y": 15.47083086085359,
+        "font_size": 12.75
+      },
+      "view_label_130.0_-14.0_VistaFron": {
+        "x": 161.216836856806,
+        "y": -1.4209225261331042
+      },
+      "title_307.5_18.0_PREVIEW": {
+        "x": 305.2872788782587,
+        "y": 16.89363943912934
+      },
+      "view_label_137.5_-14.0_VistaLate": {
+        "x": 136.94681971956467,
+        "y": -0.7236732695520818
+      },
+      "view_label_137.5_-14.0_VistaSupe": {
+        "x": 132.52137747608202,
+        "y": -0.7236732695520818
+      },
+      "info_108.0_44.0_TweeterØ": {
+        "x": 67.7831723847603,
+        "y": 38.97289654809504
+      },
+      "dimension_206.0_53.5_Ytweeter": {
+        "x": 206.0,
+        "y": 51.11874047015028
+      },
+      "dimension": {
+        "font_size": 9.0
+      },
+      "info_108.0_146.0_Woofer6": {
+        "x": 108.52916878441106,
+        "y": 138.5916370182453
+      },
+      "dimension_108.0_489.0_200": {
+        "x": 108.26458439220552,
+        "y": 494.82085662852154
+      },
+      "dimension_-16.0_246.0_470": {
+        "x": 5.166751376441944,
+        "y": 246.52916878441104
+      },
+      "view_label_345.0_-14.0_VistaFron": {
+        "x": 318.8035033819195,
+        "y": -3.3576732489047867
+      },
+      "view_label_190.0_-14.0_VistaLate": {
+        "x": 177.72039221027475,
+        "y": -4.176313768219803
+      },
+      "dimension_-16.0_221.0_420": {
+        "x": 4.466012982875409,
+        "y": 211.1763137682198
+      },
+      "view_label_190.0_-14.0_VistaSupe": {
+        "x": 178.53903272958976,
+        "y": -6.632235326164852
+      },
+      "view_label_330.0_-14.0_VistaTras": {
+        "x": 317.7203922102747,
+        "y": -5.813594806849836
+      }
+    }
+  },
+  "section_style": {
+    "page_size": "A3",
+    "margin": 14,
+    "font_family": "Courier New, monospace",
+    "show_dimensions": true,
+    "show_centerlines": true,
+    "show_notes": true,
+    "dimension_color": "#d00",
+    "stroke_main": 1.0,
+    "stroke_detail": 0.5,
+    "stroke_dim": 0.3,
+    "view_bg": "#fafafa",
+    "title_color": "#1a5276",
+    "spacing": 40,
+    "pad": 20,
+    "columns": 2,
+    "min_width": 100,
+    "title_y": 18,
+    "view_label_y": -14,
+    "font_size_title": 11.75,
+    "font_size_view_label": 9.0,
+    "font_size_info": 7.0,
+    "font_size_dim": 9.0,
+    "text_overrides": {
+      "title": {
+        "x": 49.87898957606929,
+        "y": 9.53332085117669,
+        "font_size": 11.75
+      },
+      "section_label_aa_147.5_-14.0_CorteAA": {
+        "x": 139.82704528516217,
+        "y": 0.02298620297947984
+      },
+      "section_label_bb_137.5_-14.0_CorteBB": {
+        "x": 139.08750787203542,
+        "y": -1.2999370237166978
+      },
+      "title_345.0_18.0_PREVIEW": {
+        "x": 345.26458464533926,
+        "y": 17.206246063982295
+      },
+      "info_66.0_148.0_WooferT": {
+        "x": 94.04597240595896,
+        "y": 149.05833858135694
+      },
+      "info_112.0_113.0_Montadosn": {
+        "x": 101.41661418643058,
+        "y": 117.49793897076701
+      },
+      "info_61.0_273.0_Woofer6": {
+        "x": 120.26696055598875,
+        "y": 283.84797045890866
+      },
+      "info_136.5_185.0_Travessas": {
+        "x": 136.76458464533923,
+        "y": 176.26870670380524
+      },
+      "info_136.5_307.0_Travessai": {
+        "x": 136.23541535466077,
+        "y": 318.1125551042479
+      },
+      "info_32.0_238.0_Chanfro45": {
+        "x": 108.99413179371753,
+        "y": 229.53329134914446
+      },
+      "info_61.0_115.0_Tweeter": {
+        "x": 72.64173202398999,
+        "y": 114.47083036254591
+      },
+      "info_204.0_82.0_T1acima": {
+        "x": 204.26458413716244,
+        "y": 89.93752411487344
+      },
+      "info_331.0_223.0_Bornepai": {
+        "x": 327.2958220797257,
+        "y": 220.08957449121309
+      },
+      "dimension_347.0_223.0_384mmuti": {
+        "x": 332.97704073039023,
+        "y": 232.2604448006857
+      },
+      "info_81.0_278.0_Sub10B": {
+        "x": 108.674204357532,
+        "y": 280.27113837781604
+      },
+      "info_47.0_223.0_Chanfro45": {
+        "x": 116.85021221088633,
+        "y": 236.2292068581224
+      },
+      "info_204.0_373.0_T2abaixo": {
+        "x": 204.0,
+        "y": 381.7312765263608
+      },
+      "info_78.0_410.0_Chanfro45": {
+        "x": 80.64584137162448,
+        "y": 405.5020696682384
+      },
+      "dimension_-1.0_223.0_420": {
+        "x": 18.31464201285872,
+        "y": 219.03123794256328
+      },
+      "info_66.0_227.0_SubAesq": {
+        "x": 102.7771950655803,
+        "y": 232.02709860608653
+      },
+      "info_66.0_537.0_SubBdir": {
+        "x": 98.54384887098112,
+        "y": 540.4395937831118
+      },
+      "dimension_336.0_482.0_Ylivre27": {
+        "x": 312.71659592970457,
+        "y": 479.3541586283755
+      },
+      "dimension_336.0_172.0_Ydivisori": {
+        "x": 312.981180066867,
+        "y": 186.55212754393466
+      }
+    }
+  },
+  "exploded_style": {
+    "page_size": "A3",
+    "margin": 14,
+    "font_family": "Courier New, monospace",
+    "show_dimensions": true,
+    "show_centerlines": true,
+    "show_notes": true,
+    "dimension_color": "#d00",
+    "stroke_main": 1.0,
+    "stroke_detail": 0.5,
+    "stroke_dim": 0.3,
+    "view_bg": "#fafafa",
+    "title_color": "#1a5276",
+    "pad": 15,
+    "balloon_radius": 7,
+    "balloon_fill": "#f5e6a3",
+    "title_y": 16,
+    "font_size_title": 11.0,
+    "font_size_view_label": 9.0,
+    "font_size_info": 7.0,
+    "font_size_dim": 9.0,
+    "text_overrides": {
+      "view_label": {
+        "x": 19.403724058090845,
+        "y": -31.462569885564605
+      },
+      "section_label_aa": {
+        "x": 47.75164473607222,
+        "y": -33.05008376393316
+      },
+      "title": {
+        "x": 53.65114255479091,
+        "y": 12.031231456401922,
+        "font_size": 11.0
+      },
+      "title_365.0_16.0_PREVIEW": {
+        "x": 365.0,
+        "y": 21.630734892462197
+      }
+    }
+  },
+  "frontal_style": {
+    "page_size": "A3",
+    "margin": 14,
+    "font_family": "Courier New, monospace",
+    "show_dimensions": true,
+    "show_centerlines": true,
+    "show_notes": true,
+    "dimension_color": "#d00",
+    "stroke_main": 1.0,
+    "stroke_detail": 0.5,
+    "stroke_dim": 0.3,
+    "view_bg": "#fafafa",
+    "title_color": "#1a5276",
+    "spacing": 40,
+    "scale": 0.08,
+    "pad": 20,
+    "title_y": 18,
+    "view_label_y": -14,
+    "font_size_title": 9.5,
+    "font_size_view_label": 9.0,
+    "font_size_info": 7.0,
+    "font_size_dim": 8.25,
+    "text_overrides": {
+      "title": {
+        "x": 54.18031169393731,
+        "y": 9.649970330243077,
+        "font_size": 9.5
+      },
+      "info_110.0_48.0_Tweeter1": {
+        "x": 66.44712425793051,
+        "y": 41.14445474430388
+      },
+      "info_167.5_98.0_PCD794x": {
+        "x": 145.7435530205008,
+        "y": 113.7274546766963
+      },
+      "info_110.0_150.0_Woofer6": {
+        "x": 110.0,
+        "y": 141.5313852723754
+      },
+      "info_228.0_473.0_Rebaixopr": {
+        "x": 213.4823747526435,
+        "y": 466.14445474430386
+      },
+      "title_380.0_18.0_PREVIEW": {
+        "x": 341.6647157670698,
+        "y": 18.995721668387798
+      },
+      "view_label_340.0_-14.0_PainelFro": {
+        "x": 325.06417497418306,
+        "y": -7.527809155479315
+      },
+      "info_600.0_223.0_PCD2108": {
+        "x": 522.3337098657518,
+        "y": 235.94438168904136
+      },
+      "info_290.0_223.0_PCD2108": {
+        "x": 213.3294315341396,
+        "y": 236.94010335742917
+      },
+      "dimension": {
+        "font_size": 8.25
+      },
+      "info_122.0_98.0_Furotweet": {
+        "x": 115.14440312967184,
+        "y": 102.43597444550645
+      },
+      "info_122.0_238.0_Furowoofe": {
+        "x": 113.934591917261,
+        "y": 244.4523264661912
+      },
+      "info_207.2_238.0_PCD1588": {
+        "x": 212.44251525378033,
+        "y": 241.62943363723255
+      }
+    }
+  },
+  "brace_style": {
+    "page_size": "A3",
+    "margin": 14,
+    "font_family": "Courier New, monospace",
+    "show_dimensions": true,
+    "show_centerlines": true,
+    "show_notes": true,
+    "dimension_color": "#d00",
+    "stroke_main": 1.0,
+    "stroke_detail": 0.5,
+    "stroke_dim": 0.3,
+    "view_bg": "#fafafa",
+    "title_color": "#1a5276",
+    "spacing": 40,
+    "scale": 0.08,
+    "pad": 20,
+    "title_y": 18,
+    "view_label_y": -14,
+    "font_size_title": 8.0,
+    "font_size_view_label": 9.0,
+    "font_size_info": 7.0,
+    "font_size_dim": 8.5,
+    "text_overrides": {
+      "title_160.5_18.0_PREVIEW": {
+        "x": 153.64444607852985,
+        "y": 13.967321222664618
+      },
+      "title": {
+        "font_size": 8.0
+      },
+      "view_label_120.5_-14.0_TravessaE": {
+        "x": 132.19476845427263,
+        "y": -16.41960726640123
+      },
+      "info_100.5_244.0_FiguraB": {
+        "x": 99.29019636679938,
+        "y": 247.62941089960185
+      },
+      "info_100.5_232.0_Nervuraen": {
+        "x": 125.09934054174583,
+        "y": 233.61307151093416
+      },
+      "info_100.5_222.0_Arealivre": {
+        "x": 132.76143021868307,
+        "y": 222.80653575546708
+      },
+      "info_100.5_212.0_Travessah": {
+        "x": 109.77516118787138,
+        "y": 212.40326787773353
+      },
+      "info_100.5_5.0_FiguraA": {
+        "x": 96.46732122266462,
+        "y": 16.69476845427261
+      },
+      "view_label_172.8_-14.0_TravessaE": {
+        "x": 185.6545485466771,
+        "y": -6.337924300410475
+      },
+      "info_152.8_45.0_FiguraA": {
+        "x": 113.2298200758014,
+        "y": 54.27514426792416
+      },
+      "dimension_-16.0_204.0_274": {
+        "x": 3.3568228200156405,
+        "y": 197.54772572666144
+      },
+      "info_152.8_408.0_FiguraB": {
+        "x": 128.55397147498044,
+        "y": 399.53139001624317
+      },
+      "dimension_152.8_309.0_206": {
+        "x": 152.75,
+        "y": 306.17713000541437
+      },
+      "info_60.0_422.9_T1acima": {
+        "x": 63.629404278752936,
+        "y": 439.3910956825729
+      },
+      "info_60.0_464.4_T2abaixo": {
+        "x": 65.64573998917123,
+        "y": 465.2351057127388
+      },
+      "info_160.0_422.9_T1acima": {
+        "x": 164.8392057050039,
+        "y": 440.60089710882386
+      },
+      "info_160.0_464.4_T2abaixo": {
+        "x": 166.04900713125488,
+        "y": 463.21877000232047
+      },
+      "dimension_-14.0_427.4_62": {
+        "x": -7.547725726661453,
+        "y": 426.21877000232047
+      },
+      "dimension_-14.0_478.2_31": {
+        "x": -7.547725726661453,
+        "y": 477.8110185722021
+      },
+      "dimension_-8.0_453.0_Hint384": {
+        "x": -1.9509928687451117,
+        "y": 453.4032671420837
+      },
+      "dimension_160.0_411.0_286": {
+        "x": 159.59673285791635,
+        "y": 417.45227427333856
+      },
+      "info_152.8_530.0_Travessas": {
+        "x": 139.03891716915558,
+        "y": 530.0
+      },
+      "info_152.8_512.0_Divisoria": {
+        "x": 153.5565342841673,
+        "y": 518.8555414154222
+      },
+      "dimension_183.0_109.0_Janelaab": {
+        "x": 164.44963352991735,
+        "y": 94.48232189297879
+      },
+      "dimension": {
+        "font_size": 8.5
+      },
+      "dimension_-16.0_109.0_164larg": {
+        "x": 42.473981264390986,
+        "y": 100.93462327387711
+      }
+    }
+  },
+  "technical_style": {
+    "page_size": "A3",
+    "margin": 14,
+    "font_family": "Courier New, monospace",
+    "show_dimensions": true,
+    "show_centerlines": true,
+    "show_notes": true,
+    "dimension_color": "#d00",
+    "stroke_main": 1.0,
+    "stroke_detail": 0.5,
+    "stroke_dim": 0.3,
+    "view_bg": "#fafafa",
+    "title_color": "#1a5276",
+    "section_bg": "#1a5276",
+    "section_text": "white",
+    "table_header_bg": "#1a5276",
+    "body_text": "#333",
+    "hr_color": "#999",
+    "cover_banner": "#1a5276"
+  },
+  "cutplan_layout": {
+    "sat": [
+      [
+        {
+          "name": "SAT/Frente externa",
+          "x": 0.0,
+          "y": 0.0,
+          "width": 200.0,
+          "height": 470.0,
+          "rotated": true
+        },
+        {
+          "name": "SAT/Frente interna",
+          "x": 203.0,
+          "y": 0.0,
+          "width": 200.0,
+          "height": 470.0,
+          "rotated": true
+        },
+        {
+          "name": "SAT/Lateral esquerda",
+          "x": 406.0,
+          "y": 0.0,
+          "width": 199.0,
+          "height": 470.0,
+          "rotated": true
+        },
+        {
+          "name": "SAT/Lateral direita",
+          "x": 608.0,
+          "y": 0.0,
+          "width": 199.0,
+          "height": 470.0,
+          "rotated": true
+        },
+        {
+          "name": "SAT/Fundo",
+          "x": 810.0,
+          "y": 0.0,
+          "width": 164.0,
+          "height": 434.0,
+          "rotated": true
+        },
+        {
+          "name": "SAT/Topo",
+          "x": 977.0,
+          "y": 0.0,
+          "width": 164.0,
+          "height": 199.0,
+          "rotated": true
+        },
+        {
+          "name": "SAT/Base",
+          "x": 977.0,
+          "y": 202.0,
+          "width": 164.0,
+          "height": 199.0,
+          "rotated": true
+        },
+        {
+          "name": "SAT/Travessa estrutural",
+          "x": 1144.0,
+          "y": 167.0,
+          "width": 164.0,
+          "height": 181.0,
+          "rotated": true
+        },
+        {
+          "name": "SAT/Travessa estrutural",
+          "x": 1144.0,
+          "y": 0.0,
+          "width": 181.0,
+          "height": 164.0,
+          "rotated": false
+        }
+      ]
+    ]
+  },
   "output": {
     "directory": "output"
   },
   "created": "2026-07-24",
-  "modified": "2026-07-27",
+  "modified": "2026-08-04",
   "version": 1,
   "_schema": 2
 }

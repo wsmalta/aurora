@@ -1,37 +1,46 @@
-"""Acoustic calculator for sealed enclosures — Fc, Qtc, -3dB point, response curve.
+"""Camada de compatibilidade / fachada de cálculo acústico.
 
-Formulas (sealed box, small-signal):
-  Fc  = Fs * sqrt(1 + Vas / Vb)        — system resonance
-  Qtc = Qts * sqrt(1 + Vas / Vb)       — system Q
-  F3  = Fc * sqrt(1/(2*Qtc²) - 1 + sqrt((1/(2*Qtc²) - 1)² + 1))
-  F3  ≈ Fc / sqrt(2)  (when Qtc = 0.707, Butterworth alignment)
+Refatorado: a lógica numérica foi movida para `acoustic/calculations.py` (Camada 1
+do plano). Este módulo mantém a API legada (DRIVERS, SealedBoxResult, sealed_box,
+frequency_response, system_summary) e o lazy-load do banco de drivers JSON, de modo
+que consumidores existentes (`aurora.py`, `gui.py`, `report/`, testes) continuem
+funcionando sem alteração.
 """
 
-from dataclasses import dataclass
-from math import sqrt, pi, log10
+from __future__ import annotations
 
+# Re-export da Camada 1 (fórmulas puras). Mantém compatibilidade de símbolos.
+from acoustic.calculations import (
+    DriverTS,
+    EnclosureResult as SealedBoxResult,
+    sealed_box,
+    frequency_response,
+    classify_alignment,
+    effective_volume_with_fiber,
+    fiber_nominal_pct,
+    spl_max_at,
+    spl_excursion_at,
+    damping_metrics,
+    f3_global_system,
+    FIBER_NOMINAL,
+)
 
-@dataclass
-class DriverTS:
-    """Thiele-Small parameters for a driver."""
-
-    name: str
-    fs: float  # Free-air resonance (Hz)
-    qts: float  # Total Q
-    qes: float  # Electrical Q
-    qms: float  # Mechanical Q
-    vas: float  # Equivalent compliance volume (L)
-    sd_cm2: float  # Effective cone area (cm²)
-    xmax: float  # Linear excursion (mm, one-way)
-    re: float  # DC resistance (ohms)
-    le: float  # Voice coil inductance (mH)
-    sensitivity: float  # dB @ 2.83V/1m
-    power_rms: int  # Rated power (W RMS)
-    diameter_mm: float = 0
-
-    @property
-    def sd_m2(self) -> float:
-        return self.sd_cm2 / 10_000
+__all__ = [
+    "DriverTS",
+    "SealedBoxResult",
+    "sealed_box",
+    "frequency_response",
+    "system_summary",
+    "DRIVERS",
+    "classify_alignment",
+    "effective_volume_with_fiber",
+    "fiber_nominal_pct",
+    "spl_max_at",
+    "spl_excursion_at",
+    "damping_metrics",
+    "f3_global_system",
+    "FIBER_NOMINAL",
+]
 
 
 # ── Driver database ─────────────────────────────────────────────────────────
@@ -84,7 +93,6 @@ DRIVERS: dict[str, DriverTS] = {
     ),
 }
 
-# ── Lazy merge from JSON driver database ───────────────────────────────────
 
 def _ensure_json_drivers():
     """Merge JSON driver specs into DRIVERS (called lazily to avoid circular import)."""
@@ -103,87 +111,6 @@ def _ensure_json_drivers():
 _json_loaded = False
 
 
-@dataclass
-class SealedBoxResult:
-    driver: DriverTS
-    vb_liters: float  # Box volume (L)
-    fc: float  # System resonance (Hz)
-    qtc: float  # System Q
-    f3: float  # -3 dB frequency (Hz)
-    alignment: str  # Butterworth / Chebyshev / Overdamped
-
-    def __post_init__(self):
-        if abs(self.qtc - 0.707) < 0.05:
-            self.alignment = "Butterworth (Qtc=0.707)"
-        elif self.qtc < 0.707:
-            self.alignment = "Chebyshev (underdamped)"
-        else:
-            self.alignment = "Overdamped"
-
-    @property
-    def is_valid(self) -> bool:
-        return 0.5 <= self.qtc <= 1.2
-
-
-def sealed_box(driver: DriverTS, vb_liters: float) -> SealedBoxResult:
-    """Calculate sealed box parameters for a given driver and box volume.
-
-    Uses small-signal analysis:
-      alpha = Vas / Vb
-      Fc  = Fs * sqrt(1 + alpha)
-      Qtc = Qts * sqrt(1 + alpha)
-      F3  = Fc / sqrt(1/Qtc² - 2 + sqrt((1/Qtc² - 2)² + 4)) * sqrt(0.5)
-    """
-    alpha = driver.vas / vb_liters
-    fc = driver.fs * sqrt(1 + alpha)
-    qtc = driver.qts * sqrt(1 + alpha)
-
-    # F3 calculation: solve for the -3dB point
-    # |H(f)|² = 1 / ((1 - f²/fc²)² + f²/(fc² * Qtc²))
-    import math
-
-    a = 1 / (2 * qtc**2) - 1
-    f3 = fc * math.sqrt(a + math.sqrt(a**2 + 1))
-
-    return SealedBoxResult(
-        driver=driver,
-        vb_liters=round(vb_liters, 2),
-        fc=round(fc, 1),
-        qtc=round(qtc, 3),
-        f3=round(f3, 1),
-        alignment="",
-    )
-
-
-def frequency_response(
-    result: SealedBoxResult,
-    f_start: float = 10,
-    f_end: float = 500,
-    points: int = 200,
-) -> list[tuple[float, float]]:
-    """Generate frequency response curve (Hz, dB) for a sealed box.
-
-    Uses the 2nd-order high-pass transfer function:
-      H(f) = f² / (f² - fc² + j*f*fc/Qtc)
-      |H(f)|² = f⁴ / ((f² - fc²)² + f²*fc²/Qtc²)
-    """
-    import math
-
-    fc = result.fc
-    qtc = result.qtc
-    curve: list[tuple[float, float]] = []
-    for i in range(points):
-        f = f_start * (f_end / f_start) ** (i / (points - 1))
-        f2 = f**2
-        fc2 = fc**2
-        num = f2**2
-        den = (f2 - fc2) ** 2 + f2 * fc2 / qtc**2
-        h2 = num / den if den > 0 else 0
-        db = 10 * math.log10(h2) if h2 > 0 else -100
-        curve.append((round(f, 1), round(db, 2)))
-    return curve
-
-
 def system_summary(driver: DriverTS, vb_liters: float) -> str:
     """Generate a formatted acoustic summary."""
     r = sealed_box(driver, vb_liters)
@@ -194,7 +121,7 @@ def system_summary(driver: DriverTS, vb_liters: float) -> str:
         f"  Qtc:           {r.qtc:.3f}",
         f"  F3 (-3 dB):    {r.f3:.1f} Hz",
         f"  Alinhamento:   {r.alignment}",
-        f"  Válido:        {'Sim' if r.is_valid else 'Não — Qtc fora da faixa 0.5-1.2'}",
+        f"  Válido:        {'Sim' if r.is_valid else 'Não — Qtc fora da faixa 0.5-1.7'}",
     ]
 
     # Target ranges
@@ -204,6 +131,8 @@ def system_summary(driver: DriverTS, vb_liters: float) -> str:
         lines.append("  Qualidade:     Aceitável (levemente subamortecido)")
     elif 0.8 < r.qtc <= 1.0:
         lines.append("  Qualidade:     Aceitável (levemente sobreamortecido)")
+    elif 1.0 < r.qtc <= 1.7:
+        lines.append("  Qualidade:     Otimizado para Home Theater (Qtc elevado, forte impacto)")
     else:
         lines.append("  Qualidade:     Fora da faixa ideal")
 

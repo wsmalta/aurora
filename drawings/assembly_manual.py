@@ -163,38 +163,29 @@ def generate_satellite_assembly(spec=None, cabinet_name: str = "SATELITE S-165")
     step_w = 118
     step_y_start = 36
 
-    steps = [
-        (
-            1,
-            "Pre-montagem base+laterais+fundo",
-            "[ID 8,5,6,9] Esquadro < 0.5 mm. Cola PVA D3.",
-        ),
-        (
-            2,
-            "Colar topo",
-            "[ID 1] Verificar alinhamento. Cantos sem excesso cola.",
-        ),
-        (3, "Instalar travessa", "[ID 7] Pela abertura frontal. Topo a topo."),
-        (4, "Colar frente dupla", "[ID 4] Pre-usinada: cortes, chanfros, rebaixos."),
-        (
-            5,
-            "Lixamento progressivo",
-            "120 -> 180 -> 220 -> 320. Esmerilhar cantos.",
-        ),
-        (6, "Seladora 2x + lixar 320", "Primer PU antes da pintura."),
-        (7, "Pintura PU Preto Acetinado", "48 h cura. Temp. 20-25 °C."),
-        (
-            8,
-            "Instalar borne + crossover",
-            "Borne no traseiro. Crossover fixado internamente.",
-        ),
-        (9, 'Instalar tweeter [ID 3]', "M4, torque 1.0 Nm. Polaridade +."),
-        (
-            10,
-            'Instalar woofer [ID 2]',
-            "M5, torque 2.0 Nm. Polaridade +. Apertar em cruz.",
-        ),
-    ]
+    steps = []
+    n = 0
+    n += 1
+    steps.append((n, "Pre-montagem base+laterais+fundo", "[ID 8,5,6,9] Esquadro < 0.5 mm. Cola PVA D3."))
+    n += 1
+    steps.append((n, "Colar topo", "[ID 1] Verificar alinhamento. Cantos sem excesso cola."))
+    if s.brace_type != "none" and (s.brace_quantity or 0) > 0:
+        n += 1
+        steps.append((n, "Instalar travessa", "[ID 7] Pela abertura frontal. Topo a topo."))
+    n += 1
+    steps.append((n, "Colar frente dupla", "[ID 4] Pre-usinada: cortes, chanfros, rebaixos."))
+    n += 1
+    steps.append((n, "Lixamento progressivo", "120 -> 180 -> 220 -> 320. Esmerilhar cantos."))
+    n += 1
+    steps.append((n, "Seladora 2x + lixar 320", "Primer PU antes da pintura."))
+    n += 1
+    steps.append((n, "Pintura PU Preto Acetinado", "48 h cura. Temp. 20-25 °C."))
+    n += 1
+    steps.append((n, "Instalar borne + crossover", "Borne no traseiro. Crossover fixado internamente."))
+    n += 1
+    steps.append((n, 'Instalar tweeter [ID 3]', "M4, torque 1.0 Nm. Polaridade +."))
+    n += 1
+    steps.append((n, 'Instalar woofer [ID 2]', "M5, torque 2.0 Nm. Polaridade +. Apertar em cruz."))
 
     y_a = step_y_start
     y_b = step_y_start
@@ -326,22 +317,29 @@ def generate_subwoofer_assembly(spec=None, cabinet_name: str = 'SUBWOOFER DUAL 1
     step_w = 125
     step_y_start = 38 + dy
 
-    steps = [
-        (
-            1,
-            "Pre-montagem base+laterais+div",
-            "[ID 9,4,5,6] Div A+B = 36 mm. Esquadro.",
-        ),
-        (2, "Colar topo e fundo", "[ID 1,10] Verificar alinhamento."),
-        (3, "Instalar travessas", "[ID 2] 4 pcs, 2 por camara. Topo a topo."),
-        (4, "Colar frente dupla", "[ID 3] 36 mm pre-usinada. Rebaixos e furos."),
-        (5, "Lixamento", "120 -> 180 -> 220 -> 320. Cantos vivos."),
-        (6, "Seladora 2x + Pintura PU", "PU Preto Acetinado. 48 h de cura."),
-        (7, "Instalar bornes", "2 pcs, um por camara. Y=70 mm da base."),
-        (8, "Manta + cabos", "Poliester 40 mm. Cabos OFC 2.5 mm2."),
-        (9, 'Instalar subwoofers [ID 7,8]', "Torque 2.5 Nm. Apertar em cruz."),
-        (10, "Testes finais", "Estanqueidade, polaridade, 30-200 Hz."),
-    ]
+    steps = []
+    n = 0
+    n += 1
+    steps.append((n, "Pre-montagem base+laterais+div", "[ID 9,4,5,6] Div A+B = 36 mm. Esquadro."))
+    n += 1
+    steps.append((n, "Colar topo e fundo", "[ID 1,10] Verificar alinhamento."))
+    if s.brace_type != "none" and (s.brace_quantity or 0) > 0:
+        n += 1
+        steps.append((n, "Instalar travessas", f"[ID 2] {s.brace_quantity} pcs, {max(1, -(-s.brace_quantity // 2))} por camara. Topo a topo."))
+    n += 1
+    steps.append((n, "Colar frente dupla", "[ID 3] 36 mm pre-usinada. Rebaixos e furos."))
+    n += 1
+    steps.append((n, "Lixamento", "120 -> 180 -> 220 -> 320. Cantos vivos."))
+    n += 1
+    steps.append((n, "Seladora 2x + Pintura PU", "PU Preto Acetinado. 48 h de cura."))
+    n += 1
+    steps.append((n, "Instalar bornes", "2 pcs, um por camara. Y=70 mm da base."))
+    n += 1
+    steps.append((n, "Manta + cabos", "Poliester 40 mm. Cabos OFC 2.5 mm2."))
+    n += 1
+    steps.append((n, 'Instalar subwoofers [ID 7,8]', "Torque 2.5 Nm. Apertar em cruz."))
+    n += 1
+    steps.append((n, "Testes finais", "Estanqueidade, polaridade, 30-200 Hz."))
 
     y_a = step_y_start
     y_b = step_y_start
@@ -379,5 +377,41 @@ def generate_subwoofer_assembly(spec=None, cabinet_name: str = 'SUBWOOFER DUAL 1
             fill="#333",
             font_family="Courier New",
         )
+
+    return view
+
+
+def generate_center_assembly(spec=None, cabinet_name: str = "CANAL CENTRAL C-100") -> OrthoView:
+    from models.center import CenterSpec
+    s = spec if spec is not None else CenterSpec()
+    view = OrthoView("Manual de Montagem — CEN-008", 400, 350)
+    w, h = 400, 350
+    view.rect(0, 0, w, h, fill="white", stroke="none")
+    view.text(w / 2, 8, f"MANUAL DE MONTAGEM — {cabinet_name}", font_size=FONTS.manual_title, font_weight="bold", fill="#1a5276", text_anchor="middle", font_family="Courier New")
+    view.line(10, 13, w - 10, 13, stroke="#1a5276", stroke_width=0.5)
+    view.text(w / 2, 20, "Guia passo a passo para montagem do canal central", font_size=FONTS.note, fill="#666", text_anchor="middle", font_family="Courier New", font_style="italic")
+
+    cw, ch = 70, 80
+    cab_x = w - cw - 15
+    cab_y = 30
+    _cabinet_outline(view, cab_x, cab_y, cw, ch, "C-100")
+    tweeter_x = cab_x + cw - 18
+    woofer_x = cab_x + 18
+    driver_y = cab_y + ch / 2
+    view.circle(woofer_x, driver_y, 8, fill="none", stroke="#000", stroke_width=0.4)
+    view.text(woofer_x, driver_y + 11, "W", font_size=5, text_anchor="middle", fill="#555")
+    view.circle(tweeter_x, driver_y, 5, fill="none", stroke="#000", stroke_width=0.4)
+    view.text(tweeter_x, driver_y + 11, "T", font_size=5, text_anchor="middle", fill="#555")
+
+    x = 15
+    y = 30
+    y = _step(view, 1, "CORPO", "Cole lateral esq + lat dir + fundo + topo. Cola PVA, grampos a cada 100 mm.", x, y, w - cw - 30, 36)
+    y = _step(view, 2, "FRENTE DUPLA", f"Cole 2 camadas de {s.panel:.0f} mm. Aguarde 24h de cura. Usine apos cura.", x, y, w - cw - 30, 36)
+    y = _step(view, 3, "USINAGEM", "Furos passantes + rebaixos + furos de parafuso. Tolerancia ±0.3 mm.", x, y, w - cw - 30, 36)
+    y = _step(view, 4, "ACABAMENTO", "Lixar 120->180->220->320. Seladora 2 demãos. PU Preto Acetinado 48h cura.", x, y, w - cw - 30, 36)
+    if y > h - 60:
+        y = 30
+    y = _step(view, 5, "ELETRICA", "Instalar borne traseiro. Soldar cabos OFC: woofer 2.5 mm², tweeter 1.5 mm².", x, y, w - cw - 30, 36)
+    y = _step(view, 6, "MONTAGEM FINAL", "Manta acustica interna. Parafusar woofer + tweeter (torque uniforme, apertar em cruz).", x, y, w - cw - 30, 36)
 
     return view

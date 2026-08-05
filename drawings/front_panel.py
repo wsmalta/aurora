@@ -56,7 +56,7 @@ def generate_satellite_front_panel(spec=None, sat_driver_key="BOMBER6-100-4") ->
     view.circle(
         cx + p, tw_y + p, s.tweeter_cutout / 2, fill="none", stroke="#000", stroke_width=0.5
     )
-    tw_pcd = s.tweeter_recess_diameter * 0.38
+    tw_pcd = s.tweeter_screw_pcd / 2
     _screw_circle(
         view, cx + p, tw_y + p, tw_pcd, s.tweeter_screw_count, offset_deg=45, diameter=3.5
     )
@@ -79,7 +79,7 @@ font_size=FONTS.annotation,
         stroke_dasharray="4,2",
     )
     view.circle(cx + p, wf_y + p, s.woofer_cutout / 2, fill="none", stroke="#000", stroke_width=0.5)
-    wf_pcd = s.woofer_recess_diameter * 0.45
+    wf_pcd = s.woofer_screw_pcd / 2
     _screw_circle(
         view, cx + p, wf_y + p, wf_pcd, s.woofer_screw_count, offset_deg=22.5, diameter=5.5
     )
@@ -104,8 +104,8 @@ font_size=FONTS.annotation,
     view.leader(cx + p + 18, tw_y + p - 10, f'Rebaixo Ø{s.tweeter_recess_diameter:.0f} ({s.tweeter_recess_depth:.0f} mm)', direction="right")
     view.leader(cx + p + 18, wf_y + p - 10, f'Rebaixo Ø{s.woofer_recess_diameter:.0f} ({s.woofer_recess_depth:.0f} mm)', direction="right")
 
-    tw_pcd = s.tweeter_recess_diameter * 0.38
-    wf_pcd = s.woofer_recess_diameter * 0.45
+    tw_pcd = s.tweeter_screw_pcd / 2
+    wf_pcd = s.woofer_screw_pcd / 2
     view.leader(cx + p + tw_pcd + 6, tw_y + p, f'PCD {tw_pcd*2:.0f} ({s.tweeter_screw_count}x M{s.tweeter_screw_size.replace("M","")})', direction="right")
     view.leader(cx + p + wf_pcd + 6, wf_y + p, f'PCD {wf_pcd*2:.0f} ({s.woofer_screw_count}x M{s.woofer_screw_size.replace("M","")})', direction="right")
 
@@ -118,7 +118,7 @@ font_size=FONTS.annotation,
     view.text(
         cx + p,
         y_note,
-        "Frente dupla: 2×18 mm coladas (36 mm total)",
+        f"Frente dupla: 2×{s.panel:.0f} mm coladas ({s.front:.0f} mm total)",
         text_anchor="middle",
 font_size=FONTS.note,
                 fill="#666",
@@ -148,8 +148,7 @@ font_size=FONTS.note,
 
 def generate_subwoofer_front_panel(spec=None) -> OrthoView:
     s = spec if spec is not None else SubwooferSpec()
-    lx = s.driver_left_x
-    rx = s.driver_right_x
+    centers = s.driver_centers_x
     cy = s.driver_center_y
     p = 10
     margin_extra = 60
@@ -161,76 +160,58 @@ def generate_subwoofer_front_panel(spec=None) -> OrthoView:
     )
 
     view.centerline(s.width / 2 + p, p, s.width / 2 + p, s.height + p)
-    view.centerline(lx + p, p, lx + p, s.height + p)
-    view.centerline(rx + p, p, rx + p, s.height + p)
+    for x in centers:
+        view.centerline(x + p, p, x + p, s.height + p)
     view.centerline(p, cy + p, s.width + p, cy + p)
 
-    view.circle(
-        lx + p,
-        cy + p,
-        s.driver_recess_diameter / 2,
-        fill="none",
-        stroke="#666",
-        stroke_width=0.3,
-        stroke_dasharray="4,2",
-    )
-    view.circle(lx + p, cy + p, s.driver_cutout / 2, fill="none", stroke="#000", stroke_width=0.5)
-    pcd = s.driver_recess_diameter * 0.42
-    _screw_circle(view, lx + p, cy + p, pcd, s.driver_screw_count, offset_deg=22.5, diameter=5.5)
-    view.text(
-        lx + p,
-        cy + p - s.driver_cutout / 2 - 14,
-        'Sub A 10"',
-        text_anchor="middle",
-        font_size=9,
-        fill="#555",
-    )
-
-    view.circle(
-        rx + p,
-        cy + p,
-        s.driver_recess_diameter / 2,
-        fill="none",
-        stroke="#666",
-        stroke_width=0.3,
-        stroke_dasharray="4,2",
-    )
-    view.circle(rx + p, cy + p, s.driver_cutout / 2, fill="none", stroke="#000", stroke_width=0.5)
-    _screw_circle(view, rx + p, cy + p, pcd, s.driver_screw_count, offset_deg=22.5, diameter=5.5)
-    view.text(
-        rx + p,
-        cy + p - s.driver_cutout / 2 - 14,
-        'Sub B 10"',
-        text_anchor="middle",
-        font_size=9,
-        fill="#555",
-    )
+    pcd = s.driver_screw_pcd / 2
+    for i, x in enumerate(centers):
+        cx = x + p
+        view.circle(
+            cx,
+            cy + p,
+            s.driver_recess_diameter / 2,
+            fill="none",
+            stroke="#666",
+            stroke_width=0.3,
+            stroke_dasharray="4,2",
+        )
+        view.circle(cx, cy + p, s.driver_cutout / 2, fill="none", stroke="#000", stroke_width=0.5)
+        _screw_circle(view, cx, cy + p, pcd, s.driver_screw_count, offset_deg=22.5, diameter=5.5)
+        num = "Sub" if len(centers) == 1 else f"Sub {'A' if i == 0 else 'B'}"
+        view.text(
+            cx,
+            cy + p - s.driver_cutout / 2 - 14,
+            f'{num} 10"',
+            text_anchor="middle",
+            font_size=9,
+            fill="#555",
+        )
 
     view.dim_h(p, s.width + p, s.height + p, f"{s.width:.0f}", offset=16)
     view.dim_v(p, p, s.height + p, f"{s.height:.0f}", offset=16)
-    view.dim_h(lx + p, rx + p, s.height + p + 22, f"CC {s.driver_center_cc:.0f}", offset=14)
-
-    view.dim_h(p, lx + p, s.height + p + 36, f"X {s.driver_left_x:.0f} (borda esq.)", offset=14)
-    view.dim_h(rx + p, s.width + p, s.height + p + 36, f"X {s.width - s.driver_right_x:.0f} (borda dir.)", offset=14)
+    if len(centers) > 1:
+        view.dim_h(centers[0] + p, centers[-1] + p, s.height + p + 22, f"CC {s.driver_center_cc:.0f}", offset=14)
+        view.dim_h(p, centers[0] + p, s.height + p + 36, f"X {centers[0]:.0f} (borda esq.)", offset=14)
+        view.dim_h(centers[-1] + p, s.width + p, s.height + p + 36, f"X {s.width - centers[-1]:.0f} (borda dir.)", offset=14)
+    else:
+        view.dim_h(p, centers[0] + p, s.height + p + 22, f"X {centers[0]:.0f} (borda)", offset=14)
 
     view.dim_v(s.width + p + 14, p, cy + p, f"Y {s.driver_center_y:.0f}", offset=12)
     view.dim_v(s.width + p + 14, cy + p, s.height + p, f"Y {s.height - s.driver_center_y:.0f}", offset=12)
 
-    view.leader(lx + p, cy + p, f"Furo passante Ø{s.driver_cutout:.0f}", font_size=9)
-    view.leader(rx + p, cy + p, f"Furo passante Ø{s.driver_cutout:.0f}", font_size=9)
-
-    view.leader(lx + p + 22, cy + p - 12, f"Rebaixo Ø{s.driver_recess_diameter:.0f} x {s.driver_recess_depth:.0f} mm", direction="right", font_size=9)
-    view.leader(rx + p + 22, cy + p - 12, f"Rebaixo Ø{s.driver_recess_diameter:.0f} x {s.driver_recess_depth:.0f} mm", direction="right", font_size=9)
-
-    pcd_r = s.driver_recess_diameter * 0.42
-    view.leader(lx + p + pcd_r + 8, cy + p, f"PCD {pcd_r*2:.0f} ({s.driver_screw_count}x M{s.driver_screw_size.replace('M','')})", direction="right", font_size=9)
-    view.leader(rx + p + pcd_r + 8, cy + p, f"PCD {pcd_r*2:.0f} ({s.driver_screw_count}x M{s.driver_screw_size.replace('M','')})", direction="right", font_size=9)
+    pcd_r = s.driver_screw_pcd / 2
+    for x in centers:
+        cx = x + p
+        view.leader(cx, cy + p, f"Furo passante Ø{s.driver_cutout:.0f}", font_size=9)
+        view.leader(cx + 22, cy + p - 12, f"Rebaixo Ø{s.driver_recess_diameter:.0f} x {s.driver_recess_depth:.0f} mm", direction="right", font_size=9)
+        view.leader(cx + pcd_r + 8, cy + p, f"PCD {pcd_r*2:.0f} ({s.driver_screw_count}x M{s.driver_screw_size.replace('M','')})", direction="right", font_size=9)
 
     y_note = s.height + p + 40
     view.text(
         s.width / 2 + p,
         y_note,
-        "Frente dupla: 2×18 mm coladas (36 mm total)",
+        f"Frente dupla: 2×{s.panel:.0f} mm coladas ({s.front:.0f} mm total)",
         text_anchor="middle",
         font_size=9,
         fill="#666",
@@ -246,12 +227,58 @@ def generate_subwoofer_front_panel(spec=None) -> OrthoView:
     view.text(
         s.width / 2 + p,
         y_note + 28,
-        "Cada camara: bornes no painel traseiro (ver SUB-002)",
+        ("Cada camara: bornes no painel traseiro (ver SUB-002)"
+         if s.num_drivers > 1 else "Borne no painel traseiro (ver SUB-002)"),
         text_anchor="middle",
         font_size=9,
         fill="#666",
     )
 
     view.text(p + 2, cy + p - 2, f"{s.driver_screw_count}x M5", font_size=8, fill="#888")
+
+    return view
+
+
+def generate_center_front_panel(spec=None, center_driver_key="BOMBER6-100-4") -> OrthoView:
+    from models.center import CenterSpec
+    s = spec if spec is not None else CenterSpec()
+    p = 10
+    view = OrthoView("Painel Frontal — Usinagem", s.width + 60, s.height + 80)
+
+    view.rect(p, p, s.width, s.height, rx=s.corner_radius, fill="#fafafa", stroke="#000", stroke_width=0.7)
+    view.centerline(s.width / 2 + p, p, s.width / 2 + p, s.height + p)
+    view.centerline(p, s.transducer_center_y + p, s.width + p, s.transducer_center_y + p)
+
+    # Woofers (left / right no MTM)
+    for x in s.woofer_center_xs:
+        view.circle(x + p, s.transducer_center_y + p, s.woofer_recess_diameter / 2, fill="none", stroke="#666", stroke_width=0.3, stroke_dasharray="4,2")
+        view.circle(x + p, s.transducer_center_y + p, s.woofer_cutout / 2, fill="none", stroke="#000", stroke_width=0.5)
+        _screw_circle(view, x + p, s.transducer_center_y + p, s.woofer_screw_pcd, s.woofer_screw_count, offset_deg=45, diameter=4.5)
+        view.text(x + p, s.transducer_center_y + p - s.woofer_cutout / 2 - 8, s.woofer_label, text_anchor="middle", font_size=FONTS.annotation, fill="#555")
+        view.leader(x + p, s.transducer_center_y + p, f'Furo woofer Ø{s.woofer_cutout:.0f}')
+        view.leader(x + p + 18, s.transducer_center_y + p - 10, f'Rebaixo Ø{s.woofer_recess_diameter:.0f} ({s.woofer_recess_depth:.0f} mm)', direction="right")
+        view.leader(x + p + s.woofer_screw_pcd / 2 + 6, s.transducer_center_y + p, f'PCD {s.woofer_screw_pcd:.0f} ({s.woofer_screw_count}x M5)', direction="right")
+
+    # Tweeter (right / center no MTM)
+    view.circle(s.tweeter_center_x + p, s.transducer_center_y + p, s.tweeter_recess_diameter / 2, fill="none", stroke="#666", stroke_width=0.3, stroke_dasharray="4,2")
+    view.circle(s.tweeter_center_x + p, s.transducer_center_y + p, s.tweeter_cutout / 2, fill="none", stroke="#000", stroke_width=0.5)
+    _screw_circle(view, s.tweeter_center_x + p, s.transducer_center_y + p, s.tweeter_screw_pcd, s.tweeter_screw_count, offset_deg=45, diameter=3.5)
+    view.text(s.tweeter_center_x + p, s.transducer_center_y + p - s.tweeter_cutout / 2 - 8, 'Tweeter 1"', text_anchor="middle", font_size=FONTS.annotation, fill="#555")
+
+    view.dim_h(p, s.width + p, s.height + p, f"{s.width:.0f}", offset=16)
+    view.dim_v(p, p, s.height + p, f"{s.height:.0f}", offset=16)
+    view.dim_h(p, s.woofer_center_x + p, s.height + p + 14, f"X {s.woofer_center_x:.0f}", offset=14)
+    view.dim_h(s.woofer_center_x + p, s.tweeter_center_x + p, s.height + p + 26, f"CC {s.tweeter_center_x - s.woofer_center_x:.0f}", offset=14)
+    if s.layout == "mtm":
+        view.dim_h(s.woofer_center_x + p, s.woofer_center_x2 + p, s.height + p + 38, f"2x CC {s.woofer_center_x2 - s.woofer_center_x:.0f}", offset=14)
+
+    view.leader(s.tweeter_center_x + p, s.transducer_center_y + p, f'Furo tweeter Ø{s.tweeter_cutout:.0f}')
+    view.leader(s.tweeter_center_x + p + 18, s.transducer_center_y + p - 10, f'Rebaixo Ø{s.tweeter_recess_diameter:.0f} ({s.tweeter_recess_depth:.0f} mm)', direction="right")
+    view.leader(s.tweeter_center_x + p + s.tweeter_screw_pcd / 2 + 6, s.transducer_center_y + p, f'PCD {s.tweeter_screw_pcd:.0f} ({s.tweeter_screw_count}x M4)', direction="right")
+
+    y_note = s.height + p + 38
+    view.text(s.width / 2 + p, y_note, f"Frente dupla: 2x{s.panel:.0f} mm coladas ({s.front:.0f} mm total)", text_anchor="middle", font_size=FONTS.note, fill="#666")
+    view.text(s.width / 2 + p, y_note + 10, "Chanfro traseiro 45° em todos os furos passantes", text_anchor="middle", font_size=FONTS.note, fill="#666")
+    view.text(s.width / 2 + p, y_note + 20, "Tolerancia geral: ±0.3 mm  |  Esquadro: ±0.5 mm", text_anchor="middle", font_size=FONTS.note, fill="#666")
 
     return view

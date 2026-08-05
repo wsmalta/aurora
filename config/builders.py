@@ -1,9 +1,9 @@
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Any, Callable, Optional
 
-from config.profile import ProjectProfile, build_satellite_spec, build_subwoofer_spec, build_center_spec
+from config.profile import ProjectProfile, build_satellite_spec, build_subwoofer_spec, build_center_spec, build_atmos_spec
 from config.system_topology import SystemTopology, SpeakerPosition, get_topology
-from config.master_spec import SatelliteSpec, SubwooferSpec
+from config.master_spec import SatelliteSpec, SubwooferSpec, AtmosSpec
 from models.center import CenterSpec
 from acoustic.driver_db import load_all_specs
 from acoustic.calculator import DRIVERS
@@ -18,6 +18,7 @@ class ResolvedPosition:
     spec_sat: Optional[SatelliteSpec] = None
     spec_sub: Optional[SubwooferSpec] = None
     spec_center: Optional[CenterSpec] = None
+    spec_atmos: Optional[AtmosSpec] = None
     tweeter_key: str = "DC28F-8"
 
 
@@ -33,6 +34,7 @@ def resolve_topology(profile: ProjectProfile) -> tuple[SystemTopology, list[Reso
         spec_sat = None
         spec_sub = None
         spec_center = None
+        spec_atmos = None
 
         if pos.cab_type == "satellite":
             spec_sat = build_satellite_spec(profile)
@@ -43,6 +45,8 @@ def resolve_topology(profile: ProjectProfile) -> tuple[SystemTopology, list[Reso
             spec_sub = build_subwoofer_spec(profile)
         elif pos.cab_type == "center":
             spec_center = build_center_spec(profile)
+        elif pos.cab_type == "atmos":
+            spec_atmos = build_atmos_spec(profile)
 
         resolved.append(ResolvedPosition(
             position=pos,
@@ -52,10 +56,42 @@ def resolve_topology(profile: ProjectProfile) -> tuple[SystemTopology, list[Reso
             spec_sat=spec_sat,
             spec_sub=spec_sub,
             spec_center=spec_center,
+            spec_atmos=spec_atmos,
             tweeter_key=profile.tweeter_driver,
         ))
 
     return topo, resolved
+
+
+@dataclass
+class CabinetGenConfig:
+    """Typed configuration for cabinet documentation generation.
+
+    Static fields are set at definition time; resolved fields are filled
+    by :func:`_resolve_cfg` after lazy imports.
+    """
+    prefix: str
+    codes: dict[str, str]
+    scales: dict[str, str]
+    volume_attr: str
+    cover_title: str
+    cover_subtitle: str
+    output_dir_name: str
+    driver_attr: str
+    name_attr: str
+    code_attr: str
+    has_brace: bool = True
+
+    cab_class: Optional[type] = None
+    spec_builder: Optional[Callable[..., Any]] = None
+    ortho_fn: Optional[Callable[..., Any]] = None
+    section_fn: Optional[Callable[..., Any]] = None
+    exploded_fn: Optional[Callable[..., Any]] = None
+    front_panel_fn: Optional[Callable[..., Any]] = None
+    brace_fn: Optional[Callable[..., Any]] = None
+    assembly_fn: Optional[Callable[..., Any]] = None
+    cover_fn: Optional[Callable[..., Any]] = None
+    dxf_fn: Optional[Callable[..., Any]] = None
 
 
 def get_driver_label(driver_key: str) -> str:

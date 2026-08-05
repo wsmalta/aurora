@@ -4,8 +4,37 @@ import sys
 import subprocess
 import webbrowser
 import asyncio
+import time
+import argparse
+import shutil
 from pathlib import Path
 from typing import Optional
+
+from dataclasses import asdict
+import traceback as _traceback
+from core.log import get_logger
+
+log = get_logger(__name__)
+
+
+def _install_exception_hook() -> None:
+    """Registra exceções não capturadas (NiceGUI/threads/asyncio) no log em arquivo
+    (logs/aurora.log), persistindo tracebacks que, de outra forma, só iriam ao console."""
+    def _hook(exc_type, exc_value, exc_tb):
+        msg = "".join(_traceback.format_exception(exc_type, exc_value, exc_tb))
+        log.error("EXCEÇÃO NÃO CAPTURADA:\n%s", msg)
+        print(msg, file=sys.stderr)
+
+    sys.excepthook = _hook
+    try:
+        threading.excepthook = _hook
+    except Exception:
+        pass
+
+
+import threading
+
+_install_exception_hook()
 
 from nicegui import ui, app, Client
 from starlette.requests import Request
@@ -16,14 +45,153 @@ from config.profile import (
     ProjectProfile, load_profile, save_profile, resolve_profile,
     list_profiles, profile_path, profile_exists, create_profile,
     delete_profile, duplicate_profile, rename_profile, PRESETS, create_preset,
-    init_default_profile, PROFILE_DIR,
+    init_default_profile, PROFILE_DIR, ElectronicsConfig, RoomConfig, CrossoverConfig,
 )
 from acoustic.driver_db import load_all_specs, save_spec, delete_spec, load_spec, DriverSpec, DRIVERS_DIR
-from cut_plan.optimizer import _render_cutplan_svg
+from cut_plan.optimizer import _render_cutplan_svg, plan_to_layout, apply_layout
 from config.profile import build_satellite_spec, build_subwoofer_spec
 from report.dossier import build_dossier
+from config.system_topology import topology_choices, get_topology
 
 OUTPUT_DIR = Path(__file__).parent / "output"
+
+
+def _write_export(svg: str, fmt: str, filepath: Path, label: str) -> None:
+    """Grava um SVG gerado em svg/png/pdf (rasterização via matplotlib)."""
+    filepath.parent.mkdir(parents=True, exist_ok=True)
+    if fmt == "svg":
+        filepath.write_text(svg, encoding="utf-8")
+    else:
+        from exporters.svg_raster import render_svg
+        render_svg(svg, str(filepath), fmt)
+    ui.notify(f"{label} exportado", type="positive")
+
+
+def _get_title_prefix(cab_type: str) -> str:
+    p = get_profile()
+    if cab_type == "sub":
+        return f"SUBWOOFER DUAL 10\" — {p.subwoofer_driver}"
+    elif cab_type == "cen":
+        return f"CANAL CENTRAL C-100 — {p.center_driver}"
+    elif cab_type == "atm":
+        return f"ATMOS A-100 — {p.satellite_driver}"
+    elif cab_type == "sistema":
+        return f"SISTEMA COMPLETO 2.1 — {p.topology}"
+    else:
+        return f"SATÉLITE S-165 — {p.satellite_driver}"
+
+
+STATIC_DIR = Path(__file__).parent / "static"
+app.add_static_files("/threejs", STATIC_DIR / "threejs")
+
+
+@app.get("/api/stl_file/{filepath:path}")
+def _get_stl_file(filepath: str):
+    from fastapi.responses import FileResponse
+    full_path = (OUTPUT_DIR / filepath).resolve()
+    if full_path.exists() and full_path.is_file():
+        return FileResponse(full_path)
+    return {"error": "Not found"}, 404
+
+
+@app.get("/api/output_file/{filepath:path}")
+def _get_output_file(filepath: str):
+    from fastapi.responses import FileResponse
+    full_path = (OUTPUT_DIR / filepath).resolve()
+    if full_path.exists() and full_path.is_file():
+        return FileResponse(full_path)
+    return {"error": "Not found"}, 404
+
+
+_STL_PREVIEW_CACHE: dict[str, bytes] = {}
+_STL_RENDER_VERSION = "v3"
+
+
+@app.get("/api/stl_preview/{filepath:path}")
+def _get_stl_preview(filepath: str):
+    """Renders an STL to PNG server-side (fallback when WebGL is unavailable)."""
+    from fastapi.responses import Response
+    full_path = (OUTPUT_DIR / filepath).resolve()
+    if not (full_path.exists() and full_path.is_file()):
+        return {"error": "Not found"}, 404
+    st = full_path.stat()
+    key = f"{_STL_RENDER_VERSION}:{filepath}:{st.st_size}:{st.st_mtime_ns}"
+    if key not in _STL_PREVIEW_CACHE:
+        try:
+            _STL_PREVIEW_CACHE[key] = _render_stl_to_png(full_path)
+        except Exception as e:
+            log.warning("[STL-preview] erro renderizando %s: %s", filepath, e)
+            return {"error": str(e)}, 500
+    return Response(
+        content=_STL_PREVIEW_CACHE[key],
+        media_type="image/png",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _render_stl_to_png(filepath: Path) -> bytes:
+    import io
+    import struct
+    import numpy as np
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+
+    data = filepath.read_bytes()
+    if len(data) < 84:
+        raise ValueError("arquivo STL muito curto")
+    n_tris = struct.unpack("<I", data[80:84])[0]
+    need = 84 + n_tris * 50
+    if len(data) < need:
+        raise ValueError("arquivo STL truncado")
+    tris = np.frombuffer(
+        data[84:need], dtype=np.dtype([("n", "<f4", (3,)), ("v", "<f4", (3, 3)), ("attr", "<u2")]), count=n_tris
+    )
+    faces = tris["v"]
+
+    mn = faces.min(axis=(0, 1))
+    mx = faces.max(axis=(0, 1))
+    rng = mx - mn
+    scale = 1.0 / (rng.max() or 1.0)
+    pts = (faces - mn) * scale
+    bx, by, bz = (rng * scale).clip(0.02, 1.0)
+
+    fig = plt.figure(figsize=(7, 7), dpi=110)
+    ax = fig.add_subplot(111, projection="3d")
+    fig.patch.set_facecolor("white")
+    ax.set_facecolor("white")
+    ax.add_collection3d(
+        Poly3DCollection(
+            pts,
+            facecolor="#3b82f6",
+            edgecolor="#b0bec5",
+            linewidths=0.2,
+            alpha=0.95,
+        )
+    )
+    ax.set_xlim(0, bx)
+    ax.set_ylim(0, by)
+    ax.set_zlim(0, bz)
+    ax.set_box_aspect((bx, by, bz))
+    ax.set_axis_off()
+    ax.view_init(elev=20, azim=-55)
+
+    fig.canvas.draw()
+    arr = np.asarray(fig.canvas.buffer_rgba())
+    ys, xs = np.where(arr[:, :, :3].sum(axis=2) < 720)
+    if xs.size:
+        pad = 40
+        y0 = max(int(ys.min()) - pad, 0)
+        y1 = min(int(ys.max()) + pad, arr.shape[0])
+        x0 = max(int(xs.min()) - pad, 0)
+        x1 = min(int(xs.max()) + pad, arr.shape[1])
+        arr = arr[y0:y1, x0:x1]
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.fromarray(arr).save(buf, format="PNG")
+    plt.close(fig)
+    return buf.getvalue()
 
 current_profile_name: Optional[str] = None
 current_profile: Optional[ProjectProfile] = None
@@ -39,6 +207,9 @@ _panel_action_queue: dict[str, list[str]] = {}
 _text_action_handlers: dict[str, callable] = {}
 _text_action_queue: dict[str, list[str]] = {}
 
+# Rastreamento de última atividade por client_id (para limpeza de stale)
+_client_activity: dict[str, float] = {}
+
 
 @app.post("/api/text-action")
 async def _text_action_endpoint(request: Request):
@@ -52,9 +223,10 @@ async def _text_action_endpoint(request: Request):
             if client_id not in _text_action_queue:
                 _text_action_queue[client_id] = []
             _text_action_queue[client_id].append(json.dumps(data))
+            _client_activity[client_id] = time.time()
         return {"ok": True}
     except Exception as e:
-        print(f"[text-action] erro: {e}")
+        log.error("[text-action] erro: %s", e, exc_info=True)
         return {"ok": False, "error": str(e)}
 
 
@@ -70,21 +242,67 @@ async def _panel_action_endpoint(request: Request):
             if client_id not in _panel_action_queue:
                 _panel_action_queue[client_id] = []
             _panel_action_queue[client_id].append(json.dumps(data))
+            _client_activity[client_id] = time.time()
         else:
-            print(f"[panel-action] nenhum handler para client_id={client_id!r}")
+            log.warning("[panel-action] nenhum handler para client_id=%r", client_id)
         return {"ok": True}
     except Exception as e:
-        print(f"[panel-action] erro: {e}")
+        log.error("[panel-action] erro: %s", e, exc_info=True)
         return {"ok": False, "error": str(e)}
 
 
 def get_profile() -> ProjectProfile:
-    global current_profile
-    if current_profile is None:
-        from config.profile import init_default_profile, load_profile, profile_path
+    global current_profile, current_profile_name
+    saved_name = 'default'
+    try:
+        saved_name = app.storage.user.get('profile_name', current_profile_name or 'default')
+    except Exception:
+        saved_name = current_profile_name or 'default'
+    
+    if current_profile is None or current_profile_name != saved_name:
+        from config.profile import init_default_profile, load_profile, profile_path, profile_exists
         init_default_profile()
-        current_profile = load_profile(profile_path("default"))
+        if saved_name and profile_exists(saved_name):
+            current_profile_name = saved_name
+            current_profile = load_profile(profile_path(saved_name))
+        else:
+            current_profile_name = 'default'
+            current_profile = load_profile(profile_path("default"))
     return current_profile
+
+
+def _get_active_profile_name() -> str:
+    try:
+        return app.storage.user.get('profile_name', current_profile_name or 'default')
+    except Exception:
+        return current_profile_name or 'default'
+
+
+def _persist_style(p: ProjectProfile, style, attr: str, label: str) -> None:
+    """Persist a style dataclass onto the profile and write to disk, with a
+    read-back verification so silent persistence failures are visible in the log."""
+    from config.profile import save_profile, load_profile, profile_path
+
+    setattr(p, attr, type(style)(**asdict(style)))
+    name = _get_active_profile_name()
+    path = profile_path(name)
+    save_profile(p, path)
+    msg = f"[SAVE {label}] profile={name} overrides={len(getattr(style, 'text_overrides', {}))}"
+    log.info("%s", msg)
+    push_log(msg)
+    try:
+        reloaded = load_profile(path)
+        saved_ov = getattr(getattr(p, attr), "text_overrides", {})
+        reloaded_ov = getattr(getattr(reloaded, attr), "text_overrides", {})
+        if saved_ov == reloaded_ov:
+            push_log(f"[SAVE {label}] VERIFICAÇÃO OK — {len(reloaded_ov)} override(s) no arquivo")
+        else:
+            log.error("[SAVE %s] MISMATCH saved=%s reloaded=%s", label, saved_ov, reloaded_ov)
+            push_log(f"[SAVE {label}] ERRO: overrides divergem do arquivo salvo")
+    except Exception as e:
+        log.error("[SAVE %s] verificação falhou: %s", label, e)
+        push_log(f"[SAVE {label}] verificação falhou: {e}")
+
 log_widget: Optional[ui.log] = None
 
 
@@ -100,26 +318,29 @@ def _select_profile(name: str):
     _navigate("/profiles")
 
 
-def log(msg: str):
+def push_log(msg: str):
     log_lines.append(msg)
     if len(log_lines) > 500:
         log_lines[:] = log_lines[-500:]
-    if log_widget is not None:
-        try:
-            log_widget.push(msg)
-        except RuntimeError:
-            pass  # client disconnected
 
 
 def _refresh_profile_list():
     return sorted(p.stem for p in PROFILE_DIR.glob("*.json"))
 
 
-def _driver_options():
+_GOAL_LABELS = [
+    "Home Theater", "Filmes", "Hi-Fi", "Studio", "Rock",
+    "Electronic Music", "Party", "Outdoor", "Geral", "Custom",
+]
+
+
+def _driver_options(exclude_types: tuple[str, ...] = ()):
     specs = load_all_specs()
     opts = {}
     for key in sorted(specs):
         s = specs[key]
+        if s.driver_type in exclude_types:
+            continue
         parts = [s.manufacturer, s.model]
         if s.diameter:
             parts.append(s.diameter)
@@ -139,16 +360,17 @@ def _load_profile(name: str):
     global current_profile_name, current_profile
     current_profile_name = name
     current_profile = load_profile(profile_path(name))
+    app.storage.user['profile_name'] = name
 
 
 def _change_profile(name: str):
-    global current_profile_name
-    current_profile_name = name
+    _load_profile(name)
+    ui.run_javascript("window.location.reload()")
 
 
 def run_command(cmd: str, profile_name: str = None):
     import threading
-    log(f"$ py aurora.py {cmd}" + (f" --profile {profile_name}" if profile_name else ""))
+    push_log(f"$ py aurora.py {cmd}" + (f" --profile {profile_name}" if profile_name else ""))
     python = sys.executable
     args = [python, "aurora.py", cmd]
     if profile_name:
@@ -159,14 +381,14 @@ def run_command(cmd: str, profile_name: str = None):
             result = subprocess.run(args, capture_output=True, text=True, timeout=600,
                                     cwd=Path(__file__).parent)
             if result.stdout:
-                log(result.stdout)
+                push_log(result.stdout)
             if result.stderr:
-                log(result.stderr)
-            log("[OK] Concluído" if result.returncode == 0 else f"[ERRO] Código {result.returncode}")
+                push_log(result.stderr)
+            push_log("[OK] Concluído" if result.returncode == 0 else f"[ERRO] Código {result.returncode}")
         except subprocess.TimeoutExpired:
-            log("[ERRO] Comando excedeu o tempo limite (600s)")
+            push_log("[ERRO] Comando excedeu o tempo limite (600s)")
         except Exception as e:
-            log(f"[ERRO] {e}")
+            push_log(f"[ERRO] {e}")
 
     threading.Thread(target=_run, daemon=True).start()
 
@@ -175,6 +397,185 @@ def open_output_folder(subdir: str = ""):
     target = OUTPUT_DIR / subdir if subdir else OUTPUT_DIR
     if target.exists():
         webbrowser.open(str(target.resolve()))
+
+
+def _view_design_report():
+    """Exibe o último Optimization Report (output/design/optimization_report.txt) numa nova aba."""
+    rel = "design/optimization_report.txt"
+    if (OUTPUT_DIR / rel).exists():
+        ui.run_javascript(f"window.open('/api/output_file/{rel}', '_blank');")
+    else:
+        ui.notify("Nenhum relatório de otimização encontrado. Execute 'Optimizar' primeiro.", type="warning")
+
+
+def _open_project_wizard():
+    from config.profile import create_profile, resolve_profile, save_profile
+    from config.system_topology import list_topologies
+    d = ui.dialog()
+    state = {"step": 1, "name": "Novo_Projeto_DIY", "topology": "2.1", "goal": "Home Theater", "sat": "BOMBER6-100-4", "sub": "BOMBER10-4", "finish": "PU Preto Acetinado"}
+
+    with d, ui.card().props("flat bordered").classes("min-w-[480px] q-pa-lg"):
+        title_lbl = ui.label("Assistente de Projeto — Passo 1: Topologia & Objetivo").classes("text-lg font-bold text-primary")
+        ui.separator().classes("q-my-md")
+
+        c_col = ui.column().classes("w-full gap-3")
+
+        def render():
+            c_col.clear()
+            with c_col:
+                if state["step"] == 1:
+                    title_lbl.set_text("Assistente de Projeto — Passo 1: Topologia & Objetivo")
+                    ui.input("Nome do Projeto", value=state["name"]).props("outlined dense").classes("w-full") \
+                        .on("blur", lambda e: state.update({"name": e.value}))
+                    ui.select(list_topologies(), value=state["topology"], label="Topologia do Sistema").props("outlined dense").classes("w-full") \
+                        .on("change", lambda e: state.update({"topology": e.value}))
+                    ui.select(_GOAL_LABELS, value=state["goal"], label="Objetivo Principal").props("outlined dense").classes("w-full") \
+                        .on("change", lambda e: state.update({"goal": e.value}))
+                elif state["step"] == 2:
+                    title_lbl.set_text("Assistente de Projeto — Passo 2: Seleção de Transdutores")
+                    ui.select(_driver_options(exclude_types=("tweeter", "subwoofer")), value=state["sat"], label="Driver Satélite / Central").props("outlined dense").classes("w-full") \
+                        .on("change", lambda e: state.update({"sat": e.value}))
+                    ui.select(_driver_options(exclude_types=("tweeter",)), value=state["sub"], label="Driver Subwoofer").props("outlined dense").classes("w-full q-mt-sm") \
+                        .on("change", lambda e: state.update({"sub": e.value}))
+                else:
+                    title_lbl.set_text("Assistente de Projeto — Passo 3: Conclusão")
+                    ui.select(["PU Preto Acetinado", "Lâmina de Madeira Natural", "Verniz Fosco", "Textura Emborrachada"], value=state["finish"], label="Acabamento Externo").props("outlined dense").classes("w-full") \
+                        .on("change", lambda e: state.update({"finish": e.value}))
+                    ui.label("Tudo pronto! Clique em Concluir para criar o perfil e abrir o editor de projeto.").classes("text-sm text-gray-500 q-mt-sm")
+
+        render()
+
+        with ui.row().classes("w-full justify-between q-mt-lg"):
+            def on_back():
+                if state["step"] > 1:
+                    state["step"] -= 1
+                    render()
+            def on_next():
+                if state["step"] < 3:
+                    state["step"] += 1
+                    render()
+                else:
+                    pname = state["name"].replace(" ", "_") or "Projeto"
+                    create_profile(pname)
+                    pf = resolve_profile(pname)
+                    pf.topology = state["topology"]
+                    pf.goal = state["goal"]
+                    pf.satellite_driver = state["sat"]
+                    pf.subwoofer_driver = state["sub"]
+                    pf.finish = state["finish"]
+                    save_profile(pf)
+                    d.close()
+                    ui.notify(f"Projeto '{pname}' criado com sucesso!", type="positive")
+                    ui.run_javascript(f"window.location.href='/profile_edit/{pname}'")
+
+            ui.button("Voltar", on_click=on_back).props("outline color=grey size=sm")
+            ui.button("Avançar / Concluir", on_click=on_next).props("color=primary size=sm")
+    d.open()
+
+
+def _qtc_explanation(qtc: float) -> str:
+    if qtc < 0.5:
+        return "Atenção: sistema subamortecido (Qtc baixo) — resposta com ondulação e possível impacto fraco."
+    if qtc <= 0.707:
+        return "Atingimento crítico (Butterworth): resposta plana e transiente rápido, ótimo para precisão."
+    if qtc <= 1.0:
+        return "Levemente subamortecido: pequena ênfase nos graves médios, bom equilíbrio para música."
+    if qtc <= 1.2:
+        return "Graves cheios com maior impacto — ideal para home theater, à custa de menor transparência."
+    if qtc <= 1.5:
+        return "Subamortecido elevado: impacto forte mas resposta menos plana e transiente mais lento."
+    return "Muito alto: impacto e pressão máximos nos graves, porém fidelidade e definição comprometidas."
+
+def _diagnostic_cards():
+    """Grilla de diagnóstico do sistema no Dashboard (Estrutura/Acústica/Fabricação/Elétrica/Documentação)."""
+    try:
+        d = build_dossier(_get_active_profile_name())
+    except Exception:
+        return
+
+    def _level(score):
+        if score >= 80:
+            return ("#2e7d32", "text-green-700", "bg-green-100", "✓ Boa")
+        if score >= 65:
+            return ("#f9a825", "text-amber-600", "bg-amber-100", "⚠ Atenção")
+        return ("#c62828", "text-red-700", "bg-red-100", "✕ Crítica")
+
+    er = getattr(d, "evaluation_report", None)
+    components = {}
+    if er is not None and getattr(er, "overall", None) is not None:
+        components = {c.id: c for c in er.overall.components}
+
+    order = [
+        ("structural", "Estrutura", "construction"),
+        ("acoustic", "Acústica", "graphic_eq"),
+        ("manufacturing", "Fabricação", "precision_manufacturing"),
+        ("electrical", "Elétrica", "bolt"),
+        ("cost", "Custo", "payments"),
+    ]
+
+    disciplines = []
+    for cid, label, icon in order:
+        comp = components.get(cid)
+        if comp is not None and comp.score is not None:
+            disciplines.append((cid, label, icon, comp))
+
+    def _verdict_for(cid, comp_name):
+        """Avisos/bloqueadores do veredito relacionados à disciplina."""
+        if er is None or er.verdict is None:
+            return [], []
+        blocks = [b for b in er.verdict.blockers if b == cid]
+        warns = [w for w in er.verdict.warnings if comp_name.lower() in w.lower() or w.startswith(comp_name + ":")]
+        return blocks, warns
+
+    with ui.card().props("flat bordered").classes("w-full q-mb-2"):
+        with ui.row().classes("w-full items-center justify-between q-mb-sm"):
+            ui.label("Diagnóstico do Projeto").classes("text-sm font-bold uppercase text-gray-500")
+            comp = getattr(d, "completeness_score", 100)
+            ui.badge(f"Documentação {comp}% completa").props("color=primary")
+        with ui.row().classes("w-full gap-3 flex-wrap items-stretch"):
+            for cid, label, icon, comp_obj in disciplines:
+                score = comp_obj.score
+                color, text_cls, bg_cls, tag = _level(score)
+                blocks, warns = _verdict_for(cid, comp_obj.name)
+
+                with ui.dialog() as dlg, ui.card().classes(f"{bg_cls}").props("flat").style("min-width:360px; max-width:520px"):
+                    with ui.row().classes("w-full items-center justify-between q-mb-xs"):
+                        ui.label(f"{label} — {score}/100").classes("text-base font-bold").style(f"color:{color}")
+                        ui.button(icon="close", on_click=dlg.close).props("flat dense round size=sm").classes("text-gray-500")
+                    ui.label(f"Origem: {comp_obj.source}").classes("text-xs text-gray-600")
+                    ui.label(f"Peso no índice: {comp_obj.weight:.0%}").classes("text-xs text-gray-600")
+                    ui.separator().classes("q-my-xs")
+                    if blocks:
+                        for b in blocks:
+                            ui.label(f"🔴 Bloqueador: {b}").classes("text-xs text-red-400")
+                    if warns:
+                        for w in warns:
+                            ui.label(f"⚠ {w}").classes("text-xs text-yellow-600")
+                    if not blocks and not warns:
+                        ui.label("Dentro da tolerância — sem bloqueadores nem avisos nesta disciplina.").classes("text-xs text-green-600")
+                    if cid == "acoustic" and getattr(er, "positions", None):
+                        ui.separator().classes("q-my-xs")
+                        ui.label("Por posição (Qtc/Fc/F3/App):").classes("text-xs font-bold text-gray-700")
+                        for pe in er.positions:
+                            a = getattr(pe, "alignment", None)
+                            if a is None:
+                                continue
+                            ui.label(
+                                f"• {pe.position} ({pe.cab_type}) — Qtc {a.qtc:.2f} | Fc {a.fc:.1f} Hz | "
+                                f"F3 {a.f3:.1f} Hz | App {a.application_score:.0f}"
+                            ).classes("text-xs text-gray-600")
+                            ui.label(_qtc_explanation(a.qtc)).classes("text-xs text-gray-400 q-ml-sm")
+
+                with ui.card().props("flat bordered").classes(f"q-pa-sm {bg_cls}").style("width:250px; flex-shrink:0; border-left:4px solid " + color):
+                    with ui.row().classes("items-center justify-between q-mb-xs"):
+                        ui.icon(icon, size="18px").style(f"color:{color}")
+                        with ui.row().classes("items-center gap-1"):
+                            ui.label(f"{score}/100").classes("text-sm font-bold").style(f"color:{color}")
+                            ui.icon("info", size="20px").classes("cursor-pointer").style(f"color:{color}").on("click", dlg.open)
+                    ui.label(label).classes("text-sm font-bold")
+                    with ui.element("div").classes("diag-meter w-full q-mt-xs"):
+                        ui.element("span").style(f"width:{score}%; background:{color}")
+                    ui.label(tag).classes(f"text-2xs {text_cls}")
 
 
 @ui.page("/")
@@ -210,10 +611,22 @@ def home():
                 else:
                     ui.label("Nenhum perfil carregado.").classes("text-gray-400")
 
+            # Diagnóstico do sistema
+            _diagnostic_cards()
+
             # Ações rápidas
             with ui.card().props("flat bordered").classes("w-full"):
                 ui.label("Ações Rápidas").classes("text-sm font-bold uppercase text-gray-500 q-mb-sm")
                 with ui.row().classes("w-full gap-3 flex-wrap"):
+                    with ui.card().props("flat bordered").classes("q-pa-md").style("width:260px; flex-shrink:0"):
+                        with ui.row().classes("items-center gap-2 q-mb-xs"):
+                            ui.icon("auto_awesome", size="20px").classes("text-amber-500")
+                            ui.label("Assistente de Projeto").classes("text-sm font-bold")
+                        ui.label("Crie um novo projeto de áudio guiado passo a passo (Topologia, Drivers e Acabamento).").classes("text-xs text-gray-400 q-mb-sm")\
+                            .style("min-height:6.5rem; line-height:1.4")
+                        ui.button("Iniciar Wizard", on_click=_open_project_wizard,
+                                  icon="auto_awesome").props("color=amber unelevated size=sm").classes("w-full")
+
                     for cmd, label, icon, color, description in [
                         ("all", "Gerar Tudo", "play_arrow", "primary", "Executa todos os geradores em sequência: satélites, subwoofer, GEN, MEM, sistema combinado e modelos 3D."),
                         ("info", "Info Técnica", "info", "secondary", "Exibe resumo técnico no log: dimensões, volumes, pesos e curvas de resposta."),
@@ -226,7 +639,7 @@ def home():
                             ui.label(description).classes("text-xs text-gray-400 q-mb-sm")\
                                 .style("min-height:6.5rem; line-height:1.4")
                             if cmd:
-                                ui.button("Executar", on_click=lambda c=cmd: run_command(c, current_profile_name or "default"),
+                                ui.button("Executar", on_click=lambda c=cmd: run_command(c, _get_active_profile_name()),
                                           icon="play_arrow").props(f"color={color} unelevated size=sm").classes("w-full")
                             else:
                                 ui.button("Abrir", on_click=open_output_folder,
@@ -239,7 +652,6 @@ def home():
 def generate():
     _header("AuroraCAD — Gerar Documentos")
 
-    # Definição detalhada de cada comando
     sections = [
         ("Principal", [
             ("all",      "Tudo",     "play_arrow", "primary",   "Executa todos os geradores em sequência: satélites, subwoofer, GEN, MEM, sistema combinado e modelos 3D."),
@@ -259,26 +671,155 @@ def generate():
             ("step",    "STEP 3D",     "view_in_ar",   "indigo",  "Exporta os modelos 3D dos gabinetes em formato STEP (CAD). Compatível com Fusion 360, SolidWorks, FreeCAD."),
             ("stl",     "STL 3D",      "print",        "purple",  "Exporta os modelos 3D em formato STL para impressão 3D ou visualização."),
         ]),
+        ("Relatório Técnico / Dossier", [
+            ("dossier_pdf", "Gerar Dossier PDF", "description", "primary", "Gera e exporta o Relatório Técnico Consolidado (Dossier) em PDF com especificações, acústica, BOM e plano de corte."),
+            ("dossier_view", "Ver Relatório Online", "visibility", "info", "Abre a página web interativa do Relatório Consolidado (Dossier)."),
+        ]),
+        ("Goal-Driven Design Loop", [
+            ("optimize", "Optimizar", "auto_graph", "teal", "Executa o motor de síntese orientada por objetivo (frozen avalia / free otimiza). Salva o Optimization Report em output/design/. Modo e afinações vêm do perfil."),
+            ("design_report", "Ver Relatório de Design", "receipt_long", "teal", "Lê e exibe o último Optimization Report gerado (output/design/optimization_report.txt) em uma nova aba."),
+        ]),
     ]
 
     with ui.row().classes("w-full items-stretch"):
         _sidebar()
         with ui.column().classes("flex-1 p-6 gap-4"):
+            with ui.tabs().classes("w-full") as tabs:
+                t_principal = ui.tab("PRINCIPAL", icon="play_circle")
+                t_saida = ui.tab("SAÍDA", icon="folder")
 
-            # Comandos individuais
-            for section_title, commands in sections:
-                with ui.card().props("flat bordered").classes("w-full"):
-                    ui.label(section_title).classes("text-sm font-bold uppercase text-gray-500 q-mb-sm")
-                    with ui.row().classes("w-full gap-3 flex-wrap"):
-                        for cmd, label, icon, color, description in commands:
-                            with ui.card().props("flat bordered").classes("q-pa-md").style("width:260px; flex-shrink:0"):
-                                with ui.row().classes("items-center gap-2 q-mb-xs"):
-                                    ui.icon(icon, size="20px").classes(f"text-{color}")
-                                    ui.label(label).classes("text-sm font-bold")
-                                ui.label(description).classes("text-xs text-gray-400 q-mb-sm")\
-                                    .style("min-height:6.5rem; line-height:1.4")
-                                ui.button("Executar", on_click=lambda c=cmd: run_command(c, current_profile_name or "default"),
-                                          icon="play_arrow").props(f"color={color} unelevated size=sm").classes("w-full")
+            with ui.tab_panels(tabs, value=t_principal).classes("w-full bg-transparent"):
+                with ui.tab_panel(t_principal):
+                    for section_title, commands in sections:
+                        with ui.card().props("flat bordered").classes("w-full q-mb-md"):
+                            ui.label(section_title).classes("text-sm font-bold uppercase text-gray-500 q-mb-sm")
+                            with ui.row().classes("w-full gap-3 flex-wrap"):
+                                for cmd, label, icon, color, description in commands:
+                                    with ui.card().props("flat bordered").classes("q-pa-md").style("width:260px; flex-shrink:0"):
+                                        with ui.row().classes("items-center gap-2 q-mb-xs"):
+                                            ui.icon(icon, size="20px").classes(f"text-{color}")
+                                            ui.label(label).classes("text-sm font-bold")
+                                        ui.label(description).classes("text-xs text-gray-400 q-mb-sm")\
+                                            .style("min-height:6.5rem; line-height:1.4")
+                                        if cmd == "dossier_pdf":
+                                            ui.button("Gerar", on_click=lambda: _export_dossier_pdf(build_dossier(_get_active_profile_name())),
+                                                      icon="description").props("color=primary unelevated size=sm").classes("w-full")
+                                        elif cmd == "dossier_view":
+                                            ui.button("Visualizar", on_click=lambda: _navigate("/dossier"),
+                                                      icon="visibility").props("color=info unelevated size=sm").classes("w-full")
+                                        elif cmd == "design_report":
+                                            ui.button("Ver Relatório", on_click=_view_design_report,
+                                                      icon="receipt_long").props("color=dark unelevated size=sm").classes("w-full")
+                                        else:
+                                            ui.button("Executar", on_click=lambda c=cmd: run_command(c, _get_active_profile_name()),
+                                                      icon="play_arrow").props(f"color={color} unelevated size=sm").classes("w-full")
+
+                with ui.tab_panel(t_saida):
+                    with ui.row().classes("w-full items-center justify-between q-mb-md"):
+                        with ui.row().classes("gap-2"):
+                            ui.button("Abrir Pasta", on_click=lambda: open_output_folder(), icon="folder_open").props("outline size=sm")
+                            ui.button("Gerar Backup (ZIP)", on_click=lambda: make_backup(), icon="archive").props("color=secondary size=sm")
+                        ui.button("Limpeza Geral", on_click=lambda: clear_all_outputs(refresh_output_view), icon="delete_sweep").props("color=negative size=sm")
+
+                    selected_folder = [None]
+                    folders_container = [None]
+                    files_container = [None]
+
+                    def refresh_files():
+                        if files_container[0] is not None:
+                            files_container[0].clear()
+                            with files_container[0]:
+                                sf = selected_folder[0]
+                                if sf:
+                                    target_dir = OUTPUT_DIR / sf
+                                    all_files = sorted(target_dir.rglob("*")) if target_dir.exists() else []
+                                else:
+                                    all_files = sorted(OUTPUT_DIR.rglob("*")) if OUTPUT_DIR.exists() else []
+                                files = [f for f in all_files if f.is_file() and "output_backups" not in f.parts]
+                                if not files:
+                                    ui.label("Nenhum arquivo encontrado.").classes("text-sm text-gray-500 dark:text-gray-300 q-pa-md")
+                                else:
+                                    ui.label(f"Exibindo {len(files)} arquivo(s)" + (f" em '{sf}'" if sf else " (Todas as pastas)")).classes("text-xs text-gray-500 dark:text-gray-300 q-mb-sm")
+                                    for f in files:
+                                        rel = f.relative_to(OUTPUT_DIR)
+                                        rel_str = str(rel).replace("\\", "/")
+                                        size = f.stat().st_size
+                                        size_str = f"{size/1024:.1f} KB" if size > 1024 else f"{size} B"
+                                        with ui.row().classes("items-center justify-between w-full q-py-xs q-px-sm rounded hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer").on("click", lambda r=rel_str: ui.run_javascript(f"window.open('/api/output_file/{r}', '_blank');")):
+                                            with ui.row().classes("items-center gap-2"):
+                                                ui.icon("insert_drive_file", size="16px").classes("text-primary")
+                                                ui.label(rel_str).classes("text-sm text-gray-900 dark:text-gray-100 font-medium")
+                                            ui.label(size_str).classes("text-xs text-gray-600 dark:text-gray-400")
+
+                    def select_folder(name):
+                        selected_folder[0] = name
+                        refresh_folders()
+                        refresh_files()
+
+                    def clear_folder(name):
+                        folder = OUTPUT_DIR / name
+                        if folder.exists() and folder.is_dir():
+                            for item in folder.glob("*"):
+                                if item.is_file():
+                                    item.unlink()
+                                elif item.is_dir():
+                                    shutil.rmtree(item)
+                            ui.notify(f"Pasta '{name}' limpa com sucesso!", type="positive")
+                            refresh_output_view()
+
+                    def clear_all_outputs(refresh_cb):
+                        if OUTPUT_DIR.exists():
+                            for item in OUTPUT_DIR.glob("*"):
+                                if item.is_file():
+                                    item.unlink()
+                                elif item.is_dir():
+                                    shutil.rmtree(item)
+                            ui.notify("Limpeza geral realizada com sucesso!", type="positive")
+                            refresh_cb()
+
+                    def make_backup():
+                        from aurora import _backup_output
+                        pname = _get_active_profile_name()
+                        zip_path = _backup_output(pname)
+                        if zip_path:
+                            ui.notify(f"Backup gerado: {zip_path.name}", type="positive")
+                        else:
+                            ui.notify("Pasta de saída vazia.", type="warning")
+
+                    def refresh_folders():
+                        if folders_container[0] is not None:
+                            folders_container[0].clear()
+                            with folders_container[0]:
+                                is_all = selected_folder[0] is None
+                                with ui.row().classes(f"items-center justify-between w-full q-py-xs q-px-sm rounded cursor-pointer {'bg-primary text-white' if is_all else 'hover:bg-gray-100 dark:hover:bg-gray-800'}").on("click", lambda: select_folder(None)):
+                                    ui.label("📁 Todas as pastas").classes("text-sm font-bold")
+                                ui.separator().classes("q-my-xs")
+                                subdirs = sorted([d for d in OUTPUT_DIR.iterdir() if d.is_dir()]) if OUTPUT_DIR.exists() else []
+                                if not subdirs:
+                                    ui.label("Nenhuma pasta.").classes("text-sm text-gray-400 q-pa-sm")
+                                for sd in subdirs:
+                                    is_sel = selected_folder[0] == sd.name
+                                    with ui.row().classes(f"items-center justify-between w-full q-py-xs q-px-sm rounded cursor-pointer {'bg-primary text-white' if is_sel else 'hover:bg-gray-100 dark:hover:bg-gray-800'}"):
+                                        with ui.row().classes("items-center gap-2 flex-1").on("click", lambda s=sd.name: select_folder(s)):
+                                            ui.icon("folder", size="16px").classes("text-amber-500" if not is_sel else "text-white")
+                                            ui.label(sd.name).classes("text-sm")
+                                        with ui.row().classes("gap-1"):
+                                            ui.button(icon="open_in_new", on_click=lambda s=sd.name: open_output_folder(s)).props("flat dense round size=xs").classes("text-gray-400 hover:text-primary")
+                                            ui.button(icon="delete", on_click=lambda s=sd.name: clear_folder(s, refresh_output_view)).props("flat dense round size=xs").classes("text-gray-400 hover:text-negative")
+
+                    def refresh_output_view():
+                        refresh_folders()
+                        refresh_files()
+
+                    with ui.row().classes("w-full items-stretch gap-4"):
+                        with ui.card().props("flat bordered").classes("w-[280px]"):
+                            ui.label("Pastas").classes("text-base font-bold q-mb-sm")
+                            folders_container[0] = ui.column().classes("w-full gap-1 overflow-y-auto").style("max-height: calc(100vh - 360px)")
+                        with ui.card().props("flat bordered").classes("flex-1"):
+                            ui.label("Arquivos (Clique para abrir/visualizar)").classes("text-base font-bold q-mb-sm")
+                            files_container[0] = ui.column().classes("w-full gap-1 overflow-y-auto").style("max-height: calc(100vh - 360px)")
+
+                    refresh_output_view()
 
             _log_section()
 
@@ -310,7 +851,7 @@ def profiles():
                 if current_profile:
                     p = current_profile
                     topo_label = next((v for k, v in topology_choices() if k == p.topology), p.topology)
-                    for label, value in [
+                    fields = [
                         ("Nome", p.name), ("Descrição", p.description or "—"),
                         ("Cliente", p.client or "—"), ("Objetivo", p.goal),
                         ("Assinatura", p.sound_signature), ("Topologia", topo_label),
@@ -321,10 +862,21 @@ def profiles():
                         ("Orçamento", f"R$ {p.budget:.0f}" if p.budget else "—"),
                         ("Tags", ", ".join(p.tags) if p.tags else "—"),
                         ("Versão", str(p.version)), ("Criado", p.created or "—"), ("Modificado", p.modified or "—"),
-                    ]:
-                        with ui.row().classes("w-full"):
-                            ui.label(f"{label}:").classes("text-sm w-[140px] text-gray-400")
-                            ui.label(str(value)).classes("text-sm")
+                    ]
+                    mid = (len(fields) + 1) // 2
+                    col1 = fields[:mid]
+                    col2 = fields[mid:]
+                    with ui.row().classes("w-full gap-4 items-start"):
+                        with ui.column().classes("flex-1 gap-1"):
+                            for label, value in col1:
+                                with ui.row().classes("w-full"):
+                                    ui.label(f"{label}:").classes("text-sm w-[90px] text-gray-400 font-bold")
+                                    ui.label(str(value)).classes("text-sm")
+                        with ui.column().classes("flex-1 gap-1"):
+                            for label, value in col2:
+                                with ui.row().classes("w-full"):
+                                    ui.label(f"{label}:").classes("text-sm w-[90px] text-gray-400 font-bold")
+                                    ui.label(str(value)).classes("text-sm")
                     with ui.row().classes("gap-2 q-mt-md"):
                         ui.button("Editar", on_click=lambda: _navigate(f"/profile_edit/{current_profile_name}"),
                                   icon="edit").props("outline color=primary")
@@ -343,6 +895,32 @@ def profiles():
 @ui.page("/presets")
 def presets_page():
     _header("AuroraCAD — Presets")
+
+    preset_details_desc = {
+        "Audiophile": "Foco total na fidelidade e resposta em frequência linear. Ideal para audição crítica de gravações acústicas e vocais. Utiliza drivers selecionados de baixa distorção, gabinete selado otimizado para transientes perfeitos e acabamento em nogueira escovada.",
+        "Home Theater": "Projetado para impacto dinâmico e imersão em filmes e séries. Configuração 2.1 ou 5.1 robusta com reforços estruturais extras, assinatura sonora 'warm' (graves encorpados) e alto SPL para efeitos cinematográficos.",
+        "Bookshelf": "Solução compacta para estantes ou uso nearfield em mesas. Equilíbrio perfeito entre tamanho reduzido e resposta de graves estendida, com assinatura brilhante e detalhada.",
+        "Studio": "Monitor de referência analítico para produção musical e mixagem. Resposta cirúrgica e sem coloração sonora (assinatura clínica), permitindo identificar falhas na mixagem com precisão absoluta.",
+        "Party": "Desenvolvido para eventos, festas e sonorização de ambientes amplos. Prioriza alta eficiência, SPL máximo, gabinetes reforçados e graves profundos (bass-heavy).",
+        "Outdoor": "Projetado para áreas externas, varandas e jardins. Utiliza materiais e acabamentos resistentes a intempéries (poliuretano marinho) e assinatura sonora energizada para ambientes abertos.",
+    }
+
+    def _show_preset_detail(name: str):
+        info = PRESETS.get(name, {})
+        desc = preset_details_desc.get(name, info.get("description", ""))
+        d = ui.dialog()
+        with d, ui.card().props("flat bordered").classes("min-w-[450px] q-pa-lg"):
+            ui.label(f"Preset: {name}").classes("text-lg font-bold text-primary")
+            ui.separator().classes("q-my-md")
+            ui.label(desc).classes("text-sm text-gray-700 dark:text-gray-200 q-mb-md")
+            ui.label(f"Objetivo (Goal): {info.get('goal', '—')}").classes("text-xs font-bold")
+            ui.label(f"Assinatura Sonora: {info.get('sound_signature', '—')}").classes("text-xs font-bold")
+            ui.label(f"Acabamento Padrão: {info.get('finish', '—')}").classes("text-xs font-bold")
+            if info.get('tags'):
+                ui.label(f"Tags: {', '.join(info.get('tags'))}").classes("text-xs text-gray-500 q-mt-sm")
+            ui.button("Fechar", on_click=d.close).props("color=primary flat").classes("w-full q-mt-md")
+        d.open()
+
     with ui.row().classes("w-full items-stretch"):
         _sidebar()
         with ui.column().classes("flex-1 p-6 gap-4"):
@@ -350,7 +928,7 @@ def presets_page():
                 for name, info in PRESETS.items():
                     with ui.card().props("flat bordered").classes("flex-1 min-w-[250px] max-w-[350px] flex flex-col"):
                         ui.label(name).classes("text-base font-bold")
-                        ui.label(info.get("description", "")).classes("text-sm text-gray-300 q-mt-sm").style("min-height: 2.8rem")
+                        ui.label(info.get("description", "")).classes("text-sm text-gray-700 dark:text-gray-200 q-mt-sm").style("min-height: 2.8rem")
                         ui.separator().classes("q-my-sm")
                         for k, v in [("Goal", info.get("goal")), ("Assinatura", info.get("sound_signature")),
                                      ("Acabamento", info.get("finish"))]:
@@ -359,8 +937,11 @@ def presets_page():
                         if tags:
                             ui.label(f"Tags: {', '.join(tags)}").classes("text-xs")
                         ui.space()
-                        ui.button("Criar Perfil", on_click=lambda n=name: _apply_preset(n),
-                                  icon="add").props("color=primary").classes("w-full")
+                        with ui.row().classes("w-full gap-2 q-mt-sm items-center"):
+                            ui.button("Detalhes", on_click=lambda n=name: _show_preset_detail(n),
+                                      icon="info").props("outline color=info size=sm").classes("flex-1").style("height: 38px;")
+                            ui.button("Criar Perfil", on_click=lambda n=name: _apply_preset(n),
+                                      icon="add").props("color=primary size=sm").classes("flex-1").style("height: 38px;")
             _log_section()
 
 
@@ -440,6 +1021,101 @@ def dossier_page():
                 for title, rows in items:
                     _card(title, rows)
 
+            # Financial Budget Card
+            ui.label("Orçamento Estimado do Projeto").classes("text-lg font-bold q-mt-md")
+            with ui.row().classes("w-full gap-3"):
+                _card("Composição de Custos (Estimativa)", [
+                    ("MDF Ultra (Corte e Chapas)", f"R$ {d.mdf_cost:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")),
+                    ("Transdutores (Drivers)", f"R$ {d.drivers_cost:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")),
+                    ("Ferragens & Acessórios (Bornes/Parafusos/Manta)", f"R$ {d.hardware_cost:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")),
+                    ("Acabamento (Seladora & PU Acetinado)", f"R$ {d.finish_cost:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")),
+                    ("Custo Total Estimado", f"R$ {d.total_cost:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")),
+                ])
+
+            # Structural Advisor Card
+            ui.label("Structural Advisor — Análise Estrutural e Diagnóstico").classes("text-lg font-bold q-mt-md")
+            for sr in d.structural_reports:
+                with ui.card().props("flat bordered").classes("w-full q-pa-md q-mb-sm"):
+                    with ui.row().classes("w-full justify-between items-center"):
+                        ui.label(f"{sr.cabinet_name} ({sr.cabinet_type.upper()})").classes("text-base font-bold text-blue-900")
+                        ui.badge(f"Structural Score: {sr.structural_score}/100").props("color=green")
+                    for p in sr.panels:
+                        ui.separator().classes("q-my-xs")
+                        ui.label(f"• {p.name}").classes("text-xs font-bold text-gray-700")
+                        with ui.row().classes("w-full gap-4"):
+                            ui.label(f"Vão livre: {p.free_span:.1f} mm").classes("text-xs text-gray-500")
+                            ui.label(f"Rigidez: {p.stiffness_score * 100:.0f}%").classes("text-xs text-gray-500")
+                            ui.label(f"Modo: {p.resonance_mode}").classes("text-xs text-gray-500")
+                        ui.label(f"Recomendação: {p.recommendation}").classes("text-2xs text-gray-400 italic")
+
+            # Engineering Verdict Card (Motor Acústico)
+            if d.evaluation_report:
+                er = d.evaluation_report
+                ui.label(f"Avaliação de Engenharia — Motor Acústico ({er.goal.value.title()})").classes("text-lg font-bold q-mt-md")
+                verdict_color = "green" if er.verdict.status == "APROVADO" else "red"
+                with ui.card().props("flat bordered").classes("w-full q-pa-md q-mb-sm"):
+                    with ui.row().classes("w-full justify-between items-center"):
+                        ui.label(f"VEREDITO: {er.verdict.status}").classes("text-base font-bold text-blue-900")
+                        ui.badge(f"Índice Geral: {er.overall.value}/100 — {er.overall.grade}").props(f"color={verdict_color}")
+                    ui.separator().classes("q-my-xs")
+                    ui.label(er.verdict.explanation).classes("text-xs text-gray-600 italic")
+                    for blk in er.verdict.blockers:
+                        ui.label(f"🔴 Bloqueador: {blk}").classes("text-xs text-red-400")
+                    for w in er.verdict.warnings:
+                        ui.label(f"⚠ Aviso: {w}").classes("text-xs text-yellow-500")
+                    ui.separator().classes("q-my-xs")
+                    c_fmt = ", ".join(f"{c.name}: {c.score}" for c in er.overall.components)
+                    ui.label(f"Scores por disciplina: {c_fmt}").classes("text-xs text-gray-700")
+                    ui.separator().classes("q-my-xs")
+                    for pe in er.positions:
+                        with ui.row().classes("w-full justify-between items-center q-mt-xs"):
+                            ui.label(f"• {pe.position} ({pe.cab_type})").classes("text-xs font-bold text-gray-700")
+                            with ui.row().classes("items-center gap-1"):
+                                ui.label(f"Driver: {pe.driver}").classes("text-xs text-gray-500")
+                                ui.icon("help_outline", size="14px").classes("text-gray-400 cursor-pointer").props(f'title="{_qtc_explanation(pe.alignment.qtc)}"')
+                        with ui.expansion(f"Qtc {pe.alignment.qtc:.2f} — contexto do resultado"):
+                            ui.label(f"Fc {pe.alignment.fc:.1f} Hz | F3 {pe.alignment.f3:.1f} Hz | App {pe.alignment.application_score}/100").classes("text-2xs text-gray-500")
+                            ui.label(_qtc_explanation(pe.alignment.qtc)).classes("text-xs text-gray-600 q-mt-xs")
+                            perfil = getattr(pe, "character", None)
+                            if perfil is not None and getattr(perfil, "axes", None):
+                                ax_str = " | ".join(f"{a.name} {'★'*a.stars}{'☆'*(5-a.stars)}" for a in perfil.axes)
+                                ui.label(f"Caráter: {ax_str}").classes("text-xs text-gray-600 q-mt-xs")
+                            ausc = getattr(pe, "audience", None)
+                            if ausc is not None and getattr(ausc, "primary_use", None):
+                                ui.label(f"Adequação: {ausc.primary_use}").classes("text-xs text-gray-500 q-mt-xs")
+
+            # Crossover Calculator Card
+            if d.crossover_result:
+                cr = d.crossover_result
+                cd = getattr(d, "crossover_design", None)
+                ui.label("Rede de Crossover Passiva").classes("text-lg font-bold q-mt-md")
+                with ui.card().props("flat bordered").classes("w-full q-pa-md q-mb-sm"):
+                    with ui.row().classes("w-full justify-between items-center"):
+                        target_label = cd.target.label if cd else "2ª Ordem Butterworth (12 dB/oitava)"
+                        ui.label(f"Frequência de Corte (fc): {cr.fc:.0f} Hz | {target_label} | Impedância: {cr.impedance} Ω").classes("text-base font-bold text-blue-900")
+                        ui.badge("Série E24 / Snapping").props("color=primary")
+                    ui.separator().classes("q-my-xs")
+                    with ui.row().classes("w-full gap-6"):
+                        with ui.column().classes("flex-1"):
+                            ui.label("Filtro Passa-Baixa (Woofer)").classes("text-xs font-bold text-gray-700")
+                            ui.label(f"Indutor L1: {cr.lp_inductor_mH} mH").classes("text-xs text-gray-600")
+                            ui.label(f"Capacitor C1: {cr.lp_capacitor_uF} µF").classes("text-xs text-gray-600")
+                        with ui.column().classes("flex-1"):
+                            ui.label("Filtro Passa-Alta (Tweeter)").classes("text-xs font-bold text-gray-700")
+                            ui.label(f"Capacitor C2: {cr.hp_capacitor_uF} µF").classes("text-xs text-gray-600")
+                            ui.label(f"Indutor L2: {cr.hp_inductor_mH} mH").classes("text-xs text-gray-600")
+                        with ui.column().classes("flex-1"):
+                            ui.label("Correção Baffle Step & L-Pad").classes("text-xs font-bold text-gray-700")
+                            ui.label(f"Baffle Freq: {cr.baffle_freq_Hz:.1f} Hz (6dB)").classes("text-xs text-gray-600")
+                            if cr.lpad_r1_ohm > 0 or cr.lpad_r2_ohm > 0:
+                                ui.label(f"L-Pad R1: {cr.lpad_r1_ohm} Ω | R2: {cr.lpad_r2_ohm} Ω").classes("text-xs text-gray-600")
+                            else:
+                                ui.label("L-Pad: Não necessário (0 dB)").classes("text-xs text-gray-600")
+                    if cd and cd.commercial_parts:
+                        ui.separator().classes("q-my-xs")
+                        parts_str = " | ".join(f"{p.nominal}{p.unit} (err {p.error_pct:+.1f}%)" for p in cd.commercial_parts)
+                        ui.label(f"BOM Comercial E24: {parts_str}").classes("text-xs font-medium text-blue-800")
+
             # Remaining cabinets + drivers in pairs
             cabs = d.cabinets[1:] if len(d.cabinets) > 1 else []
             drivers = list(d.drivers)
@@ -499,11 +1175,58 @@ def dossier_page():
                     ("Sobra", f"{d.cut_plan.waste_m2:.2f} m² ({d.cut_plan.waste_percent:.1f}%)"),
                 ])
 
+            # Isolamento Acústico / Manta
+            with ui.card().props("flat bordered").classes("w-full q-mt-md"):
+                ui.label("Isolamento Acústico (Manta de Poliéster 40 mm)").classes("text-base font-bold")
+                ui.separator().classes("q-my-xs")
+                ui.label("Material: Manta de Poliéster 40 mm (alta densidade, absorção de ondas estacionárias)").classes("text-xs text-gray-500 q-mb-xs")
+                ui.label("Aplicação: Revestimento interno nas paredes (fundo, laterais, topo e base).").classes("text-xs text-gray-500 q-mb-sm")
+                
+                with ui.row().classes("w-full gap-4"):
+                    with ui.column().classes("flex-1"):
+                        ui.label("Satélite S-165 (por unidade)").classes("text-xs font-bold text-primary")
+                        for k, v in [
+                            ("Painel de Fundo", "160 × 430 mm (1 pç)"),
+                            ("Laterais (Esq/Dir)", "175 × 430 mm (2 pçs)"),
+                            ("Topo / Base", "160 × 175 mm (2 pçs)"),
+                            ("Área Total Manta", "≈ 0.35 m²"),
+                        ]:
+                            with ui.row().classes("w-full justify-between"):
+                                ui.label(k).classes("text-xs text-gray-400")
+                                ui.label(v).classes("text-xs font-medium")
+                    with ui.column().classes("flex-1"):
+                        ui.label("Subwoofer Dual 10\" (por câmara)").classes("text-xs font-bold text-primary")
+                        for k, v in [
+                            ("Painel de Fundo", "270 × 380 mm (1 pç)"),
+                            ("Laterais", "280 × 380 mm (2 pçs)"),
+                            ("Topo / Base", "270 × 280 mm (2 pçs)"),
+                            ("Área Total Manta", "≈ 0.60 m² (por câmara) / 1.20 m² (total)"),
+                        ]:
+                            with ui.row().classes("w-full justify-between"):
+                                ui.label(k).classes("text-xs text-gray-400")
+                                ui.label(v).classes("text-xs font-medium")
+
             # BOM — full width
             with ui.card().props("flat bordered").classes("w-full"):
                 ui.label("Lista de Peças (BOM)").classes("text-base font-bold")
                 ui.separator().classes("q-my-xs")
-                ui.label(d.bom_text).classes("text-xs font-mono whitespace-pre")
+                for pos_name, rows in d.bom_parts:
+                    ui.label(f"Módulo: {pos_name}").classes("text-sm font-bold text-primary q-mt-sm q-mb-xs")
+                    for r in rows:
+                        with ui.row().classes("w-full justify-between items-center q-py-xs"):
+                            ui.label(f"[{r.get('code','')}] {r.get('name','')}").classes("text-xs font-medium")
+                            ui.label(f"{r.get('width',0):.0f} × {r.get('height',0):.0f} × {r.get('thickness',0):.0f} mm (Qtd: {r.get('qty',1)})").classes("text-xs text-gray-600 dark:text-gray-300")
+
+            # Documentation Completeness Card
+            with ui.card().props("flat bordered").classes("w-full q-mt-md q-mb-xl"):
+                with ui.row().classes("w-full justify-between items-center q-mb-sm"):
+                    ui.label("Índice de Completude do Projeto (Dossiê Executivo)").classes("text-base font-bold")
+                    ui.badge(f"{d.completeness_score}% Completo").props("color=green")
+                ui.separator().classes("q-my-xs")
+                for title, status in d.completeness_items:
+                    with ui.row().classes("w-full justify-between items-center q-py-xs"):
+                        ui.label(title).classes("text-xs text-gray-700 dark:text-gray-300")
+                        ui.icon("check_circle" if status else "cancel", size="16px").classes("text-green-600" if status else "text-red-500")
 
 
 @ui.page("/profile_new")
@@ -544,12 +1267,27 @@ def profile_edit(name: str):
         return
 
     p = load_profile(profile_path(name))
-    edited_data = {}
+    edited_data = {
+        "use_advanced_specs": getattr(p, 'use_advanced_specs', False),
+        "advanced_engineering": dict(getattr(p, 'advanced_engineering', {}))
+    }
+
+    cb_adv = [None]
 
     def save():
         profile = load_profile(profile_path(name))
+        if cb_adv[0] is not None:
+            edited_data["use_advanced_specs"] = bool(cb_adv[0].value)
         for k, v in edited_data.items():
-            if hasattr(profile, k):
+            if not hasattr(profile, k):
+                continue
+            if k == "electronics" and isinstance(v, dict):
+                setattr(profile, k, ElectronicsConfig(**v))
+            elif k == "crossover" and isinstance(v, dict):
+                setattr(profile, k, CrossoverConfig(**v))
+            elif k == "room" and isinstance(v, dict):
+                setattr(profile, k, RoomConfig(**v))
+            else:
                 setattr(profile, k, v)
         save_profile(profile, profile_path(name))
         _load_profile(name)
@@ -567,17 +1305,25 @@ def profile_edit(name: str):
 
             def bind(field, label):
                 inp = ui.input(label, value=str(getattr(p, field, ""))).props("outlined").classes("w-full")
-                inp.on("blur", lambda e, f=field: edited_data.__setitem__(f, e.value))
+                def _capture(e):
+                    # Evento blur/update do NiceGUI: o valor é lido de e.sender.value
+                    # (GenericEventArguments não tem atributo .value).
+                    edited_data.__setitem__(field, e.sender.value)
+                # Captura a cada digitação E no blur, de forma que o valor esteja
+                # sempre presente em edited_data quando o botão Salvar for clicado
+                # (evita corrida blur/click que fazia o campo não persistir).
+                inp.on("blur", _capture)
+                inp.on("update:model-value", _capture)
                 return inp
 
             def bind_room(field, label):
                 inp = ui.input(label, value=str(getattr(p.room, field, ""))).props("outlined").classes("w-full")
                 def on_room(e, f=field):
-                    edited_data.setdefault("room", {})[f] = float(e.value)
+                    edited_data.setdefault("room", {})[f] = float(e.sender.value)
                 inp.on("blur", on_room)
                 return inp
 
-            with ui.row().classes("w-full gap-6"):
+            with ui.row().classes("w-full gap-4 items-stretch"):
                 with ui.card().props("flat bordered").classes("flex-1"):
                     ui.label("Identidade").classes("text-base font-bold q-mb-sm")
                     bind("description", "Descrição")
@@ -585,72 +1331,193 @@ def profile_edit(name: str):
                     bind("goal", "Objetivo")
                     bind("sound_signature", "Assinatura")
                     topo_opts = {k: v for k, v in topology_choices()}
-                    ui.select(topo_opts, value=p.topology, label="Topologia",
+                    _pos_table = ui.column().classes("w-full gap-0 q-mt-sm")
+                    def _render_profile_topo_positions():
+                        _pos_table.clear()
+                        with _pos_table:
+                            topo = get_topology(edited_data.get("topology", p.topology))
+                            _cab_labels = {"satellite": "Satélite", "subwoofer": "Sub", "center": "Central", "atmos": "Atmos"}
+                            drv_dict = edited_data.setdefault("drivers", dict(p.drivers))
+                            for pos in topo.positions:
+                                drv = drv_dict.get(pos.name, pos.default_driver)
+                                with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                                    ui.label(pos.name).classes("text-xs w-[120px]")
+                                    ui.label(_cab_labels.get(pos.cab_type, pos.cab_type)).classes("text-xs text-gray-500 w-[60px]")
+                                    ui.label(drv).classes("text-xs text-gray-500 w-[100px]")
+                                    ui.label(f"x{pos.qty}").classes("text-xs text-gray-400 w-[30px]")
+                            ui.label("Timbre matching ativo em todas as posições correspondentes.").classes("text-2xs text-gray-400 italic q-mt-sm")
+                    _render_profile_topo_positions()
+
+                    driver_opts = _driver_options()
+                    driver_opts_inv = {v: k for k, v in driver_opts.items()}
+
+                    def _render_profile_drivers():
+                        if _drivers_container[0] is not None:
+                            _drivers_container[0].clear()
+                            with _drivers_container[0]:
+                                topo = get_topology(edited_data.get("topology", p.topology))
+                                drv_dict = edited_data.setdefault("drivers", dict(p.drivers))
+                                for pos in topo.positions:
+                                    current_key = drv_dict.get(pos.name, pos.default_driver)
+                                    current_label = driver_opts_inv.get(current_key, list(driver_opts.keys())[0] if driver_opts else current_key)
+                                    def make_on_change(pos_name):
+                                        return lambda e: (
+                                            edited_data.setdefault("drivers", {}).update({pos_name: driver_opts.get(e.value, e.value)}),
+                                            _render_profile_topo_positions()
+                                        )
+                                    ui.select(list(driver_opts.keys()), value=current_label,
+                                              on_change=make_on_change(pos.name),
+                                              label=f"Driver — {pos.name}").props("outlined dense").classes("w-full")
+
+                    _topo_select = ui.select(topo_opts, value=p.topology, label="Topologia",
                               on_change=lambda e: (
-                                  edited_data.__setitem__("topology", e.value) or
-                                  edited_data.__setitem__("drivers", {pos.name: pos.default_driver for pos in get_topology(e.value).positions})
+                                  edited_data.__setitem__("topology", e.value),
+                                  edited_data.__setitem__("drivers", {pos.name: pos.default_driver for pos in get_topology(e.value).positions}),
+                                  _render_profile_topo_positions(),
+                                  _render_profile_drivers()
                               )).props("outlined").classes("w-full")
+
                     bind("finish", "Acabamento")
                     budget_inp = ui.input("Orçamento (R$)", value=str(p.budget) if p.budget else "0").props("outlined").classes("w-full")
-                    budget_inp.on("blur", lambda e: edited_data.__setitem__("budget", float(e.value or 0)))
+                    budget_inp.on("blur", lambda e: edited_data.__setitem__("budget", float(e.sender.value or 0)))
+                
+                _drivers_container = [None]
                 with ui.card().props("flat bordered").classes("flex-1"):
-                    ui.label("Drivers e Sala").classes("text-base font-bold q-mb-sm")
-                    driver_opts = _driver_options()
-                    cur_sat = next((k for k, v in driver_opts.items() if v == p.satellite_driver), None)
-                    cur_sub = next((k for k, v in driver_opts.items() if v == p.subwoofer_driver), None)
-                    cur_tw = next((k for k, v in driver_opts.items() if v == p.tweeter_driver), None)
-                    ui.select(list(driver_opts.keys()), value=cur_sat,
-                              on_change=lambda e: edited_data.__setitem__("satellite_driver", driver_opts.get(e.value, e.value)),
-                              label="Driver Satélite").props("outlined").classes("w-full")
-                    ui.select(list(driver_opts.keys()), value=cur_sub,
-                              on_change=lambda e: edited_data.__setitem__("subwoofer_driver", driver_opts.get(e.value, e.value)),
-                              label="Driver Subwoofer").props("outlined").classes("w-full")
-                    ui.select(list(driver_opts.keys()), value=cur_tw,
-                              on_change=lambda e: edited_data.__setitem__("tweeter_driver", driver_opts.get(e.value, e.value)),
-                              label="Tweeter").props("outlined").classes("w-full")
+                    ui.label("Drivers por Posição").classes("text-base font-bold q-mb-sm")
+                    _drivers_container[0] = ui.column().classes("w-full gap-2")
+                    _render_profile_drivers()
+                with ui.card().props("flat bordered").classes("flex-1"):
+                    ui.label("Ambiente (Sala)").classes("text-base font-bold q-mb-sm")
                     bind_room("width", "Largura (m)")
                     bind_room("length", "Comprimento (m)")
                     bind_room("height", "Altura (m)")
+                with ui.card().props("flat bordered").classes("flex-1"):
+                    ui.label("Amplificação / Eletrônica").classes("text-base font-bold q-mb-sm")
+                    def bind_elec(field, label, is_num=False):
+                        el = p.electronics
+                        val = getattr(el, field, "")
+                        inp = ui.input(label, value=str(val)).props("outlined").classes("w-full")
+                        def _capture(e, f=field, num=is_num):
+                            v = e.sender.value
+                            edited_data.setdefault("electronics", {})[f] = float(v) if num else v
+                        inp.on("blur", _capture)
+                        inp.on("update:model-value", _capture)
+                        return inp
+                    bind_elec("amplifier", "Amplificador")
+                    bind_elec("amp_power_w", "Potência RMS/canal (W)", is_num=True)
+                    bind_elec("target_voltage_v", "Tensão alvo (V)", is_num=True)
+                    bind_elec("gain_limit_db", "Limite de ganho (dB)", is_num=True)
+                    bind_elec("channels", "Canais", is_num=True)
+                    ui.label("Alimenta Headroom/Power; ausente → confiança baixa.").classes("text-2xs text-gray-400 italic q-mt-sm")
+                with ui.card().props("flat bordered").classes("flex-1"):
+                    ui.label("Crossovers").classes("text-base font-bold q-mb-sm")
+                    def bind_xo(field, label):
+                        val = getattr(p.crossover, field, "")
+                        inp = ui.input(label, value=str(val)).props("outlined").classes("w-full")
+                        def _capture(e, f=field):
+                            edited_data.setdefault("crossover", {})[f] = float(e.sender.value)
+                        inp.on("blur", _capture)
+                        inp.on("update:model-value", _capture)
+                        return inp
+                    bind_xo("passive_hz", "Crossover passivo woofer↔tweeter (Hz)")
+                    bind_xo("subwoofer_hz", "Crossover ativo satélite→sub (Hz)")
+                    bind_xo("order", "Ordem do filtro passivo")
+                    ui.label("Analisado (não projetado) pelo motor acústico.").classes("text-2xs text-gray-400 italic q-mt-sm")
             with ui.card().props("flat bordered").classes("w-full"):
                 ui.label("Tags").classes("text-base font-bold q-mb-sm")
                 tags_str = ", ".join(p.tags) if p.tags else ""
                 tags_inp = ui.input("Tags (separadas por vírgula)", value=tags_str).props("outlined").classes("w-full")
-                tags_inp.on("blur", lambda e: edited_data.__setitem__("tags", [t.strip() for t in e.value.split(",") if t.strip()]))
+                tags_inp.on("blur", lambda e: edited_data.__setitem__("tags", [t.strip() for t in e.sender.value.split(",") if t.strip()]))
 
+            edited_adv = dict(getattr(p, 'advanced_engineering', {}))
 
+            def _open_advanced_dialog():
+                d = ui.dialog()
+                with d, ui.card().props("flat bordered").classes("min-w-[540px] w-[540px] q-pa-none flex flex-col h-[80vh] max-h-[750px]"):
+                    with ui.column().classes("w-full q-pa-lg q-pb-sm"):
+                        ui.label("Parâmetros Técnicos Avançados por Caixa").classes("text-lg font-bold text-primary")
+                        current_cab_label = ui.label("Configurações para: Satélite").classes("text-sm font-bold text-primary q-mb-xs")
+                        ui.separator().classes("q-my-md")
+                        cab_choice = [("satellite", "Satélite"), ("subwoofer", "Subwoofer"), ("center", "Canal Central"), ("atmos", "Atmos")]
+                        with ui.row().classes("w-full gap-2"):
+                            for key, label in cab_choice:
+                                ui.button(label, on_click=lambda k=key: render_cab_adv(k)).props("outline size=sm color=primary")
+
+                    container = ui.column().classes("w-full gap-2 q-px-lg flex-1 overflow-y-auto")
+                    adv_widgets: dict[str, dict[str, tuple]] = {}
+                    rendered_key: list[str | None] = [None]
+
+                    def flush_cab(key):
+                        for fname, (w, conv) in adv_widgets.get(key, {}).items():
+                            amap = edited_adv.setdefault(key, {})
+                            val = w.value
+                            if conv is not None:
+                                try:
+                                    val = conv(val)
+                                except (TypeError, ValueError):
+                                    continue
+                            amap[fname] = val
+
+                    def render_cab_adv(cab_key):
+                        current_cab_label.set_text(f"Configurações para: {dict(cab_choice).get(cab_key, cab_key.capitalize())}")
+                        if rendered_key[0] is not None and rendered_key[0] != cab_key:
+                            flush_cab(rendered_key[0])
+                        rendered_key[0] = cab_key
+                        container.clear()
+                        adv_map = edited_adv.setdefault(cab_key, {})
+                        wd: dict[str, tuple] = {}
+                        with container:
+                            wd["custom_dimensions"] = (ui.checkbox("Habilitar dimensões personalizadas", value=adv_map.get("custom_dimensions", False)), None)
+                            wd["width"] = (ui.input("Largura Externa (mm)", value=str(adv_map.get("width", 200))).props("outlined dense").classes("w-full q-mt-xs"), float)
+                            wd["height"] = (ui.input("Altura Externa (mm)", value=str(adv_map.get("height", 470))).props("outlined dense").classes("w-full q-mt-xs"), float)
+                            wd["depth"] = (ui.input("Profundidade Externa (mm)", value=str(adv_map.get("depth", 235))).props("outlined dense").classes("w-full q-mt-xs"), float)
+                            wd["wood_type"] = (ui.select(["MDF Ultra Premium", "Compensado Naval", "HDF", "MDF Standard"],
+                                      value=adv_map.get("wood_type", "MDF Ultra Premium"), label="Tipo de Material").props("outlined dense").classes("w-full q-mt-xs"), None)
+                            wd["wood_thickness"] = (ui.input("Espessura da Madeira (mm)", value=str(adv_map.get("wood_thickness", 18))).props("outlined dense").classes("w-full q-mt-xs"), float)
+                            
+                            wd["brace_auto"] = (ui.checkbox("Calcular travessas automaticamente (Prescrição por vão livre)",
+                                      value=adv_map.get("brace_auto", False)).props(""))
+                            ui.label("Quando ativo, o tipo/quantidade abaixo é estimado pelas dimensões do perfil (Structural Prescriber); os valores manuais são usados somente se desativar.").classes("text-2xs text-gray-400 italic q-mt-2xs")
+                            wd["brace_type"] = (ui.select({"horizontal": "Horizontal (Topo/Base)", "vertical": "Vertical (Paralela à lateral)", "window": "Window Brace (Furo central)", "none": "Sem travessa"},
+                                      value=adv_map.get("brace_type", "horizontal"), label="Tipo de Travessa (Brace)").props("outlined dense").classes("w-full q-mt-sm"), None)
+                            wd["brace_quantity"] = (ui.input("Quantidade Total de Travessas na Caixa", value=str(adv_map.get("brace_quantity", 2))).props("outlined dense type=number step=1 min=0 max=8").classes("w-full q-mt-xs"), int)
+                            ui.label("Total para o gabinete inteiro (ex: subwoofer dual usa 4, sendo 2 por câmara)").classes("text-2xs text-gray-400 italic q-mt-2xs")
+                            
+                            if cab_key == "center":
+                                wd["layout"] = (ui.select(["Lado a Lado (1 Woofer + 1 Tweeter)", "MTM Horizontal (2 Woofers + 1 Tweeter)"],
+                                          value=adv_map.get("layout", "Lado a Lado (1 Woofer + 1 Tweeter)"), label="Layout do Canal Central").props("outlined dense").classes("w-full q-mt-sm"), None)
+                            elif cab_key == "subwoofer":
+                                wd["sub_mode"] = (ui.select(["Dual 10\" (Duas Câmaras / 2 Drivers)", "Simples 10\" (Uma Câmara / 1 Driver)"],
+                                          value=adv_map.get("sub_mode", "Dual 10\" (Duas Câmaras / 2 Drivers)"), label="Configuração do Subwoofer").props("outlined dense").classes("w-full q-mt-sm"), None)
+
+                            wd["lining_enabled"] = (ui.checkbox("Usar Forro Acústico Interno", value=adv_map.get("lining_enabled", True)), None)
+                            wd["lining_material"] = (ui.select(["Manta de Poliéster 40 mm", "Lã de Rocha 50 mm", "Lã de Vidro", "Espuma Piramidal 35 mm", "Feltro Betumado"],
+                                      value=adv_map.get("lining_material", "Manta de Poliéster 40 mm"), label="Material do Forro").props("outlined dense").classes("w-full q-mt-xs"), None)
+                            wd["manufacturer_volume_l"] = (ui.input("Volume Recomendado pelo Fabricante (L - opc.)", value=str(adv_map.get("manufacturer_volume_l", 0.0))).props("outlined dense").classes("w-full q-mt-xs"), float)
+                        adv_widgets[cab_key] = wd
+
+                    render_cab_adv("satellite")
+
+                    with ui.column().classes("w-full q-pa-lg q-pt-sm"):
+                        def conclude():
+                            for k in list(adv_widgets.keys()):
+                                flush_cab(k)
+                            edited_data.__setitem__("advanced_engineering", edited_adv)
+                            d.close()
+                        ui.button("Concluir", on_click=conclude).props("color=primary").classes("w-full")
+                d.open()
+
+            with ui.card().props("flat bordered").classes("w-full"):
+                ui.label("Modo Avançado de Engenharia").classes("text-base font-bold q-mb-sm")
+                with ui.row().classes("w-full items-center justify-between"):
+                    cb_adv[0] = ui.checkbox("Habilitar Modo Avançado (Specs Customizadas)", value=getattr(p, 'use_advanced_specs', False))
+                    ui.button("Configurar Parâmetros Avançados...", on_click=_open_advanced_dialog, icon="engineering") \
+                        .props("outline color=primary size=sm")
 
 
 @ui.page("/output")
 def output_page():
-    _header("AuroraCAD — Saída")
-    with ui.row().classes("w-full items-stretch"):
-        _sidebar()
-        with ui.row().classes("flex-1 p-6 gap-6"):
-            with ui.card().props("flat bordered").classes("w-[240px]"):
-                ui.label("Pastas").classes("text-base font-bold q-mb-sm")
-                subdirs = [d for d in OUTPUT_DIR.iterdir() if d.is_dir()] if OUTPUT_DIR.exists() else []
-                if not subdirs:
-                    ui.label("Nenhuma pasta.").classes("text-sm text-gray-400")
-                for sd in subdirs:
-                    with ui.row().classes("items-center justify-between w-full q-py-xs"):
-                        ui.label(sd.name).classes("text-sm")
-                        ui.button("", on_click=lambda s=sd.name: open_output_folder(s),
-                                  icon="open_in_new").props("flat dense round size=sm")
-            with ui.card().props("flat bordered").classes("flex-1"):
-                ui.label("Arquivos").classes("text-base font-bold q-mb-sm")
-                all_files = sorted(OUTPUT_DIR.rglob("*")) if OUTPUT_DIR.exists() else []
-                if not all_files:
-                    ui.label("Nenhum arquivo gerado.").classes("text-sm text-gray-400")
-                else:
-                    for f in all_files:
-                        if f.is_dir():
-                            continue
-                        rel = f.relative_to(OUTPUT_DIR)
-                        size = f.stat().st_size
-                        size_str = f"{size/1024:.1f} KB" if size > 1024 else f"{size} B"
-                        with ui.row().classes("items-center justify-between w-full q-py-xs"):
-                            ui.label(str(rel)).classes("text-xs text-gray-300")
-                            ui.label(size_str).classes("text-xs text-gray-500")
+    ui.run_javascript("window.location.href='/generate'")
 
 
 # ── Configure ────────────────────────────────────────────────────────────────
@@ -757,7 +1624,7 @@ document.addEventListener('mousedown', function(ev) {
           startMouseY: ev.clientY,
           startX: curX,
           startY: curY,
-          tid: textEl.getAttribute('data-text-id'),
+          tid: textEl.getAttribute('data-pos-id') || textEl.getAttribute('data-text-id'),
           prop: textEl.getAttribute('data-text-prop'),
         };
       }
@@ -1007,6 +1874,9 @@ function _setTextMode(val) {
   // update cursor on preview
   var preview = document.getElementById('svg-conf-preview');
   if (preview) preview.style.cursor = val ? 'crosshair' : 'grab';
+  document.querySelectorAll('[data-text-id]').forEach(function(el) {
+    el.style.cursor = val ? 'pointer' : 'default';
+  });
 }
 
 function _selectText(el) {
@@ -1102,39 +1972,48 @@ document.addEventListener('mousemove', function(ev) {
 
 document.addEventListener('mouseup', function(ev) {
   if (!_textDragState) return;
-  var dx = _textDragState.currentDx || 0;
-  var dy = _textDragState.currentDy || 0;
-  if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
-    _sendTextAction({
-      action: 'move',
-      tid: _textDragState.tid,
-      prop: _textDragState.prop,
-      dx: dx,
-      dy: dy,
-    });
-  }
-  _textDragState.el.style.cursor = '';
+  var ds = _textDragState;
+  var finalX = parseFloat(ds.el.getAttribute('x') || 0);
+  var finalY = parseFloat(ds.el.getAttribute('y') || 0);
+  ds.el.style.cursor = '';
   _textDragState = null;
+  // clique simples (sem arrastar) = apenas seleção — não envia 'move'
+  if (Math.abs(finalX - ds.startX) < 0.001 && Math.abs(finalY - ds.startY) < 0.001) return;
+  _sendTextAction({
+    action: 'move',
+    tid: ds.tid,
+    prop: ds.prop,
+    x: finalX,
+    y: finalY,
+  });
 });
 
-// Scroll over selected text — resize font
+// Scroll over preview in text mode — prevent page scroll, and resize font if text is selected
 document.addEventListener('wheel', function(ev) {
-  if (!isTextMode() || !_selectedText) return;
+  if (!isTextMode()) return;
   var preview = document.getElementById('svg-conf-preview');
   if (!preview || !preview.contains(ev.target)) return;
-  // only if ctrl is NOT held (ctrl+scroll = zoom, already handled)
   if (ev.ctrlKey) return;
   ev.preventDefault();
   ev.stopPropagation();
+  if (!_selectedText) return;
   var fs = parseFloat(_selectedText.getAttribute('font-size') ||
     (_selectedText.querySelector && _selectedText.querySelector('text') ?
       _selectedText.querySelector('text').getAttribute('font-size') : null) || 3.5);
   var delta = ev.deltaY > 0 ? -0.25 : 0.25;
   var newFs = Math.max(1.5, Math.round((fs + delta) * 4) / 4);  // 0.25 step, min 1.5
-  _selectedText.setAttribute('font-size', newFs);
+  var tid = _selectedText.getAttribute('data-text-id') || _selectedText._virtual_tid;
+  window._lastSelectedTid = tid;
+  if (tid) {
+    document.querySelectorAll('[data-text-id="' + tid + '"]').forEach(function(el) {
+      el.setAttribute('font-size', newFs);
+    });
+  } else {
+    _selectedText.setAttribute('font-size', newFs);
+  }
   _sendTextAction({
     action: 'resize',
-    tid: _selectedText.getAttribute('data-text-id') || _selectedText._virtual_tid,
+    tid: tid,
     prop: _selectedText.getAttribute('data-text-prop') || _selectedText._virtual_prop,
     font_size: newFs,
   });
@@ -1163,11 +2042,18 @@ def _preview_svg_with_zoom(svg_content: str, manual_mode: bool = False, text_mod
     text_attr = ' data-text-mode="true"' if text_mode else ''
     return (
         f'<div id="svg-conf-preview" class="conf-svg-preview"'
-        f'  style="transform-origin:0 0;cursor:grab;user-select:none;display:inline-block"{mode_attr}{text_attr}>'
+        f'  style="transform-origin:0 0;cursor:grab;user-select:none;display:inline-block;border:2px solid #1976D2;box-shadow:0 2px 8px rgba(25,118,210,0.15)"{mode_attr}{text_attr}>'
         f'{svg_content}</div>'
     )
 
-def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refresh_preview=None, preview_updaters=None):
+
+# Re-seleciona o texto previamente selecionado (data-text-id) após o preview ser
+# re-renderizado. O re-render destrói o nó DOM selecionado, fazendo o scroll
+# (resize de fonte) parar de funcionar após a 1ª alteração. Usa retry pois o novo
+# DOM chega de forma assíncrona ao cliente.
+_PREVIEW_RESELECT_JS = """if (window._lastSelectedTid) { (function retrySel(tid, tries) { var el = document.querySelector('[data-text-id="' + tid + '"]'); if (el && typeof _selectText === 'function') { _selectText(el); return; } if (tries > 0) { setTimeout(function() { retrySel(tid, tries - 1); }, 100); } })(window._lastSelectedTid, 20); }"""
+
+def _tab_corte(plan_ref, style, p_ref, action_reg, cab_type_ref, on_cabinet_change=None, refresh_preview=None, preview_updaters=None, tab_handlers=None):
     from drawings.config import CutPlanStyle, COLOR_SCHEMES, PAGE_DIMENSIONS
     cabinet_opts = {"Satélite S-165": "sat", "Subwoofer Dual 10": "sub", "Sistema 2.1": "sistema"}
     color_pickers = []
@@ -1210,6 +2096,12 @@ def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refre
                 } else {
                     var el = document.getElementById('svg-conf-preview');
                     if (el) el.style.visibility = 'visible';
+                }
+                if (window._lastSelectedTid) {
+                    setTimeout(function() {
+                        var el = document.querySelector('[data-text-id="' + window._lastSelectedTid + '"]');
+                        if (el && typeof _selectText === 'function') _selectText(el);
+                    }, 100);
                 }
             """)
     if refresh_preview is not None:
@@ -1294,10 +2186,11 @@ def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refre
         _sync_colors()
         p = p_ref[0]
         p.cutplan_style = CutPlanStyle(**asdict(style))
-        name = current_profile_name or "default"
+        p.cutplan_layout[cab_type_ref[0]] = plan_to_layout(plan_ref[0])
+        name = _get_active_profile_name()
+        log.info("[SAVE Corte] profile=%s, cutplan_layout keys=%s", name, list(p.cutplan_layout.keys()))
         save_profile(p, profile_path(name))
-        ui.notify("Estilo salvo no perfil!", type="positive")
-
+        ui.notify("Estilo e layout salvos no perfil!", type="positive")
     def _load_from_profile():
         p = p_ref[0]
         for k in CutPlanStyle.__dataclass_fields__:
@@ -1306,29 +2199,34 @@ def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refre
         for pi, inp in enumerate(color_pickers):
             if pi < len(p.cutplan_style.colors):
                 inp.value = p.cutplan_style.colors[pi]
+        if on_cabinet_change is not None:
+            on_cabinet_change()
         _update_preview()
-        ui.notify("Estilo carregado do perfil!", type="info")
+        ui.notify("Estilo e layout carregados do perfil!", type="info")
 
     def _export_svg():
         _sync_colors()
-        out = OUTPUT_DIR / "exportado" / "planta_de_corte_configurada.svg"
+        ct = cab_type_ref[0]
+        out = OUTPUT_DIR / "exportado" / f"{ct}_planta_de_corte_configurada.svg"
         out.parent.mkdir(parents=True, exist_ok=True)
-        svg = _render_cutplan_svg(plan_ref[0], "EXPORTADO — PLANTA DE CORTE", style)
+        svg = _render_cutplan_svg(plan_ref[0], f"EXPORTADO — PLANTA DE CORTE | {_get_title_prefix(ct)}", style)
         out.write_text(svg, encoding="utf-8")
         ui.notify("SVG exportado", type="positive")
 
     def _export_png():
         _sync_colors()
-        out = OUTPUT_DIR / "exportado" / "planta_de_corte_configurada.png"
+        ct = cab_type_ref[0]
+        out = OUTPUT_DIR / "exportado" / f"{ct}_planta_de_corte_configurada.png"
         out.parent.mkdir(parents=True, exist_ok=True)
-        plan_to_png(plan_ref[0], str(out), "EXPORTADO — PLANTA DE CORTE")
+        plan_to_png(plan_ref[0], str(out), f"EXPORTADO — PLANTA DE CORTE | {_get_title_prefix(ct)}")
         ui.notify("PNG exportado", type="positive")
 
     def _export_pdf():
         _sync_colors()
-        out = OUTPUT_DIR / "exportado" / "planta_de_corte_configurada.pdf"
+        ct = cab_type_ref[0]
+        out = OUTPUT_DIR / "exportado" / f"{ct}_planta_de_corte_configurada.pdf"
         out.parent.mkdir(parents=True, exist_ok=True)
-        plan_to_pdf_visual(plan_ref[0], str(out), "EXPORTADO — PLANTA DE CORTE")
+        plan_to_pdf_visual(plan_ref[0], str(out), f"EXPORTADO — PLANTA DE CORTE | {_get_title_prefix(ct)}")
         ui.notify("PDF exportado", type="positive")
 
     _cfg_dialog = [None]
@@ -1427,6 +2325,15 @@ def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refre
                               icon="restart_alt").props("color=negative").classes("w-full")
 
         d.open()
+    def _restore_defaults_save():
+        _reset_defaults()
+        p = p_ref[0]
+        p.cutplan_layout.pop(cab_type_ref[0], None)
+        if on_cabinet_change is not None:
+            on_cabinet_change()
+        _save_to_profile()
+        _update_preview()
+
     action_reg["config"] = _open_config
     action_reg["preview"] = _update_preview
     action_reg["perfil"] = _save_to_profile
@@ -1435,6 +2342,8 @@ def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refre
     action_reg["png"] = _export_png
     action_reg["pdf"] = _export_pdf
     action_reg["load"] = _load_from_profile
+    action_reg["restore_profile"] = _load_from_profile
+    action_reg["restore_defaults"] = _restore_defaults_save
 
     def _toggle_mode():
         manual_mode[0] = not manual_mode[0]
@@ -1467,14 +2376,18 @@ def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refre
                 ui.notify(f"Fonte '{tid}': {new_fs:.2f}pt", type="positive", timeout=1500)
                 _update_preview()
             elif action == "move":
-                dx = float(msg.get("dx", 0))
-                dy = float(msg.get("dy", 0))
-                overrides[tid]["dx"] = overrides[tid].get("dx", 0) + dx
-                overrides[tid]["dy"] = overrides[tid].get("dy", 0) + dy
+                if "x" in msg and "y" in msg:
+                    overrides[tid]["x"] = float(msg.get("x", 0))
+                    overrides[tid]["y"] = float(msg.get("y", 0))
+                else:
+                    overrides[tid]["dx"] = overrides[tid].get("dx", 0) + float(msg.get("dx", 0))
+                    overrides[tid]["dy"] = overrides[tid].get("dy", 0) + float(msg.get("dy", 0))
                 ui.notify(f"Texto '{tid}' movido", type="positive", timeout=1500)
                 _update_preview()
         except Exception as e:
-            print(f"[text-action] handler erro: {e}")
+            log.error("[text-action] handler erro: %s", e, exc_info=True)
+    if tab_handlers is not None:
+        tab_handlers["Corte"] = _on_text_action
 
     def _toggle_text_mode():
         text_mode[0] = not text_mode[0]
@@ -1494,10 +2407,15 @@ def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refre
         # Injeta o client_id no JS para que fetch possa identificar a sessão
         ui.add_body_html(f'<script>window.__nicegui_client_id = "{client_id}";</script>')
 
-        # Timer que processa as filas no loop correto do NiceGUI
+        # Timer que processa as filas no loop correto do NiceGUI.
+        # A fila de texto é compartilhada entre todas as abas (mesmo client_id);
+        # cada aba só pode consumi-la quando for a aba ativa — caso contrário o
+        # primeiro timer registrado (Corte) roubaria as ações das demais abas.
         def _process_queue():
             for item in _panel_action_queue.pop(client_id, []):
                 _on_panel_drop(item)
+            if _text_action_handlers.get(client_id) is not _on_text_action:
+                return
             for item in _text_action_queue.pop(client_id, []):
                 _on_text_action(item)
 
@@ -1513,7 +2431,7 @@ def _tab_corte(plan_ref, style, p_ref, action_reg, on_cabinet_change=None, refre
     _update_preview()
 
 
-def _tab_vistas(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
+def _tab_vistas(style, p_ref, action_reg, cab_type_ref, preview_updaters=None, tab_handlers=None):
     from drawings.config import OrthoStyle, FONT_CHOICES, PAGE_DIMENSIONS
     from exporters.svg import svg_from_ortho, write_svg
     from drawings.orthographic import generate_satellite_orthographic, generate_subwoofer_orthographic
@@ -1525,13 +2443,30 @@ def _tab_vistas(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
         if cab_type_ref[0] == "sub":
             sub_specs = build_subwoofer_spec(p)
             return generate_subwoofer_orthographic(sub_specs)
+        elif cab_type_ref[0] == "cen":
+            from config.profile import build_center_spec
+            from drawings.orthographic import generate_center_orthographic
+            spec = build_center_spec(p)
+            return generate_center_orthographic(spec, p.center_driver)
+        elif cab_type_ref[0] == "atm":
+            from config.profile import build_atmos_spec
+            spec = build_atmos_spec(p)
+            return generate_satellite_orthographic(spec, p.satellite_driver)
         else:
             specs = build_satellite_spec(p)
             return generate_satellite_orthographic(specs, p.satellite_driver)
 
     def _update_preview():
+        p = get_profile()
+        ct = cab_type_ref[0]
+        prefix = (
+            f"SUBWOOFER DUAL 10\" — {p.subwoofer_driver}" if ct == "sub"
+            else f"CANAL CENTRAL C-100 — {p.center_driver}" if ct == "cen"
+            else f"ATMOS A-100 — {p.satellite_driver}" if ct == "atm"
+            else f"SATÉLITE S-165 — {p.satellite_driver}"
+        )
         views = _gen_ortho()
-        svg = svg_from_ortho(views, "PREVIEW — VISTAS ORTOGRÁFICAS", style=style)
+        svg = svg_from_ortho(views, f"PREVIEW — VISTAS ORTOGRÁFICAS | {prefix}", style=style)
         if preview[0] is not None:
             ui.run_javascript("window._savedViewer = configureViewer ? {scale: configureViewer.scale, panX: configureViewer.panX, panY: configureViewer.panY} : null; var el = document.getElementById('svg-conf-preview'); if(el) el.style.visibility='hidden';")
             preview[0].clear()
@@ -1545,7 +2480,7 @@ def _tab_vistas(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
                         var el = document.getElementById('svg-conf-preview'); if(el) el.style.visibility='visible';
                     }, 50);
                 } else { var el = document.getElementById('svg-conf-preview'); if(el) el.style.visibility='visible'; }
-            """)
+            """ + _PREVIEW_RESELECT_JS)
 
     def _on_text_action_vistas(data: str):
         if not data:
@@ -1555,21 +2490,30 @@ def _tab_vistas(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
             msg = json.loads(data)
             tid = msg.get("tid", "")
             action = msg.get("action", "")
+            prop = msg.get("prop", "")
             overrides = style.text_overrides
             if tid not in overrides:
                 overrides[tid] = {}
             if action == "resize":
                 new_fs = float(msg.get("font_size", 7))
                 overrides[tid]["font_size"] = new_fs
+                if prop and hasattr(style, prop):
+                    setattr(style, prop, new_fs)
                 ui.notify(f"Fonte '{tid}': {new_fs:.2f}pt", type="positive", timeout=1500)
                 _update_preview()
             elif action == "move":
-                overrides[tid]["dx"] = overrides[tid].get("dx", 0) + float(msg.get("dx", 0))
-                overrides[tid]["dy"] = overrides[tid].get("dy", 0) + float(msg.get("dy", 0))
+                if "x" in msg and "y" in msg:
+                    overrides[tid]["x"] = float(msg.get("x", 0))
+                    overrides[tid]["y"] = float(msg.get("y", 0))
+                else:
+                    overrides[tid]["dx"] = overrides[tid].get("dx", 0) + float(msg.get("dx", 0))
+                    overrides[tid]["dy"] = overrides[tid].get("dy", 0) + float(msg.get("dy", 0))
                 ui.notify(f"Texto '{tid}' movido", type="positive", timeout=1500)
                 _update_preview()
         except Exception as e:
-            print(f"[text-vistas] erro: {e}")
+            log.error("[text-vistas] erro: %s", e, exc_info=True)
+    if tab_handlers is not None:
+        tab_handlers["Vistas"] = _on_text_action_vistas
 
     def _toggle_text_mode_vistas():
         text_mode[0] = not text_mode[0]
@@ -1579,19 +2523,25 @@ def _tab_vistas(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
     action_reg["texto"] = _toggle_text_mode_vistas
 
     def _save():
-        p = p_ref[0]
-        p.ortho_style = OrthoStyle(**asdict(style))
-        name = current_profile_name or "default"
-        save_profile(p, profile_path(name))
-        ui.notify("Estilo salvo no perfil!", type="positive")
+        _persist_style(p_ref[0], style, "ortho_style", "Vistas")
 
     def _export_svg():
+        ct = cab_type_ref[0]
         views = _gen_ortho()
-        out = OUTPUT_DIR / "exportado" / "vistas_ortograficas_configurada.svg"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        svg = svg_from_ortho(views, "EXPORTADO — VISTAS ORTOGRÁFICAS", style=style)
-        out.write_text(svg, encoding="utf-8")
-        ui.notify("SVG exportado", type="positive")
+        svg = svg_from_ortho(views, f"EXPORTADO — VISTAS ORTOGRÁFICAS | {_get_title_prefix(ct)}", style=style)
+        _write_export(svg, "svg", OUTPUT_DIR / "exportado" / f"{ct}_vistas_ortograficas_configurada.svg", "SVG")
+
+    def _export_png():
+        ct = cab_type_ref[0]
+        views = _gen_ortho()
+        svg = svg_from_ortho(views, f"EXPORTADO — VISTAS ORTOGRÁFICAS | {_get_title_prefix(ct)}", style=style)
+        _write_export(svg, "png", OUTPUT_DIR / "exportado" / f"{ct}_vistas_ortograficas_configurada.png", "PNG")
+
+    def _export_pdf():
+        ct = cab_type_ref[0]
+        views = _gen_ortho()
+        svg = svg_from_ortho(views, f"EXPORTADO — VISTAS ORTOGRÁFICAS | {_get_title_prefix(ct)}", style=style)
+        _write_export(svg, "pdf", OUTPUT_DIR / "exportado" / f"{ct}_vistas_ortograficas_configurada.pdf", "PDF")
 
     _cfg_dialog = [None]
 
@@ -1620,17 +2570,24 @@ def _tab_vistas(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
                         .on("change", lambda e: setattr(style, "show_notes", e.value) or _update_preview())
                 with ui.expansion("Texto (data-text-id)", icon="text_fields", group="config").classes("w-full"):
                     ov = style.text_overrides
-                    def _fs_input(tid, label, default_fs):
-                        cur = ov.get(tid, {}).get("font_size", default_fs)
-                        def _on_change(e, _tid=tid, _default=default_fs):
-                            if _tid not in ov:
-                                ov[_tid] = {}
-                            ov[_tid]["font_size"] = float(e.value)
-                            _update_preview()
-                        ui.input(label, value=str(cur)).props("outlined dense type=number step=0.5 min=2 max=48") \
-                            .on("blur", _on_change)
-                    _fs_input("title", "Título (pt)", 6)
-                    _fs_input("view_label_front", "View Label (pt)", 9)
+                    def _text_config(tid, prop_name, label, default_fs):
+                        with ui.card().props("flat bordered dense").classes("w-full q-pa-xs q-mb-xs"):
+                            ui.label(label).classes("text-xs font-bold")
+                            cur_fs = getattr(style, prop_name, default_fs)
+                            def _on_fs(e, _tid=tid, _prop=prop_name):
+                                val = float(e.value)
+                                if hasattr(style, _prop):
+                                    setattr(style, _prop, val)
+                                if _tid not in ov:
+                                    ov[_tid] = {}
+                                ov[_tid]["font_size"] = val
+                                _update_preview()
+                            ui.input("Tamanho (pt)", value=str(cur_fs)).props("outlined dense type=number step=0.5 min=2 max=48") \
+                                .on("blur", _on_fs)
+                    _text_config("title", "font_size_title", "Título Principal", 6)
+                    _text_config("view_label", "font_size_view_label", "Labels de Vistas", 9)
+                    _text_config("info", "font_size_info", "Informações / Notas (Preto)", 7)
+                    _text_config("dimension", "font_size_dim", "Cotas / Valores (Vermelho)", 9)
         d.open()
 
     def _reset_defaults():
@@ -1639,11 +2596,26 @@ def _tab_vistas(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
             setattr(style, k, getattr(defaults, k))
         _update_preview()
 
+    def _load_from_profile():
+        p = p_ref[0]
+        for k in OrthoStyle.__dataclass_fields__:
+            setattr(style, k, getattr(p.ortho_style, k))
+        _update_preview()
+        ui.notify("Estilo carregado do perfil!", type="info")
+
+    def _restore_defaults_save():
+        _reset_defaults()
+        _save()
+
     action_reg["config"] = _open_config
     action_reg["preview"] = _update_preview
     action_reg["perfil"] = _save
     action_reg["reset"] = _reset_defaults
     action_reg["svg"] = _export_svg
+    action_reg["png"] = _export_png
+    action_reg["pdf"] = _export_pdf
+    action_reg["restore_profile"] = _load_from_profile
+    action_reg["restore_defaults"] = _restore_defaults_save
     if preview_updaters is not None:
         preview_updaters.append(_update_preview)
 
@@ -1652,6 +2624,8 @@ def _tab_vistas(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
     _text_action_handlers[client_id] = _on_text_action_vistas
 
     def _process_queue_vistas():
+        if _text_action_handlers.get(client_id) is not _on_text_action_vistas:
+            return
         for item in _text_action_queue.pop(client_id, []):
             _on_text_action_vistas(item)
     ui.timer(0.1, _process_queue_vistas)
@@ -1663,7 +2637,7 @@ def _tab_vistas(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
     _update_preview()
 
 
-def _tab_cortes(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
+def _tab_cortes(style, p_ref, action_reg, cab_type_ref, preview_updaters=None, tab_handlers=None):
     from drawings.config import SectionStyle, FONT_CHOICES, PAGE_DIMENSIONS
     from exporters.svg import svg_from_section
     from drawings.sections import generate_satellite_sections, generate_subwoofer_sections
@@ -1675,32 +2649,56 @@ def _tab_cortes(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
         if cab_type_ref[0] == "sub":
             sub_specs = build_subwoofer_spec(p)
             return generate_subwoofer_sections(sub_specs, p.subwoofer_driver)
+        elif cab_type_ref[0] == "cen":
+            from config.profile import build_center_spec
+            from drawings.sections import generate_center_sections
+            spec = build_center_spec(p)
+            return generate_center_sections(spec, p.center_driver)
+        elif cab_type_ref[0] == "atm":
+            from config.profile import build_atmos_spec
+            spec = build_atmos_spec(p)
+            return generate_satellite_sections(spec, p.satellite_driver)
         else:
             specs = build_satellite_spec(p)
             return generate_satellite_sections(specs, p.satellite_driver)
 
     def _update_preview():
+        p = get_profile()
+        ct = cab_type_ref[0]
+        prefix = (
+            f"SUBWOOFER DUAL 10\" — {p.subwoofer_driver}" if ct == "sub"
+            else f"CANAL CENTRAL C-100 — {p.center_driver}" if ct == "cen"
+            else f"ATMOS A-100 — {p.satellite_driver}" if ct == "atm"
+            else f"SATÉLITE S-165 — {p.satellite_driver}"
+        )
         sections = _gen_sections()
-        svg = svg_from_section(sections, "PREVIEW — CORTES", style=style)
+        svg = svg_from_section(sections, f"PREVIEW — CORTES | {prefix}", style=style)
         if preview[0] is not None:
             preview[0].clear()
             with preview[0]:
                 ui.html(_preview_svg_with_zoom(svg, text_mode=text_mode[0]))
+            ui.run_javascript(_PREVIEW_RESELECT_JS)
 
     def _save():
-        p = p_ref[0]
-        p.section_style = SectionStyle(**asdict(style))
-        name = current_profile_name or "default"
-        save_profile(p, profile_path(name))
-        ui.notify("Estilo salvo no perfil!", type="positive")
+        _persist_style(p_ref[0], style, "section_style", "Cortes")
 
     def _export_svg():
+        ct = cab_type_ref[0]
         sections = _gen_sections()
-        out = OUTPUT_DIR / "exportado" / "cortes_configurados.svg"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        svg = svg_from_section(sections, "EXPORTADO — CORTES", style=style)
-        out.write_text(svg, encoding="utf-8")
-        ui.notify("SVG exportado", type="positive")
+        svg = svg_from_section(sections, f"EXPORTADO — CORTES | {_get_title_prefix(ct)}", style=style)
+        _write_export(svg, "svg", OUTPUT_DIR / "exportado" / f"{ct}_cortes_configurados.svg", "SVG")
+
+    def _export_png():
+        ct = cab_type_ref[0]
+        sections = _gen_sections()
+        svg = svg_from_section(sections, f"EXPORTADO — CORTES | {_get_title_prefix(ct)}", style=style)
+        _write_export(svg, "png", OUTPUT_DIR / "exportado" / f"{ct}_cortes_configurados.png", "PNG")
+
+    def _export_pdf():
+        ct = cab_type_ref[0]
+        sections = _gen_sections()
+        svg = svg_from_section(sections, f"EXPORTADO — CORTES | {_get_title_prefix(ct)}", style=style)
+        _write_export(svg, "pdf", OUTPUT_DIR / "exportado" / f"{ct}_cortes_configurados.pdf", "PDF")
 
     _cfg_dialog = [None]
 
@@ -1750,11 +2748,26 @@ def _tab_cortes(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
             setattr(style, k, getattr(defaults, k))
         _update_preview()
 
+    def _load_from_profile():
+        p = p_ref[0]
+        for k in OrthoStyle.__dataclass_fields__:
+            setattr(style, k, getattr(p.brace_style, k))
+        _update_preview()
+        ui.notify("Estilo carregado do perfil!", type="info")
+
+    def _restore_defaults_save():
+        _reset_defaults()
+        _save()
+
     action_reg["config"] = _open_config
     action_reg["preview"] = _update_preview
     action_reg["perfil"] = _save
     action_reg["reset"] = _reset_defaults
     action_reg["svg"] = _export_svg
+    action_reg["png"] = _export_png
+    action_reg["pdf"] = _export_pdf
+    action_reg["restore_profile"] = _load_from_profile
+    action_reg["restore_defaults"] = _restore_defaults_save
     if preview_updaters is not None:
         preview_updaters.append(_update_preview)
 
@@ -1766,19 +2779,28 @@ def _tab_cortes(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
             msg = json.loads(data)
             tid = msg.get("tid", "")
             action = msg.get("action", "")
+            prop = msg.get("prop", "")
             overrides = style.text_overrides
             if tid not in overrides:
                 overrides[tid] = {}
             if action == "resize":
                 new_fs = float(msg.get("font_size", 7))
                 overrides[tid]["font_size"] = new_fs
+                if prop and hasattr(style, prop):
+                    setattr(style, prop, new_fs)
                 _update_preview()
             elif action == "move":
-                overrides[tid]["dx"] = overrides[tid].get("dx", 0) + float(msg.get("dx", 0))
-                overrides[tid]["dy"] = overrides[tid].get("dy", 0) + float(msg.get("dy", 0))
+                if "x" in msg and "y" in msg:
+                    overrides[tid]["x"] = float(msg.get("x", 0))
+                    overrides[tid]["y"] = float(msg.get("y", 0))
+                else:
+                    overrides[tid]["dx"] = overrides[tid].get("dx", 0) + float(msg.get("dx", 0))
+                    overrides[tid]["dy"] = overrides[tid].get("dy", 0) + float(msg.get("dy", 0))
                 _update_preview()
         except Exception as e:
-            print(f"[text-cortes] erro: {e}")
+            log.error("[text-cortes] erro: %s", e, exc_info=True)
+    if tab_handlers is not None:
+        tab_handlers["Cortes"] = _on_text_action_cortes
 
     def _toggle_text_mode_cortes():
         text_mode[0] = not text_mode[0]
@@ -1791,6 +2813,8 @@ def _tab_cortes(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
     _text_action_handlers[client_id] = _on_text_action_cortes
 
     def _process_queue_cortes():
+        if _text_action_handlers.get(client_id) is not _on_text_action_cortes:
+            return
         for item in _text_action_queue.pop(client_id, []):
             _on_text_action_cortes(item)
     ui.timer(0.1, _process_queue_cortes)
@@ -1803,7 +2827,7 @@ def _tab_cortes(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
     _update_preview()
 
 
-def _tab_explodida(style, p_ref, action_reg, cab_type_ref, preview_updaters=None):
+def _tab_explodida(style, p_ref, action_reg, cab_type_ref, preview_updaters=None, tab_handlers=None):
     from drawings.config import ExplodedStyle, FONT_CHOICES, PAGE_DIMENSIONS
     from exporters.svg import svg_from_exploded
     from drawings.exploded import generate_satellite_exploded, generate_subwoofer_exploded
@@ -1815,32 +2839,56 @@ def _tab_explodida(style, p_ref, action_reg, cab_type_ref, preview_updaters=None
         if cab_type_ref[0] == "sub":
             sub_specs = build_subwoofer_spec(p)
             return generate_subwoofer_exploded(sub_specs)
+        elif cab_type_ref[0] == "cen":
+            from config.profile import build_center_spec
+            from drawings.exploded import generate_center_exploded
+            spec = build_center_spec(p)
+            return generate_center_exploded(spec)
+        elif cab_type_ref[0] == "atm":
+            from config.profile import build_atmos_spec
+            spec = build_atmos_spec(p)
+            return generate_satellite_exploded(spec)
         else:
             specs = build_satellite_spec(p)
             return generate_satellite_exploded(specs)
 
     def _update_preview():
+        p = get_profile()
+        ct = cab_type_ref[0]
+        prefix = (
+            f"SUBWOOFER DUAL 10\" — {p.subwoofer_driver}" if ct == "sub"
+            else f"CANAL CENTRAL C-100 — {p.center_driver}" if ct == "cen"
+            else f"ATMOS A-100 — {p.satellite_driver}" if ct == "atm"
+            else f"SATÉLITE S-165 — {p.satellite_driver}"
+        )
         ev = _gen_exploded()
-        svg = svg_from_exploded(ev, "PREVIEW — VISTA EXPLODIDA", style=style)
+        svg = svg_from_exploded(ev, f"PREVIEW — VISTA EXPLODIDA | {prefix}", style=style)
         if preview[0] is not None:
             preview[0].clear()
             with preview[0]:
                 ui.html(_preview_svg_with_zoom(svg, text_mode=text_mode[0]))
+            ui.run_javascript(_PREVIEW_RESELECT_JS)
 
     def _save():
-        p = p_ref[0]
-        p.exploded_style = ExplodedStyle(**asdict(style))
-        name = current_profile_name or "default"
-        save_profile(p, profile_path(name))
-        ui.notify("Estilo salvo no perfil!", type="positive")
+        _persist_style(p_ref[0], style, "exploded_style", "Explodida")
 
     def _export_svg():
+        ct = cab_type_ref[0]
         ev = _gen_exploded()
-        out = OUTPUT_DIR / "exportado" / "vista_explodida_configurada.svg"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        svg = svg_from_exploded(ev, "EXPORTADO — VISTA EXPLODIDA", style=style)
-        out.write_text(svg, encoding="utf-8")
-        ui.notify("SVG exportado", type="positive")
+        svg = svg_from_exploded(ev, f"EXPORTADO — VISTA EXPLODIDA | {_get_title_prefix(ct)}", style=style)
+        _write_export(svg, "svg", OUTPUT_DIR / "exportado" / f"{ct}_vista_explodida_configurada.svg", "SVG")
+
+    def _export_png():
+        ct = cab_type_ref[0]
+        ev = _gen_exploded()
+        svg = svg_from_exploded(ev, f"EXPORTADO — VISTA EXPLODIDA | {_get_title_prefix(ct)}", style=style)
+        _write_export(svg, "png", OUTPUT_DIR / "exportado" / f"{ct}_vista_explodida_configurada.png", "PNG")
+
+    def _export_pdf():
+        ct = cab_type_ref[0]
+        ev = _gen_exploded()
+        svg = svg_from_exploded(ev, f"EXPORTADO — VISTA EXPLODIDA | {_get_title_prefix(ct)}", style=style)
+        _write_export(svg, "pdf", OUTPUT_DIR / "exportado" / f"{ct}_vista_explodida_configurada.pdf", "PDF")
 
     _cfg_dialog = [None]
 
@@ -1884,11 +2932,26 @@ def _tab_explodida(style, p_ref, action_reg, cab_type_ref, preview_updaters=None
             setattr(style, k, getattr(defaults, k))
         _update_preview()
 
+    def _load_from_profile():
+        p = p_ref[0]
+        for k in ExplodedStyle.__dataclass_fields__:
+            setattr(style, k, getattr(p.exploded_style, k))
+        _update_preview()
+        ui.notify("Estilo carregado do perfil!", type="info")
+
+    def _restore_defaults_save():
+        _reset_defaults()
+        _save()
+
     action_reg["config"] = _open_config
     action_reg["preview"] = _update_preview
     action_reg["perfil"] = _save
     action_reg["reset"] = _reset_defaults
     action_reg["svg"] = _export_svg
+    action_reg["png"] = _export_png
+    action_reg["pdf"] = _export_pdf
+    action_reg["restore_profile"] = _load_from_profile
+    action_reg["restore_defaults"] = _restore_defaults_save
     if preview_updaters is not None:
         preview_updaters.append(_update_preview)
 
@@ -1900,19 +2963,28 @@ def _tab_explodida(style, p_ref, action_reg, cab_type_ref, preview_updaters=None
             msg = json.loads(data)
             tid = msg.get("tid", "")
             action = msg.get("action", "")
+            prop = msg.get("prop", "")
             overrides = style.text_overrides
             if tid not in overrides:
                 overrides[tid] = {}
             if action == "resize":
                 new_fs = float(msg.get("font_size", 7))
                 overrides[tid]["font_size"] = new_fs
+                if prop and hasattr(style, prop):
+                    setattr(style, prop, new_fs)
                 _update_preview()
             elif action == "move":
-                overrides[tid]["dx"] = overrides[tid].get("dx", 0) + float(msg.get("dx", 0))
-                overrides[tid]["dy"] = overrides[tid].get("dy", 0) + float(msg.get("dy", 0))
+                if "x" in msg and "y" in msg:
+                    overrides[tid]["x"] = float(msg.get("x", 0))
+                    overrides[tid]["y"] = float(msg.get("y", 0))
+                else:
+                    overrides[tid]["dx"] = overrides[tid].get("dx", 0) + float(msg.get("dx", 0))
+                    overrides[tid]["dy"] = overrides[tid].get("dy", 0) + float(msg.get("dy", 0))
                 _update_preview()
         except Exception as e:
-            print(f"[text-explodida] erro: {e}")
+            log.error("[text-explodida] erro: %s", e, exc_info=True)
+    if tab_handlers is not None:
+        tab_handlers["Explodida"] = _on_text_action_explodida
 
     def _toggle_text_mode_explodida():
         text_mode[0] = not text_mode[0]
@@ -1925,12 +2997,374 @@ def _tab_explodida(style, p_ref, action_reg, cab_type_ref, preview_updaters=None
     _text_action_handlers[client_id] = _on_text_action_explodida
 
     def _process_queue_explodida():
+        if _text_action_handlers.get(client_id) is not _on_text_action_explodida:
+            return
         for item in _text_action_queue.pop(client_id, []):
             _on_text_action_explodida(item)
     ui.timer(0.1, _process_queue_explodida)
 
     with ui.column().classes("w-full flex-1 gap-3"):
         ui.label("Preview Vista Explodida").classes("text-xs text-gray-400")
+        with ui.card().props("flat bordered no-padding").classes("w-full flex-1 overflow-auto").style("min-height: 500px"):
+            preview[0] = ui.column()
+
+    _update_preview()
+
+
+def _tab_frontal(style, p_ref, action_reg, cab_type_ref, preview_updaters=None, tab_handlers=None):
+    from drawings.config import OrthoStyle, FONT_CHOICES, PAGE_DIMENSIONS
+    from exporters.svg import svg_from_ortho
+    from drawings.front_panel import generate_satellite_front_panel, generate_subwoofer_front_panel, generate_center_front_panel
+    from drawings.orthographic import OrthoView
+    from config.profile import build_center_spec, build_atmos_spec
+    preview = [None]
+    text_mode = [False]
+
+    def _gen_view():
+        p = get_profile()
+        if cab_type_ref[0] == "sub":
+            spec = build_subwoofer_spec(p)
+            view = generate_subwoofer_front_panel(spec)
+        elif cab_type_ref[0] == "cen":
+            spec = build_center_spec(p)
+            view = generate_center_front_panel(spec, p.center_driver)
+        elif cab_type_ref[0] == "atm":
+            spec = build_atmos_spec(p)
+            view = generate_satellite_front_panel(spec, p.satellite_driver)
+        else:
+            spec = build_satellite_spec(p)
+            view = generate_satellite_front_panel(spec, p.satellite_driver)
+        return {"front": view}
+
+    def _update_preview():
+        p = get_profile()
+        ct = cab_type_ref[0]
+        prefix = (
+            f"SUBWOOFER DUAL 10\" — {p.subwoofer_driver}" if ct == "sub"
+            else f"CANAL CENTRAL C-100 — {p.center_driver}" if ct == "cen"
+            else f"ATMOS A-100 — {p.satellite_driver}" if ct == "atm"
+            else f"SATÉLITE S-165 — {p.satellite_driver}"
+        )
+        views = _gen_view()
+        svg = svg_from_ortho(views, f"PREVIEW — PAINEL FRONTAL | {prefix}", style=style)
+        if preview[0] is not None:
+            ui.run_javascript("window._savedViewer = configureViewer ? {scale: configureViewer.scale, panX: configureViewer.panX, panY: configureViewer.panY} : null; var el = document.getElementById('svg-conf-preview'); if(el) el.style.visibility='hidden';")
+            preview[0].clear()
+            with preview[0]:
+                ui.html(_preview_svg_with_zoom(svg, text_mode=text_mode[0]))
+            ui.run_javascript("""
+                if (window._savedViewer) {
+                    setTimeout(function() {
+                        if (configureViewer) { configureViewer.scale = window._savedViewer.scale; configureViewer.panX = window._savedViewer.panX; configureViewer.panY = window._savedViewer.panY; confViewerUpdate(); }
+                        window._savedViewer = null;
+                        var el = document.getElementById('svg-conf-preview'); if(el) el.style.visibility='visible';
+                    }, 50);
+                } else { var el = document.getElementById('svg-conf-preview'); if(el) el.style.visibility='visible'; }
+            """ + _PREVIEW_RESELECT_JS)
+
+    def _on_text_action(data: str):
+        if not data:
+            return
+        try:
+            import json
+            msg = json.loads(data)
+            tid = msg.get("tid", "")
+            action = msg.get("action", "")
+            prop = msg.get("prop", "")
+            overrides = style.text_overrides
+            if tid not in overrides:
+                overrides[tid] = {}
+            if action == "resize":
+                new_fs = float(msg.get("font_size", 7))
+                overrides[tid]["font_size"] = new_fs
+                if prop and hasattr(style, prop):
+                    setattr(style, prop, new_fs)
+                _update_preview()
+            elif action == "move":
+                if "x" in msg and "y" in msg:
+                    overrides[tid]["x"] = float(msg.get("x", 0))
+                    overrides[tid]["y"] = float(msg.get("y", 0))
+                else:
+                    overrides[tid]["dx"] = overrides[tid].get("dx", 0) + float(msg.get("dx", 0))
+                    overrides[tid]["dy"] = overrides[tid].get("dy", 0) + float(msg.get("dy", 0))
+                _update_preview()
+        except Exception as e:
+            log.error("[text-frontal] erro: %s", e, exc_info=True)
+    if tab_handlers is not None:
+        tab_handlers["Frontal"] = _on_text_action
+
+    def _toggle_text_mode():
+        text_mode[0] = not text_mode[0]
+        val = "true" if text_mode[0] else "false"
+        ui.run_javascript(f"_setTextMode({val}); var tb = document.querySelector('.text-mode-btn'); if(tb) tb.classList.toggle('text-mode-active');")
+        _update_preview()
+    action_reg["texto"] = _toggle_text_mode
+
+    def _save():
+        _persist_style(p_ref[0], style, "frontal_style", "Frontal")
+
+    def _export_svg():
+        ct = cab_type_ref[0]
+        views = _gen_view()
+        svg = svg_from_ortho(views, f"EXPORTADO — PAINEL FRONTAL | {_get_title_prefix(ct)}", style=style)
+        _write_export(svg, "svg", OUTPUT_DIR / "exportado" / f"{ct}_painel_frontal_configurado.svg", "SVG")
+    def _export_png():
+        ct = cab_type_ref[0]
+        views = _gen_view()
+        svg = svg_from_ortho(views, f"EXPORTADO — PAINEL FRONTAL | {_get_title_prefix(ct)}", style=style)
+        _write_export(svg, "png", OUTPUT_DIR / "exportado" / f"{ct}_painel_frontal_configurado.png", "PNG")
+    def _export_pdf():
+        ct = cab_type_ref[0]
+        views = _gen_view()
+        svg = svg_from_ortho(views, f"EXPORTADO — PAINEL FRONTAL | {_get_title_prefix(ct)}", style=style)
+        _write_export(svg, "pdf", OUTPUT_DIR / "exportado" / f"{ct}_painel_frontal_configurado.pdf", "PDF")
+
+    _cfg_dialog = [None]
+    def _open_config():
+        d = ui.dialog()
+        _cfg_dialog[0] = d
+        with d, ui.card().props("flat bordered").classes("min-w-[400px] max-h-[80vh] overflow-y-auto"):
+            with ui.column().classes("w-full gap-4"):
+                with ui.expansion("Margem e Espaçamento", icon="space_bar", group="config").classes("w-full"):
+                    ui.input("Margem", value=str(style.margin)).props("outlined dense type=number step=1") \
+                        .on("blur", lambda e: setattr(style, "margin", float(e.value)) or _update_preview())
+                with ui.expansion("Texto", icon="text_fields", group="config").classes("w-full"):
+                    ov = style.text_overrides
+                    def _text_config(tid, prop_name, label, default_fs):
+                        cur_fs = getattr(style, prop_name, default_fs)
+                        def _on_fs(e, _tid=tid, _prop=prop_name):
+                            val = float(e.value)
+                            if hasattr(style, _prop):
+                                setattr(style, _prop, val)
+                            if _tid not in ov:
+                                ov[_tid] = {}
+                            ov[_tid]["font_size"] = val
+                            _update_preview()
+                        ui.input(label, value=str(cur_fs)).props("outlined dense type=number step=0.5 min=2 max=48") \
+                            .on("blur", _on_fs)
+                    _text_config("title", "font_size_title", "Título Principal", 6)
+                    _text_config("view_label", "font_size_view_label", "Labels", 9)
+                    _text_config("info", "font_size_info", "Informações (Preto)", 7)
+                    _text_config("dimension", "font_size_dim", "Cotas (Vermelho)", 9)
+        d.open()
+
+    def _reset_defaults():
+        defaults = OrthoStyle()
+        for k in OrthoStyle.__dataclass_fields__:
+            setattr(style, k, getattr(defaults, k))
+        _update_preview()
+
+    def _load_from_profile():
+        p = p_ref[0]
+        for k in OrthoStyle.__dataclass_fields__:
+            setattr(style, k, getattr(p.ortho_style, k))
+        _update_preview()
+        ui.notify("Estilo carregado do perfil!", type="info")
+
+    def _restore_defaults_save():
+        _reset_defaults()
+        _save()
+
+    action_reg["config"] = _open_config
+    action_reg["preview"] = _update_preview
+    action_reg["perfil"] = _save
+    action_reg["reset"] = _reset_defaults
+    action_reg["svg"] = _export_svg
+    action_reg["png"] = _export_png
+    action_reg["pdf"] = _export_pdf
+    action_reg["restore_profile"] = _load_from_profile
+    action_reg["restore_defaults"] = _restore_defaults_save
+    if preview_updaters is not None:
+        preview_updaters.append(_update_preview)
+
+    client_id = ui.context.client.id
+    _text_action_handlers[client_id] = _on_text_action
+    def _process_queue():
+        if _text_action_handlers.get(client_id) is not _on_text_action:
+            return
+        for item in _text_action_queue.pop(client_id, []):
+            _on_text_action(item)
+    ui.timer(0.1, _process_queue)
+
+    with ui.column().classes("w-full flex-1 gap-3"):
+        with ui.card().props("flat bordered no-padding").classes("w-full flex-1 overflow-auto").style("min-height: 500px"):
+            preview[0] = ui.column()
+
+    _update_preview()
+
+
+def _tab_travamento(style, p_ref, action_reg, cab_type_ref, preview_updaters=None, tab_handlers=None):
+    from drawings.config import OrthoStyle, FONT_CHOICES, PAGE_DIMENSIONS
+    from exporters.svg import svg_from_ortho
+    from drawings.brace_detail import generate_satellite_brace, generate_subwoofer_brace
+    from drawings.orthographic import OrthoView
+    preview = [None]
+    text_mode = [False]
+
+    def _gen_view():
+        p = get_profile()
+        if cab_type_ref[0] == "sub":
+            spec = build_subwoofer_spec(p)
+            view = generate_subwoofer_brace(spec)
+        elif cab_type_ref[0] in ("cen", "atm"):
+            view = OrthoView("Sem travessa estrutural", 400, 200)
+            view.text(200, 100, "Esta topologia / tipo de caixa não possui travessa estrutural.", text_anchor="middle", font_size=10, fill="#666")
+        else:
+            spec = build_satellite_spec(p)
+            view = generate_satellite_brace(spec)
+        return {"front": view}
+
+    def _update_preview():
+        p = get_profile()
+        ct = cab_type_ref[0]
+        prefix = (
+            f"SUBWOOFER DUAL 10\" — {p.subwoofer_driver}" if ct == "sub"
+            else f"CANAL CENTRAL C-100 — {p.center_driver}" if ct == "cen"
+            else f"ATMOS A-100 — {p.satellite_driver}" if ct == "atm"
+            else f"SATÉLITE S-165 — {p.satellite_driver}"
+        )
+        views = _gen_view()
+        svg = svg_from_ortho(views, f"PREVIEW — TRAVAMENTO ESTRUTURAL | {prefix}", style=style)
+        if preview[0] is not None:
+            ui.run_javascript("window._savedViewer = configureViewer ? {scale: configureViewer.scale, panX: configureViewer.panX, panY: configureViewer.panY} : null; var el = document.getElementById('svg-conf-preview'); if(el) el.style.visibility='hidden';")
+            preview[0].clear()
+            with preview[0]:
+                ui.html(_preview_svg_with_zoom(svg, text_mode=text_mode[0]))
+            ui.run_javascript("""
+                if (window._savedViewer) {
+                    setTimeout(function() {
+                        if (configureViewer) { configureViewer.scale = window._savedViewer.scale; configureViewer.panX = window._savedViewer.panX; configureViewer.panY = window._savedViewer.panY; confViewerUpdate(); }
+                        window._savedViewer = null;
+                        var el = document.getElementById('svg-conf-preview'); if(el) el.style.visibility='visible';
+                    }, 50);
+                } else { var el = document.getElementById('svg-conf-preview'); if(el) el.style.visibility='visible'; }
+            """ + _PREVIEW_RESELECT_JS)
+
+    def _on_text_action(data: str):
+        if not data:
+            return
+        try:
+            import json
+            msg = json.loads(data)
+            tid = msg.get("tid", "")
+            action = msg.get("action", "")
+            prop = msg.get("prop", "")
+            overrides = style.text_overrides
+            if tid not in overrides:
+                overrides[tid] = {}
+            if action == "resize":
+                new_fs = float(msg.get("font_size", 7))
+                overrides[tid]["font_size"] = new_fs
+                if prop and hasattr(style, prop):
+                    setattr(style, prop, new_fs)
+                _update_preview()
+            elif action == "move":
+                if "x" in msg and "y" in msg:
+                    overrides[tid]["x"] = float(msg.get("x", 0))
+                    overrides[tid]["y"] = float(msg.get("y", 0))
+                else:
+                    overrides[tid]["dx"] = overrides[tid].get("dx", 0) + float(msg.get("dx", 0))
+                    overrides[tid]["dy"] = overrides[tid].get("dy", 0) + float(msg.get("dy", 0))
+                _update_preview()
+        except Exception as e:
+            log.error("[text-travamento] erro: %s", e, exc_info=True)
+    if tab_handlers is not None:
+        tab_handlers["Travamento"] = _on_text_action
+
+    def _toggle_text_mode():
+        text_mode[0] = not text_mode[0]
+        val = "true" if text_mode[0] else "false"
+        ui.run_javascript(f"_setTextMode({val}); var tb = document.querySelector('.text-mode-btn'); if(tb) tb.classList.toggle('text-mode-active');")
+        _update_preview()
+    action_reg["texto"] = _toggle_text_mode
+
+    def _save():
+        _persist_style(p_ref[0], style, "brace_style", "Travamento")
+
+    def _export_svg():
+        ct = cab_type_ref[0]
+        views = _gen_view()
+        svg = svg_from_ortho(views, f"EXPORTADO — TRAVAMENTO ESTRUTURAL | {_get_title_prefix(ct)}", style=style)
+        _write_export(svg, "svg", OUTPUT_DIR / "exportado" / f"{ct}_travamento_configurado.svg", "SVG")
+    def _export_png():
+        ct = cab_type_ref[0]
+        views = _gen_view()
+        svg = svg_from_ortho(views, f"EXPORTADO — TRAVAMENTO ESTRUTURAL | {_get_title_prefix(ct)}", style=style)
+        _write_export(svg, "png", OUTPUT_DIR / "exportado" / f"{ct}_travamento_configurado.png", "PNG")
+    def _export_pdf():
+        ct = cab_type_ref[0]
+        views = _gen_view()
+        svg = svg_from_ortho(views, f"EXPORTADO — TRAVAMENTO ESTRUTURAL | {_get_title_prefix(ct)}", style=style)
+        _write_export(svg, "pdf", OUTPUT_DIR / "exportado" / f"{ct}_travamento_configurado.pdf", "PDF")
+
+    _cfg_dialog = [None]
+    def _open_config():
+        d = ui.dialog()
+        _cfg_dialog[0] = d
+        with d, ui.card().props("flat bordered").classes("min-w-[400px] max-h-[80vh] overflow-y-auto"):
+            with ui.column().classes("w-full gap-4"):
+                with ui.expansion("Margem e Espaçamento", icon="space_bar", group="config").classes("w-full"):
+                    ui.input("Margem", value=str(style.margin)).props("outlined dense type=number step=1") \
+                        .on("blur", lambda e: setattr(style, "margin", float(e.value)) or _update_preview())
+                with ui.expansion("Texto", icon="text_fields", group="config").classes("w-full"):
+                    ov = style.text_overrides
+                    def _text_config(tid, prop_name, label, default_fs):
+                        cur_fs = getattr(style, prop_name, default_fs)
+                        def _on_fs(e, _tid=tid, _prop=prop_name):
+                            val = float(e.value)
+                            if hasattr(style, _prop):
+                                setattr(style, _prop, val)
+                            if _tid not in ov:
+                                ov[_tid] = {}
+                            ov[_tid]["font_size"] = val
+                            _update_preview()
+                        ui.input(label, value=str(cur_fs)).props("outlined dense type=number step=0.5 min=2 max=48") \
+                            .on("blur", _on_fs)
+                    _text_config("title", "font_size_title", "Título Principal", 6)
+                    _text_config("view_label", "font_size_view_label", "Labels", 9)
+                    _text_config("info", "font_size_info", "Informações (Preto)", 7)
+                    _text_config("dimension", "font_size_dim", "Cotas (Vermelho)", 9)
+        d.open()
+
+    def _reset_defaults():
+        defaults = OrthoStyle()
+        for k in OrthoStyle.__dataclass_fields__:
+            setattr(style, k, getattr(defaults, k))
+        _update_preview()
+
+    def _load_from_profile():
+        p = p_ref[0]
+        for k in OrthoStyle.__dataclass_fields__:
+            setattr(style, k, getattr(p.ortho_style, k))
+        _update_preview()
+        ui.notify("Estilo carregado do perfil!", type="info")
+
+    def _restore_defaults_save():
+        _reset_defaults()
+        _save()
+
+    action_reg["config"] = _open_config
+    action_reg["preview"] = _update_preview
+    action_reg["perfil"] = _save
+    action_reg["reset"] = _reset_defaults
+    action_reg["svg"] = _export_svg
+    action_reg["png"] = _export_png
+    action_reg["pdf"] = _export_pdf
+    action_reg["restore_profile"] = _load_from_profile
+    action_reg["restore_defaults"] = _restore_defaults_save
+    if preview_updaters is not None:
+        preview_updaters.append(_update_preview)
+
+    client_id = ui.context.client.id
+    _text_action_handlers[client_id] = _on_text_action
+    def _process_queue():
+        if _text_action_handlers.get(client_id) is not _on_text_action:
+            return
+        for item in _text_action_queue.pop(client_id, []):
+            _on_text_action(item)
+    ui.timer(0.1, _process_queue)
+
+    with ui.column().classes("w-full flex-1 gap-3"):
         with ui.card().props("flat bordered no-padding").classes("w-full flex-1 overflow-auto").style("min-height: 500px"):
             preview[0] = ui.column()
 
@@ -1949,6 +3383,8 @@ def configure_page():
       .status-card { min-height: 58px !important; display: flex; align-items: center; padding-top: 16px !important; }
       .status-card.status-card-data { padding-top: 20px !important; }
       .status-card .q-card__section { display: flex; align-items: center; justify-content: center; }
+      [data-text-id] { cursor: pointer; }
+      [data-text-id]:hover { opacity: 0.8; }
     </style>""", shared=False)
     _header("AuroraCAD — Ajustar Desenho")
     from dataclasses import asdict
@@ -1956,7 +3392,7 @@ def configure_page():
         CutPlanStyle, OrthoStyle, SectionStyle, ExplodedStyle,
         COLOR_SCHEMES, PAGE_DIMENSIONS,
     )
-    from cut_plan.optimizer import optimize, plan_to_png, plan_to_pdf_visual
+    from cut_plan.optimizer import optimize, plan_to_png, plan_to_pdf_visual, plan_to_layout, apply_layout
     from models.satellite import SatelliteCabinet
     from models.subwoofer import SubwooferCabinet
     from config.profile import save_profile, profile_path
@@ -1969,16 +3405,88 @@ def configure_page():
     ortho_style = OrthoStyle(**asdict(p.ortho_style))
     section_style = SectionStyle(**asdict(p.section_style))
     exploded_style = ExplodedStyle(**asdict(p.exploded_style))
+    frontal_style = OrthoStyle(**asdict(p.frontal_style))
+    brace_style = OrthoStyle(**asdict(p.brace_style))
 
     plan = None
     plan_ref = [None]
     p_ref = [p]
-    cabinet_label = ["Satélite S-165"]
+
+    def _build_cab_labels() -> dict[str, str]:
+        """Opções do combobox 'Tipo' conforme a topologia ativa do perfil."""
+        from config.system_topology import get_topology
+        topo = get_topology((get_profile().topology or "2.1") or "2.1")
+        present = {pos.cab_type for pos in topo.positions}
+        labels: dict[str, str] = {}
+        if "satellite" in present:
+            labels["sat"] = "Satélite S-165"
+        if "subwoofer" in present:
+            labels["sub"] = "Subwoofer Dual 10"
+        if "center" in present:
+            labels["cen"] = "Canal Central C-100"
+        if "atmos" in present:
+            labels["atm"] = "Atmos A-100"
+        if len(present) >= 2:
+            labels["sistema"] = "Sistema Inteiro"
+        return labels
+
+    cab_labels = _build_cab_labels()
+    cabinet_label = [cab_labels.get("sat", "Satélite S-165")]
     cab_type_ref = ["sat"]
-    cab_labels = {"sat": "Satélite S-165", "sub": "Subwoofer Dual 10", "sistema": "Sistema Inteiro"}
     cab_select_ref = [None]
     _status_labels = {}
     _preview_updaters = []
+    _live_vol_lbl = [None]
+    _live_weight_lbl = [None]
+    _live_cost_lbl = [None]
+
+    def _update_live_stats():
+        try:
+            if _live_vol_lbl[0] is None:
+                return
+            from config.system_topology import get_topology
+            from config.profile import (
+                build_satellite_spec, build_subwoofer_spec,
+                build_center_spec, build_atmos_spec,
+            )
+            from models.satellite import SatelliteCabinet
+            from models.subwoofer import SubwooferCabinet
+            from models.center import CenterCabinet
+            from models.atmos import AtmosCabinet
+
+            p_curr = p_ref[0]
+            topo = get_topology((p_curr.topology or "2.1") or "2.1")
+            counts: dict[str, int] = {}
+            for pos in topo.positions:
+                counts[pos.cab_type] = counts.get(pos.cab_type, 0) + pos.qty
+
+            v = w = area = 0.0
+            if counts.get("satellite"):
+                sat = SatelliteCabinet(spec=build_satellite_spec(p_curr), name=p_curr.satellite_name, code=p_curr.satellite_code)
+                v += sat.internal_volume_liters * counts["satellite"]
+                w += sat.estimate_weight_kg() * counts["satellite"]
+                area += sat.total_mdf_area_m2 * counts["satellite"]
+            if counts.get("subwoofer"):
+                sub = SubwooferCabinet(spec=build_subwoofer_spec(p_curr), name=p_curr.subwoofer_name, code=p_curr.subwoofer_code)
+                v += sub.chamber_volume_liters * 2 * counts["subwoofer"]
+                w += sub.estimate_weight_kg() * counts["subwoofer"]
+                area += sub.total_mdf_area_m2 * counts["subwoofer"]
+            if counts.get("center"):
+                cen = CenterCabinet(spec=build_center_spec(p_curr), name=p_curr.center_name, code=p_curr.center_code)
+                v += cen.internal_volume_liters * counts["center"]
+                w += cen.estimate_weight_kg() * counts["center"]
+                area += cen.total_mdf_area_m2 * counts["center"]
+            if counts.get("atmos"):
+                atm = AtmosCabinet(spec=build_atmos_spec(p_curr), name=p_curr.atmos_name, code=p_curr.atmos_code)
+                v += atm.internal_volume_liters * counts["atmos"]
+                w += atm.estimate_weight_kg() * counts["atmos"]
+                area += atm.total_mdf_area_m2 * counts["atmos"]
+            cost = area * 180.0 + 800.0
+            _live_vol_lbl[0].set_text(f"Volume Total: {v:.1f} L")
+            _live_weight_lbl[0].set_text(f"Peso Total: {w:.1f} kg")
+            _live_cost_lbl[0].set_text(f"Custo Est.: R$ {cost:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
+        except Exception:
+            pass
 
     def _update_status_bar():
         p = plan_ref[0]
@@ -2013,20 +3521,44 @@ def configure_page():
             specs = build_subwoofer_spec(p)
             cab = SubwooferCabinet(spec=specs, name=p.subwoofer_name, code=p.subwoofer_code)
             plan = optimize(cab)
-        else:
+        elif cab_type == "cen":
             from models.center import CenterCabinet
             from config.profile import build_center_spec
+            specs = build_center_spec(p)
+            cab = CenterCabinet(spec=specs, name=p.center_name, code=p.center_code)
+            plan = optimize(cab)
+        elif cab_type == "atm":
+            from models.atmos import AtmosCabinet
+            from config.profile import build_atmos_spec
+            specs = build_atmos_spec(p)
+            cab = AtmosCabinet(spec=specs, name=p.atmos_name, code=p.atmos_code)
+            plan = optimize(cab)
+        else:
+            from models.center import CenterCabinet
+            from config.system_topology import get_topology
+            topo = get_topology((p.topology or "2.1") or "2.1")
+            present = {pos.cab_type for pos in topo.positions}
             sat1 = SatelliteCabinet(spec=build_satellite_spec(p), name=p.satellite_name, code=p.satellite_code)
             sat2 = SatelliteCabinet(spec=build_satellite_spec(p), name=p.satellite_name, code=p.satellite_code)
-            sub = SubwooferCabinet(spec=build_subwoofer_spec(p), name=p.subwoofer_name, code=p.subwoofer_code)
-            cen = CenterCabinet(spec=build_center_spec(p), name=p.center_name, code=p.center_code)
-            plan = optimize([sat1, sat2, sub, cen])
+            cabs = [sat1, sat2]
+            if "subwoofer" in present:
+                cabs.append(SubwooferCabinet(spec=build_subwoofer_spec(p), name=p.subwoofer_name, code=p.subwoofer_code))
+            if "center" in present:
+                from config.profile import build_center_spec
+                cabs.append(CenterCabinet(spec=build_center_spec(p), name=p.center_name, code=p.center_code))
+            if "atmos" in present:
+                from models.atmos import AtmosCabinet
+                from config.profile import build_atmos_spec
+                cabs.append(AtmosCabinet(spec=build_atmos_spec(p), name=p.atmos_name, code=p.atmos_code))
+            plan = optimize(cabs)
+        apply_layout(plan, p.cutplan_layout.get(cab_type))
         plan_ref[0] = plan
         _update_status_bar()
+        _update_live_stats()
 
     _gen_plan("sat")
 
-    actions = {"Corte": {}, "Vistas": {}, "Cortes": {}, "Explodida": {}}
+    actions = {"Corte": {}, "Vistas": {}, "Cortes": {}, "Explodida": {}, "Frontal": {}, "Travamento": {}}
     current_tab = ["Corte"]
 
     def _call(name):
@@ -2062,6 +3594,8 @@ def configure_page():
                 ("Vistas",    "visibility",   "Vistas ortográficas"),
                 ("Cortes",    "call_split",   "Cortes transversais"),
                 ("Explodida", "open_in_full", "Vista explodida"),
+                ("Frontal",   "crop_portrait", "Painel frontal"),
+                ("Travamento","grid_view",    "Travamento"),
             ]
             active_tab_ref = [current_tab[0]]
             manual_btn_ref = [None]
@@ -2070,8 +3604,16 @@ def configure_page():
             def _switch_tab(tab_name):
                 current_tab[0] = tab_name
                 active_tab_ref[0] = tab_name
+                # Atualiza o handler de texto imediatamente: a troca via set_value()
+                # NÃO dispara o evento 'change' de forma confiável no NiceGUI, então
+                # sem isto o handler ficaria preso na aba anterior (Corte) e o timer
+                # do Corte roubaria as ações de texto das demais abas.
+                try:
+                    _text_action_handlers[ui.context.client.id] = tab_handlers.get(tab_name)
+                except Exception:
+                    pass
                 tabs_with_manual = {"Corte"}
-                tabs_with_texto  = {"Corte", "Vistas", "Cortes", "Explodida"}
+                tabs_with_texto  = {"Corte", "Vistas", "Cortes", "Explodida", "Frontal", "Travamento"}
                 if manual_btn_ref[0]:
                     manual_btn_ref[0].set_visibility(tab_name in tabs_with_manual)
                 if texto_btn_ref[0]:
@@ -2082,7 +3624,7 @@ def configure_page():
                     if tab_name == "Corte":
                         cab_select_ref[0].options = all_opts
                     else:
-                        cab_select_ref[0].options = all_opts[:2]  # só Satélite + Subwoofer
+                        cab_select_ref[0].options = [v for k, v in cab_labels.items() if k != "sistema"]
                     if cab_select_ref[0].value not in cab_select_ref[0].options:
                         cab_select_ref[0].value = all_opts[0]
                     cab_select_ref[0].update()
@@ -2110,6 +3652,13 @@ def configure_page():
                     ui.icon(tab_icon, size="18px").classes("nav-icon")
                     ui.label(tab_label).classes("text-xs nav-label")
 
+            ui.separator().classes("q-my-md")
+            ui.label("Resumo em Tempo Real").classes("text-xs font-bold uppercase tracking-wider text-gray-500 q-px-sm q-mb-xs")
+            _live_vol_lbl[0] = ui.label("Volume Total: — L").classes("text-xs q-px-sm text-gray-400 font-medium")
+            _live_weight_lbl[0] = ui.label("Peso Total: — kg").classes("text-xs q-px-sm text-gray-400 font-medium")
+            _live_cost_lbl[0] = ui.label("Custo Est.: —").classes("text-xs q-px-sm text-gray-400 font-medium")
+            _update_live_stats()
+
         with ui.column().classes("flex-1 p-4 gap-3 overflow-hidden min-w-0"):
             # Toolbar compacta só com botões de ação + status
             with ui.row().classes("w-full items-end gap-2 flex-nowrap").props('id="configure-toolbar"'):
@@ -2130,6 +3679,19 @@ def configure_page():
                         ui.button("SALVAR", icon="save",
                                   on_click=lambda: _call("perfil")).props('flat color=black stack title="Salvar no perfil"')\
                             .classes("toolbar-btn")
+                        with ui.button("EXPORTAR", icon="download").props('flat color=black stack title="Exportar prancha"')\
+                            .classes("toolbar-btn"):
+                            with ui.menu():
+                                ui.menu_item("Exportar SVG", on_click=lambda: _call("svg"))
+                                ui.menu_item("Exportar PNG", on_click=lambda: _call("png"))
+                                ui.menu_item("Exportar PDF", on_click=lambda: _call("pdf"))
+                        with ui.button("RESTAURAR", icon="restore").props('flat color=black stack title="Restaurar estilo"')\
+                            .classes("toolbar-btn"):
+                            with ui.menu():
+                                ui.menu_item("Reverter para o salvo no perfil",
+                                             on_click=lambda: _call("restore_profile"))
+                                ui.menu_item("Restaurar padrões (geração automática)",
+                                             on_click=lambda: _call("restore_defaults"))
                         ui.button("ZOOM", icon="fit_screen",
                                   on_click=lambda: ui.run_javascript("confViewerReset()"))\
                             .props('flat color=black stack title="Resetar zoom"').classes("toolbar-btn")
@@ -2159,13 +3721,25 @@ def configure_page():
                                 ui.icon("lan", size="12px").classes("text-gray-400")
                                 ui.label("Topologia").classes("text-xs text-gray-400")
                             def _switch_topology(e):
+                                nonlocal cab_labels
                                 p = get_profile()
                                 p.topology = e.value
                                 topo = get_topology(e.value)
                                 p.drivers = {pos.name: pos.default_driver for pos in topo.positions}
                                 save_profile(p, profile_path(p.name) if p.name else profile_path("default"))
                                 ui.notify(f"Topologia alterada para {e.value}", type="positive")
-                                cab = cab_type_ref[0]
+                                cab_labels = _build_cab_labels()
+                                if cab_select_ref[0] is not None:
+                                    cab_select_ref[0].options = list(cab_labels.values())
+                                    if cabinet_label[0] not in cab_select_ref[0].options:
+                                        new_val = list(cab_labels.values())[0]
+                                        cab_select_ref[0].value = new_val
+                                        cab = {v: k for k, v in cab_labels.items()}[new_val]
+                                        cab_type_ref[0] = cab
+                                        cabinet_label[0] = new_val
+                                        _gen_plan(cab)
+                                    cab_select_ref[0].update()
+                                _render_topo_positions()
                                 for fn in _preview_updaters:
                                     fn()
                             topo_opts = {k: v for k, v in topology_choices()}
@@ -2198,15 +3772,68 @@ def configure_page():
                             _status_labels["util"] = ui.label("—").classes("text-xs font-bold text-black q-pl-xs")
                 _update_status_bar()
 
+            # ── Topology position mapping + timbre matching note ──
+            _topo_pos_ref = {}
+            with ui.row().classes("w-full gap-2 items-stretch flex-wrap").props('id="topology-mapping-row"'):
+                with ui.card().props("flat bordered dense").classes("flex-1 min-w-[300px] q-pa-sm"):
+                    with ui.column().classes("gap-1"):
+                        with ui.row().classes("items-center gap-1 no-wrap"):
+                            ui.icon("lan", size="14px").classes("text-gray-400")
+                            ui.label("Posições da Topologia").classes("text-xs font-bold text-gray-500")
+                        _cab_type_labels = {"satellite": "Satélite", "subwoofer": "Subwoofer", "center": "Central"}
+                        _topo_container = ui.column().classes("w-full gap-0")
+                        def _render_topo_positions():
+                            _topo_container.clear()
+                            with _topo_container:
+                                with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                                    ui.label("Posição").classes("text-2xs text-gray-400 w-[120px]")
+                                    ui.label("Tipo").classes("text-2xs text-gray-400 w-[80px]")
+                                    ui.label("Driver").classes("text-2xs text-gray-400 w-[100px]")
+                                    ui.label("Qtd").classes("text-2xs text-gray-400 w-[30px]")
+                                p = get_profile()
+                                topo = get_topology(p.topology)
+                                for pos in topo.positions:
+                                    drv = p.drivers.get(pos.name, pos.default_driver)
+                                    with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                                        ui.label(pos.name).classes("text-xs w-[120px]")
+                                        ui.label(_cab_type_labels.get(pos.cab_type, pos.cab_type)).classes("text-xs text-gray-600 w-[80px]")
+                                        ui.label(drv).classes("text-xs text-gray-600 w-[100px]")
+                                        ui.label(str(pos.qty)).classes("text-xs text-gray-600 w-[30px]")
+                        _render_topo_positions()
+                with ui.card().props("flat bordered dense").classes("flex-1 min-w-[200px] q-pa-sm"):
+                    with ui.column().classes("gap-1"):
+                        with ui.row().classes("items-center gap-1 no-wrap"):
+                            ui.icon("music_note", size="14px").classes("text-gray-400")
+                            ui.label("Timbre Matching").classes("text-xs font-bold text-gray-500")
+                        ui.label("Todas as posições satélite e central compartilham os mesmos drivers (midwoofer BOMBER6-100-4 + tweeter DC28F-8), garantindo timbre uniforme entre todos os canais.").classes("text-2xs text-gray-500")
+                        ui.label("O subwoofer usa driver dedicado de 10\" (BOMBER10-4) para subgraves.").classes("text-2xs text-gray-500")
+                        ui.label("Dica: ao expandir para Atmos, use o mesmo conjunto de drivers em gabinete reduzido para manter a assinatura sonora.").classes("text-2xs text-gray-400 italic")
+
+            tab_handlers = {}
             with ui.tab_panels(value="Corte").classes("w-full flex-1") as tab_panels:
+                def _on_tab_change(e):
+                    ui.run_javascript("if (typeof _deselectText === 'function') _deselectText(); window._lastSelectedTid = null;")
+                    client_id = ui.context.client.id
+                    if e.value in tab_handlers:
+                        _text_action_handlers[client_id] = tab_handlers[e.value]
+                tab_panels.on("change", _on_tab_change)
                 with ui.tab_panel("Corte"):
-                    _tab_corte(plan_ref, cutplan_style, p_ref, actions["Corte"], on_cabinet_change=_gen_plan, refresh_preview=refresh_preview, preview_updaters=_preview_updaters)
+                    _tab_corte(plan_ref, cutplan_style, p_ref, actions["Corte"], cab_type_ref, on_cabinet_change=_gen_plan, refresh_preview=refresh_preview, preview_updaters=_preview_updaters, tab_handlers=tab_handlers)
                 with ui.tab_panel("Vistas"):
-                    _tab_vistas(ortho_style, p_ref, actions["Vistas"], cab_type_ref, preview_updaters=_preview_updaters)
+                    _tab_vistas(ortho_style, p_ref, actions["Vistas"], cab_type_ref, preview_updaters=_preview_updaters, tab_handlers=tab_handlers)
                 with ui.tab_panel("Cortes"):
-                    _tab_cortes(section_style, p_ref, actions["Cortes"], cab_type_ref, preview_updaters=_preview_updaters)
+                    _tab_cortes(section_style, p_ref, actions["Cortes"], cab_type_ref, preview_updaters=_preview_updaters, tab_handlers=tab_handlers)
                 with ui.tab_panel("Explodida"):
-                    _tab_explodida(exploded_style, p_ref, actions["Explodida"], cab_type_ref, preview_updaters=_preview_updaters)
+                    _tab_explodida(exploded_style, p_ref, actions["Explodida"], cab_type_ref, preview_updaters=_preview_updaters, tab_handlers=tab_handlers)
+                with ui.tab_panel("Frontal"):
+                    _tab_frontal(frontal_style, p_ref, actions["Frontal"], cab_type_ref, preview_updaters=_preview_updaters, tab_handlers=tab_handlers)
+                with ui.tab_panel("Travamento"):
+                    _tab_travamento(brace_style, p_ref, actions["Travamento"], cab_type_ref, preview_updaters=_preview_updaters, tab_handlers=tab_handlers)
+
+            # Handler inicial = aba ativa (Corte). As abas sobrescrevem o handler
+            # ao serem criadas (a última fica por último), então redefinimos aqui.
+            client_id = ui.context.client.id
+            _text_action_handlers[client_id] = tab_handlers.get("Corte") or _text_action_handlers.get(client_id)
 
 
 # ── Viewer ───────────────────────────────────────────────────────────────────
@@ -2253,11 +3880,154 @@ document.addEventListener('wheel', function(ev) {
 document.addEventListener('mouseup', function() { viewerState.dragging = false; });
 """
 
+# Contador para IDs únicos de container do visualizador STL (evita corrida entre cargas)
+_stl_viewer_seq = [0]
+
+
+def _stl_viewer_js(cid: str, rel_path: str) -> str:
+    """Builds the three.js viewer script for a single STL container.
+
+    NiceGUI rejects <script> inside ui.html(), so the logic runs via
+    ui.run_javascript() against a unique container id.
+    """
+    return f"""(function() {{
+  const CONTAINER_ID = '{cid}';
+  const STL_URL = '/api/stl_file/{rel_path}';
+  const PREVIEW_URL = '/api/stl_preview/{rel_path}?v={_STL_RENDER_VERSION}';
+  function showFallback(container, why) {{
+    container.innerHTML = '<div style="position:relative;width:100%;height:100%">'
+      + '<img src="' + PREVIEW_URL + '&t=' + Date.now() + '" alt="Prévia 3D renderizada no servidor" '
+      + 'style="width:100%;height:100%;object-fit:contain;display:block">'
+      + '<div style="position:absolute;top:10px;left:14px;right:14px;color:#e0e0e0;font-family:sans-serif;'
+      + 'font-size:13px;background:rgba(0,0,0,0.6);border-radius:6px;padding:8px 12px">'
+      + (why ? why + ' ' : '')
+      + 'Mostrando prévia renderizada pelo servidor (WebGL indisponível).</div>'
+      + '</div>';
+    console.log('[stl-viewer] fallback:', why || 'WebGL indisponível');
+  }}
+  function webglSupported() {{
+    try {{
+      const c = document.createElement('canvas');
+      return !!(window.WebGLRenderingContext
+        && (c.getContext('webgl') || c.getContext('experimental-webgl')));
+    }} catch (e) {{ return false; }}
+  }}
+  function initStlViewer() {{
+    const container = document.getElementById(CONTAINER_ID);
+    if (!container || container._initialized) return;
+    container._initialized = true;
+    if (typeof THREE === 'undefined') {{
+      showFallback(container, 'Biblioteca three.js não carregou.');
+      return;
+    }}
+    if (!webglSupported()) {{
+      showFallback(container, 'WebGL não está ativo neste navegador.');
+      return;
+    }}
+    let renderer;
+    try {{
+      renderer = new THREE.WebGLRenderer({{ antialias: true, preserveDrawingBuffer: true }});
+    }} catch (err) {{
+      showFallback(container, 'Falha ao criar contexto WebGL: ' + err.message);
+      return;
+    }}
+    const gl = renderer.getContext();
+    let glErr = null;
+    try {{ if (gl && gl.getError) glErr = gl.getError(); }} catch (e) {{ glErr = '?'; }}
+    if (glErr) {{
+      showFallback(container, 'Erro WebGL ' + glErr);
+      return;
+    }}
+    let w = container.clientWidth, h = container.clientHeight;
+    if (w < 10) w = container.offsetWidth || 800;
+    if (h < 10) h = 600;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(w, h);
+    container.innerHTML = '';
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xffffff);
+
+    const camera = new THREE.PerspectiveCamera(45, w / h, 1, 100000);
+    camera.position.set(300, 300, 500);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+    const dl = new THREE.DirectionalLight(0xffffff, 1.0);
+    dl.position.set(1, 2, 1).normalize();
+    scene.add(dl);
+
+    const loader = new THREE.STLLoader();
+    loader.load(STL_URL,
+      function (geometry) {{
+        try {{
+          geometry.rotateX(-Math.PI / 2);
+          geometry.computeBoundingBox();
+          const box = geometry.boundingBox;
+          const size = new THREE.Vector3();
+          box.getSize(size);
+          const center = new THREE.Vector3();
+          box.getCenter(center);
+          geometry.translate(-center.x, -center.y, -center.z);
+          const material = new THREE.MeshStandardMaterial({{ color: 0x3b82f6, roughness: 0.5, metalness: 0.15 }});
+          scene.add(new THREE.Mesh(geometry, material));
+          const radius = size.length() / 2;
+          const dist = (radius * 2.4) / Math.tan((Math.PI / 180) * 22.5);
+          camera.position.set(dist * 0.6, dist * 0.8, dist * 0.7);
+          camera.near = Math.max(radius / 100, 0.1);
+          camera.far = dist * 20;
+          camera.updateProjectionMatrix();
+          controls.target.set(0, 0, 0);
+          controls.update();
+        }} catch (e) {{
+          container.innerHTML = '<div style="color:#ef5350;padding:20px;font-family:sans-serif;font-size:14px">Erro ao processar STL: ' + e.message + '</div>';
+        }}
+      }},
+      undefined,
+      function (err) {{
+        const msg = (err && err.message) ? err.message : ('HTTP ' + ((err && err.status) || '?'));
+        container.innerHTML = '<div style="color:#ef5350;padding:20px;font-family:sans-serif;font-size:14px">Erro ao carregar STL: ' + msg + '</div>';
+      }}
+    );
+
+    function animate() {{
+      requestAnimationFrame(animate);
+      controls.update();
+      try {{ renderer.render(scene, camera); }} catch (e) {{ console.error('[stl-viewer] render:', e.message); }}
+    }}
+    animate();
+
+    window.addEventListener('resize', function () {{
+      const w2 = container.clientWidth || w;
+      const h2 = container.clientHeight || h;
+      camera.aspect = w2 / h2;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w2, h2);
+    }});
+  }}
+  (function waitStl() {{
+    const c = document.getElementById(CONTAINER_ID);
+    if (!c) return;
+    if (c.clientWidth > 10) {{ initStlViewer(); }}
+    else setTimeout(waitStl, 100);
+  }})();
+}})();
+"""
+
 
 @ui.page("/viewer")
 def viewer_page():
     _header("AuroraCAD — Visualizar")
     ui.add_head_html(f"<script>{VIEWER_PAN_JS}</script>", shared=False)
+    ui.add_head_html(
+        '<script src="/threejs/three.min.js"></script>'
+        '<script src="/threejs/STLLoader.js"></script>'
+        '<script src="/threejs/OrbitControls.js"></script>',
+        shared=False,
+    )
 
     subdirs = sorted([d for d in OUTPUT_DIR.iterdir() if d.is_dir()]) if OUTPUT_DIR.exists() else []
     subdir_names = [d.name for d in subdirs]
@@ -2289,12 +4059,24 @@ def viewer_page():
                     ui.label(f"Erro: {e}").classes("text-negative")
             elif filepath.suffix == ".png":
                 ui.image(str(filepath.resolve())).style("max-width:100%")
+            elif filepath.suffix == ".stl":
+                rel_path = str(filepath.relative_to(OUTPUT_DIR)).replace("\\", "/")
+                _stl_viewer_seq[0] += 1
+                cid = f"stl-container-{_stl_viewer_seq[0]}"
+                log.info("[STL] Carregando %s", filepath.name)
+                ui.html(
+                    f'<div id="{cid}" style="width:100%;height:calc(100vh - 195px);min-height:450px;'
+                    f'background:#ffffff;border:1px solid #e0e0e0;border-radius:8px;overflow:hidden;position:relative;">'
+                    f'<div style="color:#90a4ae;padding:24px;font-family:sans-serif;font-size:14px">'
+                    f'Carregando modelo 3D de <b>{filepath.name}</b>...</div></div>'
+                )
+                ui.run_javascript(_stl_viewer_js(cid, rel_path))
 
     def _enter_folder(folder_name: str):
         folder = OUTPUT_DIR / folder_name
         if not folder.exists():
             return
-        files = sorted(f for f in folder.iterdir() if f.suffix in (".svg", ".png"))
+        files = sorted(f for f in folder.iterdir() if f.suffix in (".svg", ".png", ".stl"))
         current_files.clear()
         current_files.extend(files)
         names = [f.name for f in files]
@@ -2368,7 +4150,7 @@ def _progress_indicator():
 
 def _header(title: str):
     profile_names = _refresh_profile_list()
-    pname = current_profile_name or "default"
+    pname = _get_active_profile_name()
     with ui.header(elevated=True).classes("items-center justify-between q-px-md"):
         with ui.row().classes("items-center gap-2"):
             ui.icon("graphic_eq", size="28px").classes("text-primary")
@@ -2394,10 +4176,8 @@ def _sidebar(dark_toggle=None):
             ("/presets", "auto_awesome", "Presets"),
             ("/dossier", "description", "Relatório"),
             ("/drivers", "speaker", "Drivers"),
-            ("/output", "folder", "Saída"),
         ]:
             def nav(h=href):
-                log(f"[NAV] {h}")
                 ui.run_javascript(f"window.location.href='{h}'")
             with ui.row().classes("items-center gap-3 q-px-md q-py-sm cursor-pointer rounded nav-item").on("click", nav):
                 ui.icon(icon, size="20px").classes("nav-icon")
@@ -2413,9 +4193,27 @@ def _sidebar(dark_toggle=None):
 
 def _log_section():
     global log_widget
-    log_widget = ui.log().classes("w-full h-[250px]").props("dark")
-    for line in log_lines:
-        log_widget.push(line)
+    # Caixa de log recolhida por padrão (botão para expandir), para não poluir
+    # o rodapé das páginas. O conteúdo continua sendo atualizado mesmo fechado.
+    with ui.expansion("Log de atividades", icon="terminal", group="log_section").classes("w-full q-mt-3"):
+        log_widget = ui.log().classes("w-full h-[250px]").props("dark")
+
+        # Sincroniza log_lines -> widget na event loop do cliente (seguro para
+        # pushs vindos de threads de fundo, ex.: run_command).
+        sync = {"index": 0}
+
+        def _sync_log():
+            try:
+                if sync["index"] < len(log_lines):
+                    with log_widget:
+                        for line in log_lines[sync["index"]:]:
+                            log_widget.push(line)
+                        sync["index"] = len(log_lines)
+            except RuntimeError:
+                pass  # client disconnected
+
+        _sync_log()
+        ui.timer(0.4, _sync_log)
 
 
 # ── Driver Management ──────────────────────────────────────────────────────────
@@ -2765,11 +4563,26 @@ def _export_dossier_pdf(d):
 
 # ── Startup ───────────────────────────────────────────────────────────────────
 
+async def _cleanup_stale_clients():
+    """Periodically remove handlers/queues for clients inactive > 10 min."""
+    while True:
+        now = time.time()
+        stale = [cid for cid, t in list(_client_activity.items()) if now - t > 600]
+        for cid in stale:
+            _panel_action_handlers.pop(cid, None)
+            _text_action_handlers.pop(cid, None)
+            _panel_action_queue.pop(cid, None)
+            _text_action_queue.pop(cid, None)
+            _client_activity.pop(cid, None)
+        await asyncio.sleep(120)
+
+
 def on_startup():
     global current_profile_name, current_profile
     init_default_profile()
     current_profile_name = "default"
     current_profile = load_profile(profile_path("default"))
+    asyncio.ensure_future(_cleanup_stale_clients())
 
 
 ui.add_head_html("""
@@ -2781,6 +4594,18 @@ ui.add_head_html("""
   --sidebar-hover: rgba(255,255,255,0.06);
   --border-color: #333;
   --header-label: #fff;
+
+  /* Design tokens — cores semânticas */
+  --ok: #2e7d32;
+  --ok-bg: #e8f5e9;
+  --warn: #f9a825;
+  --warn-bg: #fff8e1;
+  --crit: #c62828;
+  --crit-bg: #ffebee;
+  --info: #1976d2;
+  --muted: #6b7280;
+  --card-radius: 8px;
+  --font-ui: 'Roboto', system-ui, -apple-system, sans-serif;
 }
 body.body--light {
   --sidebar-bg: #f0f2f5;
@@ -2789,6 +4614,24 @@ body.body--light {
   --sidebar-hover: rgba(0,0,0,0.04);
   --border-color: #d1d5db;
   --header-label: #1a1a2e;
+
+  --ok-bg: #e8f5e9;
+  --warn-bg: #fff8e1;
+  --crit-bg: #ffebee;
+}
+
+/* Diagrama de status (barras de diagnóstico) */
+.diag-meter {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border-color);
+  overflow: hidden;
+  opacity: 0.7;
+}
+.diag-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
 }
 .sidebar-bg { background: var(--sidebar-bg) !important; }
 .nav-label { color: var(--sidebar-text) !important; }
@@ -2838,6 +4681,15 @@ document.addEventListener('keydown', function(e) {
 """, shared=True)
 
 if __name__ in {"__main__", "__mp_main__"}:
+    parser = argparse.ArgumentParser(description="AuroraCAD Web GUI")
+    parser.add_argument("--profile", "-p", default="topo_512_test", help="Perfil inicial")
+    args, _ = parser.parse_known_args()
+    if args.profile:
+        from config.profile import resolve_profile
+        prof = resolve_profile(args.profile)
+        if prof:
+            current_profile = prof
+            current_profile_name = args.profile
     app.on_startup(on_startup)
     ui.run(title="AuroraCAD", dark=None, port=8085, show=True, storage_secret="aurora_cad_secret")
 

@@ -165,9 +165,9 @@ def generate_gen001(sat_spec=None, sub_spec=None, sat_driver_key="BOMBER6-100-4"
     y_r += 2
     y_r = _section(view, "Materiais", 204, y_r, w=188)
     for row in [
-        ["MDF painel", f"{MDF_NOMINAL:.0f}", "mm", "MDF-T"],
-        ["Frente dupla (2x)", f"{FRONT_THICKNESS:.0f}", "mm", "MDF-FR"],
-        ["Divisoria (2x)", f"{DIVIDER_THICKNESS:.0f}", "mm", "MDF-DIV"],
+        ["MDF painel", f"{ss.panel:.0f}", "mm", "MDF-T"],
+        ["Frente dupla (2x)", f"{ss.front:.0f}", "mm", "MDF-FR"],
+        ["Divisoria (2x)", f"{sw.divider:.0f}", "mm", "MDF-DIV"],
     ]:
         y_r = _row(view, row, 204, y_r, cw_r, rh=RH)
 
@@ -177,8 +177,9 @@ def generate_gen001(sat_spec=None, sub_spec=None, sat_driver_key="BOMBER6-100-4"
 # ── GEN-002 ──────────────────────────────────────────────────────────────────
 
 
-def generate_gen002() -> OrthoView:
+def generate_gen002(sat_spec=None) -> OrthoView:
     view = OrthoView("GEN-002 — Especificação Geral de Fabricação", 400, 277)
+    ss = sat_spec if sat_spec is not None else SatelliteSpec()
 
     view.text(
         200,
@@ -194,7 +195,7 @@ def generate_gen002() -> OrthoView:
     y = 26
     y = _section(view, "Material", 10, y)
     for r in [
-        "MDF Ultra Premium, 18 mm nominal (tolerancia 17.8-18.3 mm)",
+        f"MDF Ultra Premium, {ss.panel:.0f} mm nominal (tolerancia {ss.panel - 0.2:.1f}-{ss.panel + 0.3:.1f} mm)",
         "Densidade: 760 kg/m3. Classe E1. Mesmo lote para todo o projeto",
         'Compensacao de corte: usar fresa de 3.175 mm (1/8") diametro minimo',
     ]:
@@ -262,13 +263,15 @@ def generate_gen002() -> OrthoView:
 # ── GEN-003 ──────────────────────────────────────────────────────────────────
 
 
-def generate_gen003(sat_driver_key="BOMBER6-100-4", sub_driver_key="BOMBER10-4") -> OrthoView:
+def generate_gen003(sat_spec=None, sub_spec=None, sat_driver_key="BOMBER6-100-4", sub_driver_key="BOMBER10-4") -> OrthoView:
     view = OrthoView("GEN-003 — Lista Geral de Materiais (BOM)", 400, 277)
     from config.master_spec import SatelliteSpec, SubwooferSpec
-    ss = SatelliteSpec()
-    sw = SubwooferSpec()
+    ss = sat_spec if sat_spec is not None else SatelliteSpec()
+    sw = sub_spec if sub_spec is not None else SubwooferSpec()
     sat_drv = DRIVERS[sat_driver_key]
     sub_drv = DRIVERS[sub_driver_key]
+    bp = f"{ss.panel:.0f}"
+    sp = f"{sw.panel:.0f}"
 
     view.text(
         200,
@@ -281,33 +284,33 @@ def generate_gen003(sat_driver_key="BOMBER6-100-4", sub_driver_key="BOMBER10-4")
         font_family="Courier New",
     )
 
-    y = 26
-    y = _section(view, "MDF e Estrutura (por sistema completo 2.1)", 10, y)
+    y = 22
+    y = _section(view, "MDF e Estrutura (por sistema completo 2.1)", 10, y, w=380)
     cw = [90, 70, 60, 80, 80]
-    y = _table_header(view, ["Peca", "Dimensoes (mm)", "Qtde", "Material", "Obs"], 14, y, cw, rh=7)
+    y = _table_header(view, ["Peca", "Dimensoes (mm)", "Qtde", "Material", "Obs"], 14, y, cw, rh=5.5)
     for row in [
-        ["Frente ext SAT", "200x470x18", "2", "MDF Ultra", "Rebaixos"],
-        ["Frente int SAT", "200x470x18", "2", "MDF Ultra", "Furos+chanfro"],
-        ["Fundo SAT", "164x434x18", "2", "MDF Ultra", "Furo borne"],
-        ["Lateral SAT", "470x235x18", "4", "MDF Ultra", "Estrutural"],
-        ["Topo SAT", "164x235x18", "2", "MDF Ultra", "Entre laterais"],
-        ["Base SAT", "164x235x18", "2", "MDF Ultra", "Entre laterais"],
-        ["Travessa SAT", f"{ss.brace_width:.0f}x{ss.brace_height:.0f}x18", "2", "MDF Ultra", f"1 janela {ss.brace_window_w:.0f}x{ss.brace_window_h:.0f}"],
-        ["Frente ext SUB", "620x420x18", "1", "MDF Ultra", "Rebaixos"],
-        ["Frente int SUB", "620x420x18", "1", "MDF Ultra", "Furos+chanfro"],
-        ["Fundo SUB", "584x384x18", "1", "MDF Ultra", "2 furos borne"],
-        ["Lateral SUB", "420x340x18", "2", "MDF Ultra", "Estrutural"],
-        ["Topo SUB", "584x340x18", "1", "MDF Ultra", "Entre laterais"],
-        ["Base SUB", "584x340x18", "1", "MDF Ultra", "Entre laterais"],
-        ["Divisoria A/B", "384x286x18", "2", "MDF Ultra", "Coladas=36mm"],
-        ["Travessa SUB", f"{sw.brace_width:.0f}x{sw.brace_height:.0f}x18", "4", "MDF Ultra", f"1 janela {sw.brace_window_w:.0f}x{sw.brace_window_h:.0f} — horizontal"],
+        ["Frente ext SAT", f"{ss.width:.0f}x{ss.height:.0f}x{bp}", "2", "MDF Ultra", "Rebaixos"],
+        ["Frente int SAT", f"{ss.width:.0f}x{ss.height:.0f}x{bp}", "2", "MDF Ultra", "Furos+chanfro"],
+        ["Fundo SAT", f"{ss.internal_width:.0f}x{ss.internal_height:.0f}x{bp}", "2", "MDF Ultra", "Furo borne"],
+        ["Lateral SAT", f"{ss.height:.0f}x{ss.depth:.0f}x{bp}", "4", "MDF Ultra", "Estrutural"],
+        ["Topo SAT", f"{ss.internal_width:.0f}x{ss.depth:.0f}x{bp}", "2", "MDF Ultra", "Entre laterais"],
+        ["Base SAT", f"{ss.internal_width:.0f}x{ss.depth:.0f}x{bp}", "2", "MDF Ultra", "Entre laterais"],
+        ["Travessa SAT", f"{ss.brace_width:.0f}x{ss.brace_height:.0f}x{bp}", f"{ss.brace_quantity or 0}", "MDF Ultra", f"{ss.brace_type}"] if ss.brace_type != "none" and (ss.brace_quantity or 0) > 0 else ["Travessa SAT", "-", "0", "MDF Ultra", "Sem travessa"],
+        ["Frente ext SUB", f"{sw.width:.0f}x{sw.height:.0f}x{sp}", "1", "MDF Ultra", "Rebaixos"],
+        ["Frente int SUB", f"{sw.width:.0f}x{sw.height:.0f}x{sp}", "1", "MDF Ultra", "Furos+chanfro"],
+        ["Fundo SUB", f"{sw.internal_width:.0f}x{sw.internal_height:.0f}x{sp}", "1", "MDF Ultra", "2 furos borne"],
+        ["Lateral SUB", f"{sw.height:.0f}x{sw.depth:.0f}x{sp}", "2", "MDF Ultra", "Estrutural"],
+        ["Topo SUB", f"{sw.internal_width:.0f}x{sw.depth:.0f}x{sp}", "1", "MDF Ultra", "Entre laterais"],
+        ["Base SUB", f"{sw.internal_width:.0f}x{sw.depth:.0f}x{sp}", "1", "MDF Ultra", "Entre laterais"],
+        ["Divisoria A/B", f"{sw.internal_height:.0f}x{sw.depth:.0f}x{sp}", "2", "MDF Ultra", f"Coladas={sw.divider:.0f}mm"],
+        ["Travessa SUB", f"{sw.brace_width:.0f}x{sw.brace_height:.0f}x{sp}", f"{sw.brace_quantity or 0}", "MDF Ultra", f"{sw.brace_type}"] if sw.brace_type != "none" and (sw.brace_quantity or 0) > 0 else ["Travessa SUB", "-", "0", "MDF Ultra", "Sem travessa"],
     ]:
-        y = _row(view, row, 14, y, cw, rh=7)
+        y = _row(view, row, 14, y, cw, rh=5.5)
 
     y += 2
-    y = _section(view, "Transdutores e Eletronica", 10, y)
+    y = _section(view, "Transdutores e Eletronica", 10, y, w=380)
     cw2 = [120, 110, 60, 90]
-    y = _table_header(view, ["Componente", "Especificacao", "Qtde", "Obs"], 14, y, cw2, rh=7)
+    y = _table_header(view, ["Componente", "Especificacao", "Qtde", "Obs"], 14, y, cw2, rh=5.5)
     for row in [
         [f'Woofer 6" ({sat_drv.name})', sat_driver_key, "2", f'{sat_drv.power_rms}W RMS, {sat_drv.re:.1f} ohms'],
         ['Tweeter 1"', "Dome poliester", "2", "Compativel 2 vias"],
@@ -317,10 +320,11 @@ def generate_gen003(sat_driver_key="BOMBER6-100-4", sub_driver_key="BOMBER10-4")
         ["Cabo OFC", "2.5 mm2 (preto/vermelho)", "10 m", "Woofer/sub"],
         ["Cabo OFC", "1.5 mm2 (preto/vermelho)", "5 m", "Tweeter"],
     ]:
-        y = _row(view, row, 14, y, cw2, rh=7)
+        y = _row(view, row, 14, y, cw2, rh=5.5)
 
     y += 2
-    y = _section(view, "Ferragens e Consumiveis", 10, y)
+    y = _section(view, "Ferragens e Consumiveis", 10, y, w=380)
+    y = _table_header(view, ["Componente", "Especificacao", "Qtde", "Obs"], 14, y, cw2, rh=5.5)
     for row in [
         ["Parafuso M4", "Aco zincado 12 mm", "16", "Tweeter+porca-garra"],
         ["Parafuso M5", "Aco zincado 16 mm", "24", "Woofer/sub+porca-garra"],
@@ -330,7 +334,7 @@ def generate_gen003(sat_driver_key="BOMBER6-100-4", sub_driver_key="BOMBER10-4")
         ["Seladora", "Base PU 0.5 L", "1", "Primer"],
         ["Lixa", "120/180/220/320", "Var.", "Progressivo"],
     ]:
-        y = _row(view, row, 14, y, cw2, rh=7)
+        y = _row(view, row, 14, y, cw2, rh=5.5)
 
     return view
 
@@ -352,10 +356,9 @@ def generate_gen004() -> OrthoView:
         font_family="Courier New",
     )
 
-    y = 26
-    y = _section(view, "Documentos do Projeto Aurora 2.1", 10, y)
-    cw = [70, 130, 80, 100]
-    y = _table_header(view, ["Codigo", "Nome", "Revisao", "Data"], 14, y, cw, rh=7)
+    y_start = 22
+    y_sec = _section(view, "Documentos do Projeto Aurora 2.1", 10, y_start, w=380)
+    
     docs = [
         ("GEN-001", "Matriz Mestra de Dimensoes", "A", date.today().strftime("%d/%m/%Y")),
         ("GEN-002", "Especificacao Geral de Fabricacao", "A", date.today().strftime("%d/%m/%Y")),
@@ -389,35 +392,38 @@ def generate_gen004() -> OrthoView:
         ("MEM-004", "Posicionamento no ambiente", "A", date.today().strftime("%d/%m/%Y")),
         ("MEM-005", "Checklist final e manutencao", "A", date.today().strftime("%d/%m/%Y")),
         ("SISTEMA-001", "Planta de corte combinada", "A", date.today().strftime("%d/%m/%Y")),
-        (
-            "SISTEMA-002",
-            "Relatorio tecnico satelite (sistema)",
-            "A",
-            date.today().strftime("%d/%m/%Y"),
-        ),
-        (
-            "SISTEMA-003",
-            "Relatorio tecnico subwoofer (sistema)",
-            "A",
-            date.today().strftime("%d/%m/%Y"),
-        ),
+        ("SISTEMA-002", "Relatorio tecnico satelite", "A", date.today().strftime("%d/%m/%Y")),
+        ("SISTEMA-003", "Relatorio tecnico subwoofer", "A", date.today().strftime("%d/%m/%Y")),
     ]
-    for doc in docs:
-        y = _row(view, doc, 14, y, cw, rh=7)
 
-    y += 4
-    y = _section(view, "Controle de Alteracoes", 10, y)
-    cw2 = [50, 80, 80, 170]
-    y = _table_header(view, ["Rev", "Documento", "Data", "Descricao"], 14, y, cw2, rh=7)
+    half = (len(docs) + 1) // 2
+    docs_left = docs[:half]
+    docs_right = docs[half:]
+
+    cw = [40, 90, 20, 35]
+    rh = 5.2
+
+    y_left = _table_header(view, ["Cod", "Nome", "Rev", "Data"], 10, y_sec, cw, w=185, rh=rh)
+    for doc in docs_left:
+        y_left = _row(view, doc, 10, y_left, cw, rh=rh)
+
+    y_right = _table_header(view, ["Cod", "Nome", "Rev", "Data"], 205, y_sec, cw, w=185, rh=rh)
+    for doc in docs_right:
+        y_right = _row(view, doc, 205, y_right, cw, rh=rh)
+
+    y = max(y_left, y_right) + 4
+    y = _section(view, "Controle de Alteracoes", 10, y, w=380)
+    cw2 = [40, 70, 70, 200]
+    y = _table_header(view, ["Rev", "Documento", "Data", "Descricao"], 14, y, cw2, rh=6)
     for row in [
         ["A", "Todos", date.today().strftime("%d/%m/%Y"), "Revisao inicial — geometria congelada"],
     ]:
-        y = _row(view, row, 14, y, cw2, rh=7)
+        y = _row(view, row, 14, y, cw2, rh=6)
 
-    y += 4
+    y += 3
     view.text(
         14,
-        y + 6,
+        y + 5,
         "Proximo numero de revisao: B",
         font_size=FONTS.note,
         fill="#888",

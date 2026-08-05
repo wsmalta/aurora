@@ -1,0 +1,16 @@
+{
+  "_project": "Golden reference / calibração imutável (AJUSTE v4)",
+  "_purpose": "Butterworth clássico. Qualquer alteração no Aurora deve reproduzir estes valores exatos.",
+  "driver": "DC160-8",
+  "vb_liters": 8.47,
+  "goal": "hifi",
+  "cab_type": "satellite",
+  "expected": {
+    "qtc": 0.707,
+    "fc_hz": 75.5,
+    "f3_hz": 75.5,
+    "application_score": 91,
+    "overall": 75,
+    "verdict": "APROVADO"
+  }
+}

@@ -18,6 +18,12 @@ def _svg_styles() -> str:
         "<style>\n"
         "  g { stroke-linecap: round; stroke-linejoin: round; }\n"
         "  text { stroke: none; }\n"
+        "  .contour { stroke: #000; stroke-width: 0.7; fill: none; }\n"
+        "  .hidden { stroke: #999; stroke-width: 0.3; stroke-dasharray: 4 2; fill: none; }\n"
+        "  .center { stroke: #666; stroke-width: 0.25; stroke-dasharray: 8 4; fill: none; }\n"
+        "  .dim { stroke: #d00; stroke-width: 0.3; fill: none; }\n"
+        "  .dim-text { fill: #d00; font-size: 8px; }\n"
+        "  .hatch { fill: url(#solid-hatch); stroke: none; }\n"
         "</style>\n"
     )
 
@@ -111,6 +117,8 @@ def _render_element(elem) -> str:
             data_attrs += f' data-text-id="{p["data_text_id"]}"'
         if "data_text_prop" in p:
             data_attrs += f' data-text-prop="{p["data_text_prop"]}"'
+        if "data_pos_id" in p:
+            data_attrs += f' data-pos-id="{p["data_pos_id"]}"'
         attr = " ".join(f'{k.replace("_", "-")}="{v}"' for k, v in props.items()) + data_attrs
         text = p["text"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         return f'  <text {attr}>{text}</text>\n'
@@ -120,6 +128,89 @@ def _render_element(elem) -> str:
             f'fill="url(#solid-hatch)" stroke="none"/>\n'
         )
     return ""
+
+
+def _render_element_styled(elem, style, ov: dict) -> str:
+    t = elem.type if hasattr(elem, "type") else elem.get("type", "")
+    p = dict(elem.props if hasattr(elem, "props") else elem)
+
+    if t == "text":
+        tid = p.get("data_text_id", "info")
+        fill = p.get("fill", "#000")
+        if tid == "dimension" or fill == "#d00":
+            tid = "dimension"
+            group_fs = getattr(style, 'font_size_dim', 9)
+            prop = "font_size_dim"
+        elif tid == "view_label":
+            group_fs = getattr(style, 'font_size_view_label', 9)
+            prop = "font_size_view_label"
+        elif tid == "title":
+            group_fs = getattr(style, 'font_size_title', 6)
+            prop = "font_size_title"
+        elif tid.startswith("section_label_"):
+            group_fs = getattr(style, 'font_size_view_label', 9)
+            prop = "font_size_view_label"
+        else:
+            tid = "info"
+            group_fs = getattr(style, 'font_size_info', 7)
+            prop = "font_size_info"
+
+        x_val = float(p.get("x", 0))
+        y_val = float(p.get("y", 0))
+        text_content = str(p.get("text", "") or p.get("content", ""))
+        safe_text = "".join(c for c in text_content[:10] if c.isalnum())
+        pos_id = f"{tid}_{x_val:.1f}_{y_val:.1f}_{safe_text}"
+
+        group_ov = ov.get(tid, {})
+        fs = group_ov.get("font_size", group_fs)
+        p["font_size"] = fs
+        p["data_text_id"] = tid
+        p["data_text_prop"] = prop
+        p["data_pos_id"] = pos_id
+
+        pos_ov = ov.get(pos_id, {})
+        if "x" in pos_ov:
+            p["x"] = pos_ov["x"]
+        if "y" in pos_ov:
+            p["y"] = pos_ov["y"]
+        elif "dx" in pos_ov or "dy" in pos_ov:
+            p["x"] = x_val + pos_ov.get("dx", 0)
+            p["y"] = y_val + pos_ov.get("dy", 0)
+        elif "dx" in group_ov or "dy" in group_ov:
+            p["x"] = x_val + group_ov.get("dx", 0)
+            p["y"] = y_val + group_ov.get("dy", 0)
+
+        elem_copy = type(elem)("text", p) if hasattr(elem, "type") else p
+        return _render_element(elem_copy)
+    else:
+        return _render_element(elem)
+
+
+def _render_styled_label(
+    tid: str,
+    base_x: float,
+    base_y: float,
+    text: str,
+    style,
+    ov: dict,
+    anchor: str = "middle",
+    bold: bool = True,
+) -> str:
+    """Render a titled text (title/view label) with full pos_id + grouped override support."""
+    p = {
+        "type": "text",
+        "x": base_x,
+        "y": base_y,
+        "text": text,
+        "font_family": getattr(style, "font_family", "Courier New, monospace"),
+        "font_size": 6,
+        "fill": "#000",
+        "font_weight": "bold" if bold else "normal",
+        "text_anchor": anchor,
+        "data_text_id": tid,
+        "data_text_prop": "font_size_title" if tid == "title" else "font_size_view_label",
+    }
+    return _render_element_styled(p, style, ov)
 
 
 def _svg_header(w: float, h: float) -> str:
@@ -154,6 +245,25 @@ def _svg_carimbo(
     tb_h = _SVG_FONTS.stamp.height
     x0 = w - tb_w - 10
     y0 = h - tb_h - 10
+
+    def _fit_text(text: str, max_w: float, base_size: float, min_size: float = 3.2) -> tuple[str, float]:
+        """Diminui a fonte (e trunca com reticências se preciso) para caber em max_w.
+
+        Fonte do carimbo é monoespaçada (Courier New): largura ≈ 0.6 × font_size por caractere.
+        """
+        size = base_size
+        while size > min_size and len(text) * 0.6 * size > max_w:
+            size -= 0.5
+        size = max(size, min_size)
+        if len(text) * 0.6 * size <= max_w:
+            return text, size
+        # Trunca com reticências no tamanho mínimo
+        ell = "..."
+        cut = len(text)
+        while cut > 0 and (len(text[:cut] + ell) * 0.6 * min_size) > max_w:
+            cut -= 1
+        return text[:cut] + ell, min_size
+
     rows = [
         ("PROJETO:", project_name),
         ("PRANCHA:", code),
@@ -165,6 +275,7 @@ def _svg_carimbo(
     ]
     row_h = tb_h / len(rows)
     label_col_w = tb_w * 0.38
+    value_max_w = tb_w - label_col_w - 6
     lines = [
         '<g id="title-block">',
         f'  <rect x="{x0}" y="{y0}" width="{tb_w}" height="{tb_h}" '
@@ -182,9 +293,10 @@ def _svg_carimbo(
             f'font-family="Courier New" font-size="{_SVG_FONTS.stamp.label_font_size}" font-weight="bold">'
             f"{label}</text>"
         )
+        value, vfs = _fit_text(value, value_max_w, _SVG_FONTS.stamp.value_font_size)
         lines.append(
             f'  <text x="{x0 + label_col_w + 3}" y="{ry + row_h * 0.65:.1f}" '
-            f'font-family="Courier New" font-size="{_SVG_FONTS.stamp.value_font_size}" '
+            f'font-family="Courier New" font-size="{vfs}" '
             f'>{value}</text>'
         )
     gx, gy = 14, h - 22
@@ -316,30 +428,14 @@ def svg_from_ortho(
     ov = getattr(s, 'text_overrides', {})
     lines = [_svg_header(total_w, total_h), _svg_styles(), _arrow_defs()]
     if title:
-        t_ov = ov.get("title", {})
-        t_x = total_w / 2 + t_ov.get("dx", 0)
-        t_y = y_title + t_ov.get("dy", 0)
-        t_fs = t_ov.get("font_size", _SVG_FONTS.title.font_size)
-        lines.append(
-            f'  <text x="{t_x}" y="{t_y}" text-anchor="middle" '
-            f'font-family="{s.font_family}" font-size="{t_fs}" '
-            f'font-weight="bold" data-text-id="title">{title}</text>\n'
-        )
+        lines.append(_render_styled_label("title", total_w / 2, y_title, title, s, ov))
 
     for name, ox, oy in layout:
         view = views[name]
-        v_ov = ov.get(f"view_label_{name}", {})
-        v_x = view.width / 2 + v_ov.get("dx", 0)
-        v_y = s.view_label_y + v_ov.get("dy", 0)
-        v_fs = v_ov.get("font_size", _SVG_FONTS.view_label)
         lines.append(f'  <g transform="translate({ox:.1f}, {oy:.1f})">\n')
-        lines.append(
-            f'    <text x="{v_x}" y="{v_y}" text-anchor="middle" '
-            f'font-family="{s.font_family}" font-size="{v_fs}" '
-            f'font-weight="bold" data-text-id="view_label_{name}">{view.name}</text>\n'
-        )
+        lines.append("    " + _render_styled_label("view_label", view.width / 2, s.view_label_y, view.name, s, ov))
         for elem in view.elements:
-            lines.append("    " + _render_element(elem))
+            lines.append("    " + _render_element_styled(elem, s, ov))
         lines.append("  </g>\n")
 
     lines.append(_svg_footer())
@@ -365,32 +461,16 @@ def svg_from_section(
     ov = getattr(s, 'text_overrides', {})
     lines = [_svg_header(total_w, total_h), _svg_styles(), _arrow_defs()]
     if title:
-        t_ov = ov.get("title", {})
-        t_x = total_w / 2 + t_ov.get("dx", 0)
-        t_y = s.title_y + t_ov.get("dy", 0)
-        t_fs = t_ov.get("font_size", _SVG_FONTS.title.font_size)
-        lines.append(
-            f'  <text x="{t_x}" y="{t_y}" text-anchor="middle" '
-            f'font-family="{s.font_family}" font-size="{t_fs}" '
-            f'font-weight="bold" data-text-id="title">{title}</text>\n'
-        )
+        lines.append(_render_styled_label("title", total_w / 2, s.title_y, title, s, ov))
 
     y_offset = s.title_y + abs(s.view_label_y) + 10
     x_offset = pad
     col = 0
     for name, view in sections.items():
-        v_ov = ov.get(f"section_label_{name}", {})
-        v_x = view.width / 2 + v_ov.get("dx", 0)
-        v_y = s.view_label_y + v_ov.get("dy", 0)
-        v_fs = v_ov.get("font_size", _SVG_FONTS.view_label)
         lines.append(f'  <g transform="translate({x_offset}, {y_offset})">\n')
-        lines.append(
-            f'    <text x="{v_x}" y="{v_y}" text-anchor="middle" '
-            f'font-family="{s.font_family}" font-size="{v_fs}" '
-            f'font-weight="bold" data-text-id="section_label_{name}">{view.name}</text>\n'
-        )
+        lines.append("    " + _render_styled_label(f"section_label_{name}", view.width / 2, s.view_label_y, view.name, s, ov))
         for elem in view.elements:
-            lines.append("    " + _render_element(elem))
+            lines.append("    " + _render_element_styled(elem, s, ov))
         lines.append("  </g>\n")
         col += 1
         if col >= cols:
@@ -416,18 +496,10 @@ def svg_from_exploded(
     h = ev.height + off * 2 + 10
     lines = [_svg_header(w, h), _svg_styles(), _arrow_defs()]
     if title:
-        t_ov = ov.get("title", {})
-        t_x = w / 2 + t_ov.get("dx", 0)
-        t_y = s.title_y + t_ov.get("dy", 0)
-        t_fs = t_ov.get("font_size", _SVG_FONTS.title.font_size)
-        lines.append(
-            f'  <text x="{t_x}" y="{t_y}" text-anchor="middle" '
-            f'font-family="{s.font_family}" font-size="{t_fs}" '
-            f'font-weight="bold" data-text-id="title">{title}</text>\n'
-        )
+        lines.append(_render_styled_label("title", w / 2, s.title_y, title, s, ov))
     lines.append(f'  <g transform="translate({off}, {off + 6})">\n')
     for elem in ev.elements:
-        lines.append("    " + _render_element(elem))
+        lines.append("    " + _render_element_styled(elem, s, ov))
     lines.append("  </g>\n")
     lines.append(_svg_footer())
     return "".join(lines)
@@ -480,14 +552,10 @@ def wrap_for_prancha(
     content = content.strip()
 
     title_text = ""
-    title_fs = _SVG_FONTS.title.font_size
-    title_pat = (
-        rf'<text\s[^>]*text-anchor="middle"[^>]*'
-        rf'font-family="Courier New, monospace"[^>]*'
-        rf'font-size="{title_fs}"[^>]*'
-        rf'font-weight="bold"[^>]*>(.*?)</text>'
+    title_pat = re.compile(
+        r'<text\b(?=[^>]*\bdata-text-id="title")[^>]*>(.*?)</text>', re.DOTALL
     )
-    m = re.search(title_pat, content)
+    m = title_pat.search(content)
     if m:
         title_text = m.group(1)
         content = content[:m.start()] + content[m.end():]

@@ -223,7 +223,9 @@ def generate_mem001(sat_spec=None, sub_spec=None, sat_driver_key="BOMBER6-100-4"
 # ── MEM-002 ──────────────────────────────────────────────────────────────────
 
 
-def generate_mem002() -> OrthoView:
+def generate_mem002(sat_spec=None) -> OrthoView:
+    from config.master_spec import SatelliteSpec
+    ss = sat_spec if sat_spec is not None else SatelliteSpec()
     view = OrthoView("MEM-002 — Materiais e Fornecedores", 400, 277)
     _header(view, 400, "MATERIAIS E FORNECEDORES — MEM-002")
     y = 22
@@ -239,10 +241,10 @@ def generate_mem002() -> OrthoView:
         380,
     )
     for row in [
-        ["MDF Ultra Premium", "18 mm, 760 kg/m3", "Duratex / Berneck", "Classe E1"],
+        ["MDF Ultra Premium", f"{ss.panel:.0f} mm, 760 kg/m3", "Duratex / Berneck", "Classe E1"],
         [
             "MDF frente dupla",
-            "2x18 mm coladas=36 mm",
+            f"2x{ss.panel:.0f} mm coladas={ss.front:.0f} mm",
             "Duratex / Berneck",
             "Usinagem CNC",
         ],
@@ -601,7 +603,10 @@ def generate_mem004() -> OrthoView:
 # ── MEM-005 ──────────────────────────────────────────────────────────────────
 
 
-def generate_mem005() -> OrthoView:
+def generate_mem005(sat_spec=None, sub_spec=None) -> OrthoView:
+    from config.master_spec import SatelliteSpec, SubwooferSpec
+    ss = sat_spec if sat_spec is not None else SatelliteSpec()
+    sw = sub_spec if sub_spec is not None else SubwooferSpec()
     view = OrthoView("MEM-005 — Checklist Final e Manutencao", 400, 277)
     _header(view, 400, "CHECKLIST FINAL E MANUTENCAO — MEM-005")
     y = 22
@@ -610,14 +615,14 @@ def generate_mem005() -> OrthoView:
     cw = [250, 130]
     y = _table_header(view, ["Item de Verificacao", "Status"], 14, y, cw, 380, rh=7)
     sat_qc = [
-        "Dimensoes externas 200x470x235 mm (±0.3 mm)",
+        f"Dimensões externas {ss.width:.0f}x{ss.height:.0f}x{ss.depth:.0f} mm (±0.3 mm)",
         "Esquadro geral < 0.5 mm",
-        "Frente dupla 36 mm bem colada (sem bolhas)",
-        "Rebaixo tweeter Ø104 x 5 mm (±0.2 mm)",
-        "Furo tweeter Ø74 mm (±0.2 mm)",
-        "Rebaixo woofer Ø176 x 7 mm (±0.2 mm)",
-        "Furo woofer Ø146 mm (±0.2 mm)",
-        "Chanfro traseiro 45°, ~18 mm largura",
+        f"Frente dupla {ss.front:.0f} mm bem colada (sem bolhas)",
+        f"Rebaixo tweeter Ø{ss.tweeter_recess_diameter:.0f} x {ss.tweeter_recess_depth:.0f} mm (±0.2 mm)",
+        f"Furo tweeter Ø{ss.tweeter_cutout:.0f} mm (±0.2 mm)",
+        f"Rebaixo woofer Ø{ss.woofer_recess_diameter:.0f} x {ss.woofer_recess_depth:.0f} mm (±0.2 mm)",
+        f"Furo woofer Ø{ss.woofer_cutout:.0f} mm (±0.2 mm)",
+        f"Chanfro traseiro 45°, ~{ss.chamfer_width:.0f} mm largura",
         "Travessa com 4 janelas ovais, nervura min. 25 mm",
         "Acabamento PU: 2 demaos + 48 h cura",
         "Massa dos satelites pareada (< 100 g diferenca)",
@@ -634,12 +639,12 @@ def generate_mem005() -> OrthoView:
     y += 2
     y = _section(view, "Checklist de Fabricacao — Subwoofer", 10, y)
     sub_qc = [
-        "Dimensoes externas 620x420x340 mm (±0.3 mm)",
-        "Divisoria dupla 36 mm centralizada",
+        f"Dimensões externas {sw.width:.0f}x{sw.height:.0f}x{sw.depth:.0f} mm (±0.3 mm)",
+        f"Divisória dupla {sw.divider:.0f} mm centralizada",
         "2 camaras com volumes identicos (±0.5 L)",
-        "Rebaixo driver Ø250 x 7 mm (±0.2 mm)",
-        "Furo driver Ø235 mm (±0.2 mm)",
-        "Travessas (4 pcs) posicionadas: 1/3 e 2/3 altura",
+        f"Rebaixo driver Ø{sw.driver_recess_diameter:.0f} x {sw.driver_recess_depth:.0f} mm (±0.2 mm)",
+        f"Furo driver Ø{sw.driver_cutout:.0f} mm (±0.2 mm)",
+        f"Travessas ({sw.brace_quantity or 0} pcs) posicionadas: acima e abaixo do driver",
         "Bornes no painel traseiro, Y=70 mm base",
         "Teste de estanqueidade em cada camara",
         "Polaridade individual e em fase (sub A + B)",

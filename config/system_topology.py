@@ -32,6 +32,21 @@ class SystemTopology:
         return f"{self.channels}.{self.subs}"
 
 
+# Missing relevant topologies analysis:
+#   2.0  — Stereo (exists)
+#   2.1  — HT básico (exists)
+#   2.2  — Stereo + 2 subs (exists)
+#   3.1  — Front + center + sub (exists)
+#   4.1  — Front + surround + sub (exists)
+#   5.1  — HT completo (exists)
+#   5.1.2 — 5.1 + 2 atmos (exists)
+#   7.1.4 — Imersivo full (exists)
+#   7.1  — 7.1 sem atmos (added below)
+#   6.1  — 6.1 com rear center (added below)
+#   5.1.4 — 5.1 + 4 atmos (added below)
+#   7.1.2 — 7.1 + 2 atmos (added below)
+#   3.0  — Front + center sem sub (added below)
+#   6.0  — 6.0 sem sub (added below)
 TOPOLOGIES: dict[str, SystemTopology] = {
     "2.0": SystemTopology(
         name="2.0", label="2.0 — Estéreo",
@@ -89,7 +104,7 @@ TOPOLOGIES: dict[str, SystemTopology] = {
             SpeakerPosition("Front L/R", "satellite", 2, "BOMBER6-100-4"),
             SpeakerPosition("Center", "center", 1, "BOMBER6-100-4"),
             SpeakerPosition("Surround L/R", "satellite", 2, "BOMBER6-60-4"),
-            SpeakerPosition("Atmos L/R", "satellite", 2, "BOMBER4-60-4"),
+            SpeakerPosition("Atmos L/R", "atmos", 2, "BOMBER6-100-4"),
             SpeakerPosition("Subwoofer", "subwoofer", 1, "BOMBER10-4"),
         ],
     ),
@@ -104,7 +119,7 @@ TOPOLOGIES: dict[str, SystemTopology] = {
         ],
     ),
     "7.1.4": SystemTopology(
-        name="7.1.4", label="7.1.4 — Imersivo",
+        name="7.1.4", label="7.1.4 — Imersivo Full",
         channels=7, subs=1, atmos=4,
         description="Sistema imersivo completo: front, center, surround, rear, atmos, sub.",
         positions=[
@@ -112,9 +127,79 @@ TOPOLOGIES: dict[str, SystemTopology] = {
             SpeakerPosition("Center", "center", 1, "BOMBER6-100-4"),
             SpeakerPosition("Surround L/R", "satellite", 2, "BOMBER6-60-4"),
             SpeakerPosition("Rear L/R", "satellite", 2, "BOMBER6-60-4"),
-            SpeakerPosition("Atmos L/R", "satellite", 2, "BOMBER4-60-4"),
-            SpeakerPosition("Atmos Rear L/R", "satellite", 2, "BOMBER4-60-4"),
+            SpeakerPosition("Atmos L/R", "atmos", 2, "BOMBER6-100-4"),
+            SpeakerPosition("Atmos Rear L/R", "atmos", 2, "BOMBER6-100-4"),
             SpeakerPosition("Subwoofer", "subwoofer", 1, "BOMBER10-4"),
+        ],
+    ),
+    "7.1": SystemTopology(
+        name="7.1", label="7.1 — 7.1 Sem Atmos",
+        channels=7, subs=1, atmos=0,
+        description="Front, center, surround, rear e sub. Sem canais de altura.",
+        positions=[
+            SpeakerPosition("Front L/R", "satellite", 2, "BOMBER6-100-4"),
+            SpeakerPosition("Center", "center", 1, "BOMBER6-100-4"),
+            SpeakerPosition("Surround L/R", "satellite", 2, "BOMBER6-60-4"),
+            SpeakerPosition("Rear L/R", "satellite", 2, "BOMBER6-60-4"),
+            SpeakerPosition("Subwoofer", "subwoofer", 1, "BOMBER10-4"),
+        ],
+    ),
+    "7.1.2": SystemTopology(
+        name="7.1.2", label="7.1.2 — Atmos Básico",
+        channels=7, subs=1, atmos=2,
+        description="7.1 com 2 atmos frontais. Imersão moderada.",
+        positions=[
+            SpeakerPosition("Front L/R", "satellite", 2, "BOMBER6-100-4"),
+            SpeakerPosition("Center", "center", 1, "BOMBER6-100-4"),
+            SpeakerPosition("Surround L/R", "satellite", 2, "BOMBER6-60-4"),
+            SpeakerPosition("Rear L/R", "satellite", 2, "BOMBER6-60-4"),
+            SpeakerPosition("Atmos L/R", "atmos", 2, "BOMBER6-100-4"),
+            SpeakerPosition("Subwoofer", "subwoofer", 1, "BOMBER10-4"),
+        ],
+    ),
+    "5.1.4": SystemTopology(
+        name="5.1.4", label="5.1.4 — Atmos Completo",
+        channels=5, subs=1, atmos=4,
+        description="5.1 com 4 atmos (frontais + traseiras). Máxima imersão sem rear dedicados.",
+        positions=[
+            SpeakerPosition("Front L/R", "satellite", 2, "BOMBER6-100-4"),
+            SpeakerPosition("Center", "center", 1, "BOMBER6-100-4"),
+            SpeakerPosition("Surround L/R", "satellite", 2, "BOMBER6-60-4"),
+            SpeakerPosition("Atmos L/R", "atmos", 2, "BOMBER6-100-4"),
+            SpeakerPosition("Atmos Rear L/R", "atmos", 2, "BOMBER6-100-4"),
+            SpeakerPosition("Subwoofer", "subwoofer", 1, "BOMBER10-4"),
+        ],
+    ),
+    "6.1": SystemTopology(
+        name="6.1", label="6.1 — 6.1 com Surround Traseiro",
+        channels=6, subs=1, atmos=0,
+        description="Front, center, surround, rear center e sub. Configuração cinema clássica.",
+        positions=[
+            SpeakerPosition("Front L/R", "satellite", 2, "BOMBER6-100-4"),
+            SpeakerPosition("Center", "center", 1, "BOMBER6-100-4"),
+            SpeakerPosition("Surround L/R", "satellite", 2, "BOMBER6-60-4"),
+            SpeakerPosition("Rear Center", "center", 1, "BOMBER6-60-4"),
+            SpeakerPosition("Subwoofer", "subwoofer", 1, "BOMBER10-4"),
+        ],
+    ),
+    "3.0": SystemTopology(
+        name="3.0", label="3.0 — Estéreo + Central",
+        channels=3, subs=0, atmos=0,
+        description="Front L/R + central, sem subwoofer. Ideal para música e diálogo.",
+        positions=[
+            SpeakerPosition("Front L/R", "satellite", 2, "BOMBER6-100-4"),
+            SpeakerPosition("Center", "center", 1, "BOMBER6-100-4"),
+        ],
+    ),
+    "6.0": SystemTopology(
+        name="6.0", label="6.0 — 6.0 Sem Sub",
+        channels=6, subs=0, atmos=0,
+        description="Front, center, surround, rear center. Sem subwoofer, resposta estendida pelos frontais.",
+        positions=[
+            SpeakerPosition("Front L/R", "satellite", 2, "BOMBER6-100-4"),
+            SpeakerPosition("Center", "center", 1, "BOMBER6-100-4"),
+            SpeakerPosition("Surround L/R", "satellite", 2, "BOMBER6-60-4"),
+            SpeakerPosition("Rear Center", "center", 1, "BOMBER6-60-4"),
         ],
     ),
 }

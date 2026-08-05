@@ -1,0 +1,81 @@
+# Perfis de objetivo de escuta — pesos configuráveis do score composto.
+#
+# IMPORTANTE (filosofia de projeto): estes pesos são uma ESCOLHA DE PROJETO
+# configurável, NÃO uma lei física. O motor sempre normaliza a soma para 1.0
+# (emitindo aviso se divergir). O usuário pode ajustar por perfil.
+#
+# Chaves esperadas por perfil: response, extension, spl, transient, qtc.
+# (Em yaml usamos `frequency`/`impact` como sinônimos de response/spl aceites —
+#  o loader normaliza para os nomes canônicos.)
+
+defaults:
+  hifi:
+    response: 0.40
+    transient: 0.20
+    extension: 0.15
+    qtc: 0.15
+    spl: 0.10
+
+  studio:
+    response: 0.45
+    transient: 0.25
+    qtc: 0.15
+    extension: 0.10
+    spl: 0.05
+
+  home_theater:
+    response: 0.25
+    extension: 0.30
+    spl: 0.25
+    transient: 0.10
+    qtc: 0.10
+
+  movies:
+    response: 0.25
+    extension: 0.30
+    spl: 0.30
+    transient: 0.10
+    qtc: 0.05
+
+  electronic_music:
+    response: 0.25
+    extension: 0.30
+    spl: 0.25
+    transient: 0.10
+    qtc: 0.10
+
+  rock:
+    response: 0.25
+    extension: 0.20
+    spl: 0.30
+    transient: 0.15
+    qtc: 0.10
+
+  party:
+    response: 0.20
+    spl: 0.40
+    extension: 0.20
+    transient: 0.10
+    qtc: 0.10
+
+  outdoor:
+    response: 0.20
+    spl: 0.40
+    extension: 0.20
+    transient: 0.10
+    qtc: 0.10
+
+  general:
+    response: 0.35
+    extension: 0.25
+    spl: 0.20
+    transient: 0.10
+    qtc: 0.10
+
+# `custom` pode carregar seus PRÓPRIOS pesos (fallback para general se ausente).
+custom:
+  response: 0.40
+  extension: 0.20
+  spl: 0.20
+  transient: 0.10
+  qtc: 0.10

@@ -13,8 +13,12 @@ from datetime import date
 from pathlib import Path
 from typing import Optional
 
-from config.master_spec import SatelliteSpec, SubwooferSpec
-from models.center import CenterSpec
+from core.log import get_logger
+
+log = get_logger(__name__)
+
+from config.master_spec import SatelliteSpec, SubwooferSpec, AtmosSpec, MDF_NOMINAL
+from models.center import CenterSpec, FRONT_THICKNESS
 from acoustic.calculator import DRIVERS
 from acoustic.driver_db import load_all_specs
 from core.material import MDF_ULTRA
@@ -42,6 +46,51 @@ class RoomConfig:
 
 
 @dataclass
+class ElectronicsConfig:
+    """Dados de amplificação/alimentação do sistema (AJUSTE v3 do plano acústico).
+
+    Alimenta PowerAnalysis / HeadroomAnalysis. Dados ausentes → Confidence baixa,
+    o Aurora nunca inventa números (power_analysis retorna "Atento (sem dados de amp)").
+    """
+    amplifier: str = "AVR receiver 7.2 ch"
+    power_supply: str = ""
+    target_voltage_v: float = 28.0     # tensão de pico RMS que o amp entrega
+    gain_limit_db: float = 0.0         # limite de ganho recomendado
+    channels: int = 5                  # nº de canais (ex: 5.1.2)
+    amp_power_w: float = 220.0         # potência RMS por canal que o amp entrega
+
+
+@dataclass
+class CrossoverConfig:
+    """Crossovers do sistema (passivo woofer↔tweeter + ativo sat↔sub).
+
+    O Aurora ANALISA o crossover escolhido (não o projeta). Mantém dois
+    crossovers explícitos em sincronia com o `CrossoverPlan` do motor acústico.
+    """
+    passive_hz: float = 2500.0   # woofer ↔ tweeter (filtro passivo interno)
+    subwoofer_hz: float = 80.0   # satélite ↔ subwoofer (filtro ativo)
+    order: int = 2               # ordem do filtro passivo (Butterworth)
+
+
+@dataclass
+class DesignConfig:
+    """Modo e afinação do Goal-Driven Design Loop (PLANO_GOAL_DESIGN_LOOP v2).
+
+    - ``mode``: ``"frozen"`` (Aurora 2.1 — só avalia, não altera nada; preserva a
+      geometria congelada documentada em AGENTS.md) ou ``"free"`` (CAD — o Optimization
+      Engine itera sobre variáveis livres até convergência). Default **frozen**.
+    - Os límites de viabilidade (max width/height/depth/weight/cost/sensitivity) não
+      vivem aqui: ficam em ``design/types.py → DesignConstraints``, que é o objeto
+      funcional usado pelo Optimization Engine (constraints 2.x do plano).
+    - ``max_iterations`` / ``stall_limit`` são apenas afinações numéricas simples.
+    """
+    mode: str = "frozen"              # frozen | free
+    allow_constraint_violation: bool = False   # default off (candidato violador descartado)
+    max_iterations: int = 20
+    stall_limit: int = 5
+
+
+@dataclass
 class ProjectProfile:
     # Identity
     name: str = "Default"
@@ -61,6 +110,15 @@ class ProjectProfile:
     # Room
     room: RoomConfig = field(default_factory=RoomConfig)
 
+    # Electronics / Amplification (Aurora Acoustics engine Power/Headroom)
+    electronics: ElectronicsConfig = field(default_factory=ElectronicsConfig)
+
+    # Crossovers (analisados, não projetados pelo Aurora)
+    crossover: CrossoverConfig = field(default_factory=CrossoverConfig)
+
+    # Goal-Driven Design Loop (frozen/free, afinações)
+    design: DesignConfig = field(default_factory=DesignConfig)
+
     # Topology
     topology: str = "2.1"
     drivers: dict[str, str] = field(default_factory=lambda: {
@@ -71,6 +129,7 @@ class ProjectProfile:
     # Drivers (legacy — kept for backward compat, migrated to drivers dict)
     satellite_driver: str = "BOMBER6-100-4"
     subwoofer_driver: str = "BOMBER10-4"
+    center_driver: str = "BOMBER6-100-4"
     tweeter_driver: str = "DC28F-8"
     preferred_drivers: list[str] = field(default_factory=lambda: ["BOMBER6-100-4", "BOMBER10-4", "BOMBER6-60-4"])
 
@@ -78,23 +137,64 @@ class ProjectProfile:
     satellite_name: str = "Satélite S-165"
     subwoofer_name: str = 'Subwoofer Dual 10"'
     center_name: str = "Canal Central C-100"
+    atmos_name: str = "Atmos A-100"
     satellite_code: str = "SAT"
     subwoofer_code: str = "SUB"
     center_code: str = "CEN"
+    atmos_code: str = "ATM"
     satellite: dict = field(default_factory=lambda: _spec_to_dict(SatelliteSpec()))
     subwoofer: dict = field(default_factory=lambda: _spec_to_dict(SubwooferSpec()))
     center: dict = field(default_factory=lambda: _spec_to_dict(CenterSpec()))
+    atmos: dict = field(default_factory=lambda: _spec_to_dict(AtmosSpec()))
 
     # Material
     material: MaterialConfig = field(default_factory=MaterialConfig)
     finish: str = ""
+
+    # Advanced Engineering Specifications Mode
+    use_advanced_specs: bool = False
+    advanced_engineering: dict = field(default_factory=lambda: {
+        "satellite": {
+            "custom_dimensions": False, "width": 200, "height": 470, "depth": 235,
+            "wood_thickness": 18, "wood_type": "MDF Ultra Premium", "density": 760,
+            "lining_material": "Manta de Poliéster 40 mm", "lining_enabled": True, "enclosure_type": "Selada (Closed)",
+            "manufacturer_volume_l": 0.0, "brace_type": "horizontal", "brace_quantity": 2,
+            "brace_auto": False
+        },
+        "subwoofer": {
+            "custom_dimensions": False, "width": 620, "height": 420, "depth": 340,
+            "wood_thickness": 18, "wood_type": "MDF Ultra Premium", "density": 760,
+            "lining_material": "Manta de Poliéster 40 mm", "lining_enabled": True, "enclosure_type": "Selada (Closed)",
+            "manufacturer_volume_l": 0.0, "brace_type": "horizontal", "brace_quantity": 4,
+            "brace_auto": False
+        },
+        "center": {
+            "custom_dimensions": False, "width": 420, "height": 210, "depth": 200,
+            "wood_thickness": 18, "wood_type": "MDF Ultra Premium", "density": 760,
+            "lining_material": "Manta de Poliéster 40 mm", "lining_enabled": True, "enclosure_type": "Selada (Closed)",
+            "manufacturer_volume_l": 0.0, "brace_type": "none", "brace_quantity": 0,
+            "brace_auto": False
+        },
+        "atmos": {
+            "custom_dimensions": False, "width": 200, "height": 320, "depth": 180,
+            "wood_thickness": 18, "wood_type": "MDF Ultra Premium", "density": 760,
+            "lining_material": "Manta de Poliéster 40 mm", "lining_enabled": True, "enclosure_type": "Selada (Closed)",
+            "manufacturer_volume_l": 0.0, "brace_type": "none", "brace_quantity": 0,
+            "brace_auto": False
+        }
+    })
 
     # Drawing style
     cutplan_style: CutPlanStyle = field(default_factory=CutPlanStyle)
     ortho_style: OrthoStyle = field(default_factory=OrthoStyle)
     section_style: SectionStyle = field(default_factory=SectionStyle)
     exploded_style: ExplodedStyle = field(default_factory=ExplodedStyle)
+    frontal_style: OrthoStyle = field(default_factory=OrthoStyle)
+    brace_style: OrthoStyle = field(default_factory=OrthoStyle)
     technical_style: TechnicalStyle = field(default_factory=TechnicalStyle)
+
+    # Manual cut-plan layout (per cabinet type: "sat", "sub", "cen", "atm", "sistema")
+    cutplan_layout: dict[str, list] = field(default_factory=dict)
 
     # Output
     output: OutputConfig = field(default_factory=OutputConfig)
@@ -134,6 +234,12 @@ def _dict_to_profile(data: dict) -> ProjectProfile:
         data["output"] = OutputConfig(**data["output"])
     if isinstance(data.get("room"), dict):
         data["room"] = RoomConfig(**data["room"])
+    if isinstance(data.get("electronics"), dict):
+        data["electronics"] = ElectronicsConfig(**data["electronics"])
+    if isinstance(data.get("crossover"), dict):
+        data["crossover"] = CrossoverConfig(**data["crossover"])
+    if isinstance(data.get("design"), dict):
+        data["design"] = DesignConfig(**data["design"])
     if isinstance(data.get("cutplan_style"), dict):
         data["cutplan_style"] = CutPlanStyle(**data["cutplan_style"])
     if isinstance(data.get("ortho_style"), dict):
@@ -142,6 +248,10 @@ def _dict_to_profile(data: dict) -> ProjectProfile:
         data["section_style"] = SectionStyle(**data["section_style"])
     if isinstance(data.get("exploded_style"), dict):
         data["exploded_style"] = ExplodedStyle(**data["exploded_style"])
+    if isinstance(data.get("frontal_style"), dict):
+        data["frontal_style"] = OrthoStyle(**data["frontal_style"])
+    if isinstance(data.get("brace_style"), dict):
+        data["brace_style"] = OrthoStyle(**data["brace_style"])
     if isinstance(data.get("technical_style"), dict):
         data["technical_style"] = TechnicalStyle(**data["technical_style"])
 
@@ -195,8 +305,40 @@ def save_profile(profile: ProjectProfile, path: Path | str) -> None:
         json.dump(_profile_to_dict(profile), f, indent=2, ensure_ascii=False)
 
 
+def _apply_brace(data: dict, adv: dict, spec_cls, cab_type: str) -> None:
+    """Resolve o tipo/quantidade de travessas de uma caixa.
+
+    - ``brace_auto=True`` (Modo Avançado) → **estima** automaticamente pela prescrição
+      estrutural (Structural Prescriber): com base no vão livre das dimensões efetivas
+      do perfil, decide ``none / horizontal / window / cross`` e a quantidade.
+    - caso contrário → usa os valores **manuais** configurados no perfil (default).
+    """
+    if not adv:
+        return
+    if adv.get("brace_auto"):
+        from structural.advisor import prescribe_bracing
+        presc = prescribe_bracing(spec_cls(**data), cab_type)
+        data["brace_type"] = presc["prescribed_brace_type"]
+        data["brace_quantity"] = presc["prescribed_brace_quantity"]
+    else:
+        if adv.get("brace_type"):
+            data["brace_type"] = str(adv["brace_type"])
+        if adv.get("brace_quantity") is not None:
+            data["brace_quantity"] = int(adv["brace_quantity"])
+
+
 def build_satellite_spec(profile: ProjectProfile) -> SatelliteSpec:
     data = {k: v for k, v in profile.satellite.items() if k in SatelliteSpec.model_fields}
+    adv = profile.advanced_engineering.get("satellite", {})
+    if adv:
+        if getattr(profile, 'use_advanced_specs', False) and adv.get("custom_dimensions"):
+            if adv.get("width"): data["width"] = float(adv["width"])
+            if adv.get("height"): data["height"] = float(adv["height"])
+            if adv.get("depth"): data["depth"] = float(adv["depth"])
+        if adv.get("wood_thickness"):
+            data["panel"] = float(adv["wood_thickness"])
+            data["front"] = float(adv["wood_thickness"]) * 2
+        _apply_brace(data, adv, SatelliteSpec, "satellite")
     if profile.tweeter_driver:
         specs = load_all_specs()
         tw = specs.get(profile.tweeter_driver)
@@ -216,17 +358,89 @@ def build_satellite_spec(profile: ProjectProfile) -> SatelliteSpec:
 
 
 def build_subwoofer_spec(profile: ProjectProfile) -> SubwooferSpec:
-    return SubwooferSpec(**{
-        k: v for k, v in profile.subwoofer.items()
-        if k in SubwooferSpec.model_fields
-    })
+    data = {k: v for k, v in profile.subwoofer.items() if k in SubwooferSpec.model_fields}
+    adv = profile.advanced_engineering.get("subwoofer", {})
+    if adv:
+        if getattr(profile, 'use_advanced_specs', False) and adv.get("custom_dimensions"):
+            if adv.get("width"): data["width"] = float(adv["width"])
+            if adv.get("height"): data["height"] = float(adv["height"])
+            if adv.get("depth"): data["depth"] = float(adv["depth"])
+        if adv.get("wood_thickness"):
+            data["panel"] = float(adv["wood_thickness"])
+            data["front"] = float(adv["wood_thickness"]) * 2
+            data["divider"] = float(adv["wood_thickness"]) * 2
+        _apply_brace(data, adv, SubwooferSpec, "subwoofer")
+        if adv.get("sub_mode"):
+            mode = str(adv["sub_mode"])
+            data["num_chambers"] = 1 if "simples" in mode.lower() or "1 driver" in mode.lower() else 2
+        elif adv.get("num_chambers") is not None:
+            data["num_chambers"] = int(adv["num_chambers"])
+    return SubwooferSpec(**data)
+
+
+# Template MTM para o Canal Central: 2 woofers 4" (BOMBER4-30-4) + tweeter,
+# caixa horizontal 420x210x200. Woofers em X=90/330, tweeter central X=210.
+_CENTER_MTM_TEMPLATE: dict = {
+    "layout": "mtm",
+    "width": 420, "height": 210, "depth": 200,
+    "panel": MDF_NOMINAL, "front": FRONT_THICKNESS,
+    "woofer_diameter": 100, "woofer_cutout": 92,
+    "woofer_recess_diameter": 106, "woofer_recess_depth": 5,
+    "woofer_screw_count": 4, "woofer_screw_pcd": 115,
+    "woofer_center_x": 90, "woofer_center_x2": 330,
+    "tweeter_diameter": 25, "tweeter_cutout": 74,
+    "tweeter_recess_diameter": 104, "tweeter_recess_depth": 5,
+    "tweeter_screw_count": 4, "tweeter_screw_pcd": 92,
+    "tweeter_center_x": 210,
+    "transducer_center_y": 105, "corner_radius": 8,
+}
 
 
 def build_center_spec(profile: ProjectProfile) -> CenterSpec:
-    return CenterSpec(**{
-        k: v for k, v in profile.center.items()
-        if k in CenterSpec.model_fields
-    })
+    """Build the CenterSpec honoring the selected center layout.
+
+    ``side_by_side`` (default) usa o midwoofer 6.5" BOMBER6-100-4 (timbre
+    matching com o satélite); ``mtm`` usa 2 woofers 4" + tweeter.
+    A escolha vem de ``advanced_engineering["center"]["layout"]`` (seleção do
+    diálogo avançado na GUI) e vale mesmo sem dimensões personalizadas.
+    """
+    adv: dict = profile.advanced_engineering.get("center", {}) or {}
+    raw = str(adv.get("layout", "") or "")
+    layout = "mtm" if "mtm" in raw.lower() else "side_by_side"
+
+    if layout == "mtm":
+        data = dict(_CENTER_MTM_TEMPLATE)
+    else:
+        data = {k: v for k, v in profile.center.items() if k in CenterSpec.model_fields}
+        data.pop("layout", None)
+
+    if adv:
+        if getattr(profile, "use_advanced_specs", False) and adv.get("custom_dimensions"):
+            if adv.get("width"): data["width"] = float(adv["width"])
+            if adv.get("height"): data["height"] = float(adv["height"])
+            if adv.get("depth"): data["depth"] = float(adv["depth"])
+        if adv.get("wood_thickness"):
+            data["panel"] = float(adv["wood_thickness"])
+            data["front"] = float(adv["wood_thickness"]) * 2
+        _apply_brace(data, adv, CenterSpec, "center")
+
+    data["layout"] = layout
+    return CenterSpec(**data)
+
+
+def build_atmos_spec(profile: ProjectProfile) -> AtmosSpec:
+    data = {k: v for k, v in profile.atmos.items() if k in AtmosSpec.model_fields}
+    adv = profile.advanced_engineering.get("atmos", {})
+    if adv:
+        if getattr(profile, 'use_advanced_specs', False) and adv.get("custom_dimensions"):
+            if adv.get("width"): data["width"] = float(adv["width"])
+            if adv.get("height"): data["height"] = float(adv["height"])
+            if adv.get("depth"): data["depth"] = float(adv["depth"])
+        if adv.get("wood_thickness"):
+            data["panel"] = float(adv["wood_thickness"])
+            data["front"] = float(adv["wood_thickness"])
+        _apply_brace(data, adv, AtmosSpec, "atmos")
+    return AtmosSpec(**data)
 
 
 # ── CLI helpers ──────────────────────────────────────────────────────────────

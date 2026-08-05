@@ -72,9 +72,31 @@ def _check_page_break_table(c: canvas.Canvas, y: float, table_rows: list, row_he
     return y
 
 
+def _draw_graphic_scale(c: canvas.Canvas) -> None:
+    """Draw a 100 mm graphic scale bar at the bottom-left of the sheet."""
+    from reportlab.lib.units import mm
+    x0 = MARGIN + 10 * mm
+    y0 = MARGIN + 10 * mm
+    total_len = 100 * mm
+    c.setStrokeColor(black)
+    c.setLineWidth(0.3)
+    c.line(x0, y0, x0 + total_len, y0)
+    c.line(x0, y0 - 1 * mm, x0, y0 + 2 * mm)
+    c.line(x0 + total_len, y0 - 1 * mm, x0 + total_len, y0 + 2 * mm)
+    c.setFont("Helvetica", 7)
+    for i in range(0, 101, 10):
+        x = x0 + i * mm
+        tick_h = 2 * mm if i % 20 == 0 else 1 * mm
+        c.line(x, y0 - tick_h, x, y0 + tick_h)
+        if i % 40 == 0:
+            c.drawCentredString(x, y0 - 4 * mm, str(i))
+    c.drawString(x0 + total_len + 2, y0 - 4, "mm")
+
+
 def _draw_stamp(c: canvas.Canvas, code: str = "", scale: str = "1:1") -> None:
     tb = TitleBlockData(drawing_number=code, scale=scale)
     draw_pdf_stamp(c, tb, A3_W)
+    _draw_graphic_scale(c)
 
 
 def _draw_page_border(c: canvas.Canvas) -> None:

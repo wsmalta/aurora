@@ -40,6 +40,10 @@ class SatelliteSpec(BaseModel):
     brace_window_radius: float = Field(default=15, description="Raio dos cantos das janelas (mm)")
     brace_frame: float = Field(default=22, description="Espessura da moldura (mm)")
     brace_quantity: int = Field(default=2, description="Total de travessas por caixa")
+    brace_type: str = Field(default="horizontal", description="Tipo de travessa: horizontal, vertical, window, none")
+    brace_anchor_from_top: bool = Field(
+        default=False, description="Posições de travessa (brace_pos_y1/y2) medidas do topo da caixa"
+    )
 
     @property
     def brace_width(self):
@@ -93,6 +97,20 @@ class SatelliteSpec(BaseModel):
     def internal_volume_liters(self):
         return (self.internal_width * self.internal_height * self.internal_depth) / 1_000_000
 
+    @property
+    def net_internal_volume_liters(self):
+        gross = self.internal_volume_liters
+        driver_vol = 0.35  # Woofer + Tweeter displacement
+        brace_vol = 0.0
+        if self.brace_type != "none" and self.brace_quantity > 0:
+            solid = (self.brace_width * self.brace_height * self.panel) / 1_000_000
+            if self.brace_type in ("window", "horizontal"):
+                windows = (self.brace_window_w * self.brace_window_h * self.panel * 4) / 1_000_000
+                brace_vol = max(0.0, solid - windows) * self.brace_quantity
+            else:
+                brace_vol = solid * self.brace_quantity
+        return max(0.5, round(gross - driver_vol - brace_vol, 2))
+
 
 class SubwooferSpec(BaseModel):
     width: float = Field(default=620, description="Largura externa (mm)")
@@ -124,6 +142,31 @@ class SubwooferSpec(BaseModel):
     brace_window_radius: float = Field(default=15, description="Raio das janelas (mm)")
     brace_frame: float = Field(default=40, description="Espessura da moldura (mm)")
     brace_quantity: int = Field(default=4, description="Total de travessas (2 por câmara)")
+    brace_type: str = Field(default="horizontal", description="Tipo de travessa: horizontal, vertical, window, none")
+    brace_anchor_from_top: bool = Field(
+        default=True, description="Posições de travessa (brace_pos_y1/y2) medidas do topo da caixa"
+    )
+    brace_magnet_clearance: float = Field(
+        default=25, description="Folga de engenharia ao redor do ímã do driver p/ janela da travessa (mm)"
+    )
+    brace_min_border: float = Field(
+        default=50, description="Borda mínima da travessa p/ rigidez estrutural (mm)"
+    )
+    brace_default_magnet_diameter: float = Field(
+        default=134, description="Diâmetro do ímã usado quando o driver não informa (mm)"
+    )
+
+    num_chambers: int = Field(
+        default=2, description="Número de câmaras seladas do subwoofer (1 ou 2). 1 = driver único centralizado, sem divisória."
+    )
+
+    @property
+    def has_dual_chambers(self) -> bool:
+        return self.num_chambers >= 2
+
+    @property
+    def has_divider(self) -> bool:
+        return self.num_chambers >= 2
 
     @property
     def internal_width(self):
@@ -139,7 +182,9 @@ class SubwooferSpec(BaseModel):
 
     @property
     def chamber_width(self):
-        return (self.internal_width - self.divider) / 2
+        if self.num_chambers >= 2:
+            return (self.internal_width - self.divider) / 2
+        return self.internal_width
 
     @property
     def chamber_height(self):
@@ -150,20 +195,63 @@ class SubwooferSpec(BaseModel):
         return self.internal_depth
 
     @property
+    def driver_centers_x(self) -> list[float]:
+        """Centros X (mm) dos drivers montados na frente."""
+        if self.num_chambers >= 2:
+            return [self.width / 4, 3 * self.width / 4]
+        return [self.width / 2]
+
+    @property
     def driver_left_x(self):
-        return self.width / 4
+        return self.driver_centers_x[0]
 
     @property
     def driver_right_x(self):
-        return 3 * self.width / 4
+        return self.driver_centers_x[-1]
 
     @property
     def driver_center_cc(self):
         return self.driver_right_x - self.driver_left_x
 
     @property
+    def num_drivers(self) -> int:
+        return len(self.driver_centers_x)
+
+    @property
+    def internal_volume_liters(self):
+        return (self.internal_width * self.internal_height * self.internal_depth) / 1_000_000
+
+    @property
     def internal_volume_liters_per_chamber(self):
         return (self.chamber_width * self.chamber_height * self.chamber_depth) / 1_000_000
+
+    @property
+    def net_chamber_volume_liters(self):
+        gross = self.internal_volume_liters_per_chamber
+        driver_vol = 0.8  # Subwoofer 10" displacement
+        brace_vol = 0.0
+        if self.brace_type != "none" and self.brace_quantity > 0:
+            braces_per_chamber = max(1, self.brace_quantity // max(1, self.num_chambers))
+            solid = (self.brace_width * self.brace_height * self.panel) / 1_000_000
+            if self.brace_type in ("window", "horizontal"):
+                windows = (self.brace_window_w * self.brace_window_h * self.panel * 2) / 1_000_000
+                brace_vol = max(0.0, solid - windows) * braces_per_chamber
+            else:
+                brace_vol = solid * braces_per_chamber
+        return max(1.0, round(gross - driver_vol - brace_vol, 2))
+
+    @property
+    def total_volume_liters(self) -> float:
+        """Volume total selado (todas as câmaras somadas) de acordo com num_chambers."""
+        if self.num_chambers >= 2:
+            return self.chamber_width * self.chamber_height * self.chamber_depth * 2 / 1_000_000
+        return self.internal_volume_liters_per_chamber
+
+    @property
+    def net_total_volume_liters(self) -> float:
+        if self.num_chambers >= 2:
+            return round(self.net_chamber_volume_liters * 2, 2)
+        return self.net_chamber_volume_liters
 
     # Brace: horizontal members parallel to bottom panel
     @property
@@ -184,8 +272,39 @@ class SubwooferSpec(BaseModel):
 
     @property
     def brace_pos_y1(self):
-        return self.internal_height / 3  # 1/3 from bottom
+        # Top brace center from device center — clears the driver body (recess) above it
+        r = self.driver_recess_diameter / 2
+        return self.height / 2 - (r + self.panel / 2 + 14)
 
     @property
     def brace_pos_y2(self):
-        return 2 * self.internal_height / 3  # 2/3 from bottom
+        # Bottom brace center from device center — clears the driver body (recess) below it
+        r = self.driver_recess_diameter / 2
+        return self.height / 2 + (r + self.panel / 2 + 9)
+
+
+class AtmosSpec(SatelliteSpec):
+    width: float = Field(default=200, description="Largura externa (mm)")
+    height: float = Field(default=320, description="Altura externa (mm)")
+    depth: float = Field(default=180, description="Profundidade externa (mm)")
+    front: float = Field(default=18, description="Espessura da frente (mm) — single layer, not dual")
+    tweeter_center_y: float = Field(default=60, description="Tweeter centro Y a partir do topo (mm)")
+    woofer_center_y: float = Field(default=180, description="Woofer centro Y a partir do topo (mm)")
+    brace_type: str = Field(default="none", description="Atmos não possui travessa estrutural")
+    brace_quantity: int = Field(default=0, description="Sem travessa estrutural")
+
+    @property
+    def brace_width(self):
+        return 0
+
+    @property
+    def brace_height(self):
+        return 0
+
+    @property
+    def brace_window_w(self):
+        return 0
+
+    @property
+    def brace_window_h(self):
+        return 0

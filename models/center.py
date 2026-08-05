@@ -9,19 +9,33 @@ FRONT_THICKNESS = 36
 
 
 class CenterSpec(BaseModel):
+    """Spec do Canal Central C-100.
+
+    Suporta dois formatos (campo ``layout``):
+
+    - ``side_by_side`` (default): 1 woofer 6.5" (BOMBER6-100-4, timbre matching
+      com o satélite) + 1 tweeter, caixa 420x210x200.
+    - ``mtm``: 2 woofers 4" + 1 tweeter (MTM horizontal), caixa 420x150x200;
+      os dois woofers são posicionados em ``woofer_center_x`` e
+      ``woofer_center_x2``.
+    """
+
+    layout: str = Field(default="side_by_side", description="Formato: side_by_side | mtm")
+
     width: float = Field(default=420, description="Largura externa (mm)")
-    height: float = Field(default=150, description="Altura externa (mm)")
+    height: float = Field(default=210, description="Altura externa (mm)")
     depth: float = Field(default=200, description="Profundidade externa (mm)")
     panel: float = Field(default=MDF_NOMINAL, description="Espessura dos painéis (mm)")
     front: float = Field(default=FRONT_THICKNESS, description="Espessura da frente dupla (mm)")
 
-    woofer_diameter: float = Field(default=100, description='Woofer 4" diâmetro (mm)')
-    woofer_cutout: float = Field(default=85, description="Woofer furo passante (mm)")
-    woofer_recess_diameter: float = Field(default=110, description="Woofer rebaixo diâmetro (mm)")
-    woofer_recess_depth: float = Field(default=5, description="Woofer rebaixo profundidade (mm)")
-    woofer_screw_count: int = Field(default=4, description="Woofer parafusos")
-    woofer_screw_pcd: float = Field(default=95, description="Woofer PCD (mm)")
-    woofer_center_x: float = Field(default=140, description="Woofer centro X (mm)")
+    woofer_diameter: float = Field(default=166.1, description='Woofer 6.5" diâmetro (mm)')
+    woofer_cutout: float = Field(default=142.3, description="Woofer furo passante (mm)")
+    woofer_recess_diameter: float = Field(default=168, description="Woofer rebaixo diâmetro (mm)")
+    woofer_recess_depth: float = Field(default=7, description="Woofer rebaixo profundidade (mm)")
+    woofer_screw_count: int = Field(default=8, description="Woofer parafusos")
+    woofer_screw_pcd: float = Field(default=157, description="Woofer PCD (mm)")
+    woofer_center_x: float = Field(default=140, description="Woofer 1º centro X (mm)")
+    woofer_center_x2: float = Field(default=0, description="Woofer 2º centro X (mm, só MTM)")
 
     tweeter_diameter: float = Field(default=25, description='Tweeter 1" diâmetro (mm)')
     tweeter_cutout: float = Field(default=74, description="Tweeter furo passante (mm)")
@@ -31,8 +45,29 @@ class CenterSpec(BaseModel):
     tweeter_screw_pcd: float = Field(default=92, description="Tweeter PCD (mm)")
     tweeter_center_x: float = Field(default=280, description="Tweeter centro X (mm)")
 
-    transducer_center_y: float = Field(default=48, description="Centro Y dos transdutores (mm)")
+    transducer_center_y: float = Field(default=105, description="Centro Y dos transdutores (mm)")
     corner_radius: float = Field(default=8, description="Raio dos cantos (mm)")
+    brace_type: str = Field(default="none", description="Tipo de travessa: horizontal, vertical, window, none")
+    brace_quantity: int = Field(default=0, description="Total de travessas")
+
+    @property
+    def woofer_count(self) -> int:
+        return 2 if self.layout == "mtm" else 1
+
+    @property
+    def woofer_center_xs(self) -> list[float]:
+        xs = [self.woofer_center_x]
+        if self.layout == "mtm" and self.woofer_center_x2 > 0:
+            xs.append(self.woofer_center_x2)
+        return xs
+
+    @property
+    def woofer_label(self) -> str:
+        return 'Woofer 6.5"' if self.layout != "mtm" else 'Woofer 4"'
+
+    @property
+    def cabinet_label(self) -> str:
+        return "Canal Central C-100"
 
     @property
     def internal_width(self):
@@ -59,13 +94,14 @@ class CenterCabinet(Cabinet):
         self._solid_3d = self.build_3d()
 
     def build_3d(self):
-        from core.cad import build_center_3d
-
-        return build_center_3d(self.spec)
+        try:
+            from core.cad import build_center_3d
+            return build_center_3d(self.spec)
+        except (RuntimeError, ImportError):
+            return None
 
     def build_panels(self) -> None:
         s = self.spec
-        cx = s.woofer_center_x
         tx = s.tweeter_center_x
         cy = s.transducer_center_y
         body_depth = s.depth - s.front
@@ -74,15 +110,22 @@ class CenterCabinet(Cabinet):
             name="Frente externa",
             width=s.width,
             height=s.height,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             recesses=[
-                Recess(x=cx, y=cy, diameter=s.woofer_recess_diameter, depth=s.woofer_recess_depth),
+                Recess(x=x, y=cy, diameter=s.woofer_recess_diameter, depth=s.woofer_recess_depth)
+                for x in s.woofer_center_xs
+            ]
+            + [
                 Recess(
                     x=tx, y=cy, diameter=s.tweeter_recess_diameter, depth=s.tweeter_recess_depth
-                ),
+                )
             ],
-            holes=screw_holes_on_pcd(cx, cy, s.woofer_screw_pcd, s.woofer_screw_count, 3.5)
+            holes=[
+                hole
+                for x in s.woofer_center_xs
+                for hole in screw_holes_on_pcd(x, cy, s.woofer_screw_pcd, s.woofer_screw_count, 3.5)
+            ]
             + screw_holes_on_pcd(tx, cy, s.tweeter_screw_pcd, s.tweeter_screw_count, 3.5),
             corner_radius=s.corner_radius,
             notes="Rebaixos dos transdutores",
@@ -93,12 +136,13 @@ class CenterCabinet(Cabinet):
             name="Frente interna",
             width=s.width,
             height=s.height,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             cutouts=[
-                Cutout(x=cx, y=cy, diameter=s.woofer_cutout, description="Woofer passante"),
-                Cutout(x=tx, y=cy, diameter=s.tweeter_cutout, description="Tweeter passante"),
-            ],
+                Cutout(x=x, y=cy, diameter=s.woofer_cutout, description="Woofer passante")
+                for x in s.woofer_center_xs
+            ]
+            + [Cutout(x=tx, y=cy, diameter=s.tweeter_cutout, description="Tweeter passante")],
             chamfer=True,
             notes="Furos passantes + chanfros",
         )
@@ -108,7 +152,7 @@ class CenterCabinet(Cabinet):
             name="Fundo",
             width=s.internal_width,
             height=s.internal_height,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             notes="Furo do borne",
         )
@@ -118,7 +162,7 @@ class CenterCabinet(Cabinet):
             name="Lateral esquerda",
             width=s.height,
             height=body_depth,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             notes="Painel estrutural",
         )
@@ -128,7 +172,7 @@ class CenterCabinet(Cabinet):
             name="Lateral direita",
             width=s.height,
             height=body_depth,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             notes="Painel estrutural",
         )
@@ -138,7 +182,7 @@ class CenterCabinet(Cabinet):
             name="Topo",
             width=s.internal_width,
             height=body_depth,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             notes="Entre laterais",
         )
@@ -148,7 +192,7 @@ class CenterCabinet(Cabinet):
             name="Base",
             width=s.internal_width,
             height=body_depth,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             notes="Entre laterais",
         )

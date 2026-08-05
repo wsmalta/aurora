@@ -99,6 +99,10 @@ class OrthoStyle(BaseDrawingStyle):
     pad: float = 20
     title_y: float = 18
     view_label_y: float = -14
+    font_size_title: float = 6.0
+    font_size_view_label: float = 9.0
+    font_size_info: float = 7.0
+    font_size_dim: float = 9.0
     text_overrides: dict = field(default_factory=dict)
 
 
@@ -110,6 +114,10 @@ class SectionStyle(BaseDrawingStyle):
     min_width: float = 100
     title_y: float = 18
     view_label_y: float = -14
+    font_size_title: float = 6.0
+    font_size_view_label: float = 9.0
+    font_size_info: float = 7.0
+    font_size_dim: float = 9.0
     text_overrides: dict = field(default_factory=dict)
 
 
@@ -119,6 +127,10 @@ class ExplodedStyle(BaseDrawingStyle):
     balloon_radius: float = 7
     balloon_fill: str = "#f5e6a3"
     title_y: float = 16
+    font_size_title: float = 6.0
+    font_size_view_label: float = 9.0
+    font_size_info: float = 7.0
+    font_size_dim: float = 9.0
     text_overrides: dict = field(default_factory=dict)
 
 

@@ -1,0 +1,16 @@
+{
+  "_project": "Golden reference / calibração imutável (AJUSTE v4)",
+  "_purpose": "Subwoofer selado compacto, Qtc alto (~2.2), objetivo Home Theater (Qtc tolerado).",
+  "driver": "BOMBER10-4",
+  "vb_liters": 14.0,
+  "goal": "home_theater",
+  "cab_type": "subwoofer",
+  "expected": {
+    "qtc": 2.189,
+    "fc_hz": 67.3,
+    "f3_hz": 45.0,
+    "application_score": 78,
+    "overall": 71,
+    "verdict": "APROVADO"
+  }
+}

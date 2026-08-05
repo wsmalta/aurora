@@ -4,9 +4,17 @@
 import sys
 import os
 import argparse
+import copy
+import zipfile
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+from core.log import get_logger
+
+log = get_logger(__name__)
+
+from config.builders import CabinetGenConfig
 from config.profile import (
     ProjectProfile, resolve_profile, init_default_profile, list_profiles,
     save_profile, default_profile, PROFILE_DIR,
@@ -16,6 +24,7 @@ from config.profile import (
 )
 
 OUTPUT = Path(__file__).parent / "output"
+BACKUP_DIR = Path(__file__).parent / "output_backups"
 
 _profile: Optional[ProjectProfile] = None
 
@@ -27,358 +36,376 @@ def get_profile() -> ProjectProfile:
     return _profile
 
 
-def generate_satellite_docs():
-    from models.satellite import SatelliteCabinet
+def _topology_has(cab_type: str) -> bool:
+    """True if the active profile's topology includes a position of cab_type."""
+    from config.system_topology import get_topology
+    topo = get_topology((get_profile().topology if get_profile() else "2.1") or "2.1")
+    return any(p.cab_type == cab_type for p in topo.positions)
+
+
+BACKUP_ZIP_LIMIT = 50  # max backup files before cleanup
+
+
+def _backup_output(profile_name: str) -> Path | None:
+    """Zip output/ contents into output_backups/<profile>_<timestamp>.zip."""
+    if not OUTPUT.exists() or not any(OUTPUT.iterdir()):
+        return None
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    safe_name = profile_name.replace(" ", "_").replace("/", "-")
+    zip_path = BACKUP_DIR / f"{safe_name}_{ts}.zip"
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for fpath in OUTPUT.rglob("*"):
+            if fpath.is_file():
+                arcname = str(fpath.relative_to(OUTPUT.parent))
+                zf.write(fpath, arcname)
+    # rotate old backups
+    backups = sorted(BACKUP_DIR.glob(f"{safe_name}_*.zip"))
+    while len(backups) > BACKUP_ZIP_LIMIT:
+        backups[0].unlink()
+        backups = backups[1:]
+    log.info("  Backup: %s", zip_path)
+    return zip_path
+
+
+def _generate_cabinet_docs(cfg: CabinetGenConfig, *, override_cab=None, override_spec=None, override_driver=None, override_base=None, position_label: str = "", driver_label: str = "") -> None:
+    """Generic function to generate all documentation for a cabinet type."""
     from exporters.bom import format_bom_text
     from exporters.svg import (
-        svg_from_ortho,
-        svg_from_section,
-        svg_from_exploded,
-        write_svg,
-        prancha_svg,
-        wrap_for_prancha,
+        svg_from_ortho, svg_from_section, svg_from_exploded,
+        write_svg, prancha_svg, wrap_for_prancha,
     )
-    from exporters.dxf import generate_satellite_dxf
     from exporters.pdf import (
-        generate_cutlist_pdf,
-        generate_orthographic_pdf,
-        generate_document_pdf,
-        generate_combined_views_pdf,
-        generate_cutplan_pdf,
-        generate_response_pdf,
+        generate_cutlist_pdf, generate_orthographic_pdf,
+        generate_document_pdf, generate_combined_views_pdf,
+        generate_cutplan_pdf, generate_response_pdf,
     )
-    from drawings.orthographic import generate_satellite_orthographic
-    from drawings.sections import generate_satellite_sections
-    from drawings.exploded import generate_satellite_exploded
-    from config.profile import build_satellite_spec
-
-    p = get_profile()
-    sat_spec = build_satellite_spec(p)
-    cab = SatelliteCabinet(spec=sat_spec, name=p.satellite_name, code=p.satellite_code)
-    base = OUTPUT / "satelites"
-    base.mkdir(parents=True, exist_ok=True)
-
-    pn = p.project_name
-    ps = p.project_subtitle
-    mat = f"{p.material.name} {sat_spec.panel:.0f} mm"
-    fin = p.finish if p.finish else "PU Preto Acetinado"
-    sat_drv = p.satellite_driver
-
-    print("[SAT] Gerando lista de corte...")
-    bom_txt = format_bom_text(cab)
-    (base / "SAT-007_lista_de_corte.txt").write_text(bom_txt, encoding="utf-8")
-
-    print("[SAT] Gerando PDF lista de corte...")
-    generate_cutlist_pdf(cab, str(base / "SAT-007_lista_de_corte.pdf"), pn)
-
-    print("[SAT] Gerando vistas ortográficas SVG...")
-    ortho_views = generate_satellite_orthographic(sat_spec, sat_drv)
-    svg_content = svg_from_ortho(ortho_views, "SAT-002 — VISTAS ORTOGRAFICAS", style=p.ortho_style)
-    write_svg(
-        str(base / "SAT-002_vistas_ortograficas.svg"),
-        wrap_for_prancha(svg_content, code="SAT-002", scale="1:2", project_name=pn, style=p.ortho_style),
-    )
-
-    print("[SAT] Gerando PDF vistas ortográficas...")
-    generate_orthographic_pdf(cab, str(base / "SAT-002_vistas_ortograficas.pdf"), ortho_views, pn, mat)
-
-    print("[SAT] Gerando cortes SVG/PDF...")
-    sections = generate_satellite_sections(sat_spec, sat_drv)
-    svg_sections = svg_from_section(sections, "SAT-003 — CORTES A-A E B-B", style=p.section_style)
-    write_svg(
-        str(base / "SAT-003_cortes.svg"),
-        wrap_for_prancha(svg_sections, code="SAT-003", scale="1:2", project_name=pn, style=p.section_style),
-    )
-    generate_combined_views_pdf(
-        sections,
-        str(base / "SAT-003_cortes.pdf"),
-        code="SAT-003",
-        title="SAT-003 — CORTES A-A E B-B",
-        subtitle=f"{pn} — {cab.name}",
-        scale="1:2",
-    )
-
-    print("[SAT] Gerando vista explodida SVG/PDF...")
-    ev = generate_satellite_exploded(sat_spec)
-    svg_ev = svg_from_exploded(ev, "SAT-006 — VISTA EXPLODIDA", style=p.exploded_style)
-    write_svg(
-        str(base / "SAT-006_vista_explodida.svg"),
-        wrap_for_prancha(svg_ev, code="SAT-006", scale="1:3", project_name=pn, style=p.exploded_style),
-    )
-    generate_document_pdf(
-        ev,
-        str(base / "SAT-006_vista_explodida.pdf"),
-        code="SAT-006",
-        title="SAT-006 — VISTA EXPLODIDA",
-        subtitle=f"{pn} — {cab.name}",
-        scale="1:3",
-    )
-
-    print("[SAT] Gerando DXF...")
-    generate_satellite_dxf(str(base / "SAT-002_vistas_ortograficas.dxf"), cab.name, "SAT-002")
-
-    print("[SAT] Gerando planta de corte...")
-    from cut_plan.optimizer import optimize, report, plan_to_dxf, plan_to_svg, plan_to_png, plan_to_pdf_visual
-    from exporters.pdf import generate_cutplan_pdf
-
-    plan = optimize(cab)
-    plan_to_dxf(plan, str(base / "SAT-008_planta_de_corte.dxf"))
-    plan_to_svg(plan, str(base / "SAT-008_planta_de_corte.svg"), "SAT-008 — PLANTA DE CORTE", style=p.cutplan_style)
-    plan_to_png(plan, str(base / "SAT-008_planta_de_corte.png"), "SAT-008 — PLANTA DE CORTE")
-    plan_to_pdf_visual(plan, str(base / "SAT-008_planta_de_corte_visual.pdf"), "SAT-008 — PLANTA DE CORTE")
-    (base / "SAT-008_planta_de_corte.txt").write_text(report(plan), encoding="utf-8")
-    generate_cutplan_pdf(cab, plan, str(base / "SAT-008_planta_de_corte.pdf"), code="SAT-008", project_name=pn)
-
-    print("[SAT] Gerando painel frontal (usinagem)...")
-    from drawings.front_panel import generate_satellite_front_panel
     from drawings.engine import DrawingContext
-
-    fp_view = generate_satellite_front_panel(sat_spec, sat_drv)
-    write_svg(
-        str(base / "SAT-004_painel_frontal.svg"),
-        prancha_svg(
-            fp_view,
-            "SAT-004 — PAINEL FRONTAL (USINAGEM)",
-            "SAT-004",
-            "1:2",
-            project_name=pn,
-        ),
-    )
-    generate_document_pdf(
-        fp_view,
-        str(base / "SAT-004_painel_frontal.pdf"),
-        code="SAT-004",
-        title="SAT-004 — PAINEL FRONTAL (USINAGEM)",
-        subtitle=f"{pn} — {cab.name}",
-        scale="1:2",
-    )
-    with DrawingContext() as ctx:
-        ctx.title_block.title = "SAT-004 — PAINEL FRONTAL USINAGEM"
-        ctx.title_block.drawing_number = "SAT-004"
-        ctx.title_block.scale = "1:2"
-        ctx.add_ortho_view(fp_view, offset_x=20, offset_y=30)
-        ctx.save_dxf(str(base / "SAT-004_painel_frontal.dxf"))
-
-    print("[SAT] Gerando travamento estrutural...")
-    from drawings.brace_detail import generate_satellite_brace
-
-    sv_brace = generate_satellite_brace(sat_spec)
-    write_svg(
-        str(base / "SAT-005_travamento_estrutural.svg"),
-        prancha_svg(
-            sv_brace,
-            "SAT-005 — TRAVAMENTO ESTRUTURAL",
-            "SAT-005",
-            "1:1",
-            project_name=pn,
-        ),
-    )
-    generate_document_pdf(
-        sv_brace,
-        str(base / "SAT-005_travamento_estrutural.pdf"),
-        code="SAT-005",
-        title="SAT-005 — TRAVAMENTO ESTRUTURAL",
-        subtitle=f"{pn} — {cab.name}",
-        scale="1:1",
-    )
-
-    print("[SAT] Gerando manual de montagem...")
-    from drawings.assembly_manual import generate_satellite_assembly
-
-    sv_assembly = generate_satellite_assembly(sat_spec, cab.name)
-    write_svg(
-        str(base / "SAT-009_manual_montagem.svg"),
-        prancha_svg(
-            sv_assembly,
-            "SAT-009 — MANUAL DE MONTAGEM",
-            "SAT-009",
-            "N/A",
-            project_name=pn,
-        ),
-    )
-    generate_document_pdf(
-        sv_assembly,
-        str(base / "SAT-009_manual_montagem.pdf"),
-        code="SAT-009",
-        title="SAT-009 — MANUAL DE MONTAGEM",
-        subtitle=f"{pn} — {cab.name}",
-        scale="N/A",
-    )
-
-    print("[SAT] Gerando resposta em frequência...")
+    from cut_plan.optimizer import optimize, report, plan_to_dxf, plan_to_svg, plan_to_png, plan_to_pdf_visual, apply_layout
     from acoustic.calculator import DRIVERS
     from acoustic.response import export_svg, export_csv
-
-    sat_driver = DRIVERS[sat_drv]
-    export_svg(
-        sat_driver,
-        cab.internal_volume_liters,
-        str(base / "SAT-010_resposta_frequencia.svg"),
-    )
-    export_csv(
-        sat_driver,
-        cab.internal_volume_liters,
-        str(base / "SAT-010_resposta_frequencia.csv"),
-    )
-    generate_response_pdf(
-        sat_driver,
-        cab.internal_volume_liters,
-        str(base / "SAT-010_resposta_frequencia.pdf"),
-        code="SAT-010",
-        cabinet_name=DRIVERS[sat_drv].name,
-        project_name=pn,
-    )
-
-    print("[SAT] Gerando capa SVG/PDF...")
-    from drawings.covers import generate_satellite_cover
-
-    sat_cover = generate_satellite_cover(sat_spec, sat_drv, pn, ps)
-    write_svg(
-        str(base / "SAT-001_capa.svg"),
-        prancha_svg(sat_cover, "SAT-001 — CAPA", "SAT-001", "N/A", project_name=pn),
-    )
-    generate_document_pdf(
-        sat_cover,
-        str(base / "SAT-001_capa.pdf"),
-        code="SAT-001",
-        title="SAT-001 — CAPA",
-        subtitle=f'PROJETO AURORA 2.1 — SATELITE ({DRIVERS[p.satellite_driver].name})',
-        scale="N/A",
-    )
-
-    print("[SAT] Gerando relatório técnico PDF...")
     from exporters.report import generate_report
 
-    generate_report(cab, str(base / "SAT-011_relatorio_tecnico.pdf"), sat_drv, mat, fin, pn, ps)
+    p = get_profile()
+    spec = override_spec if override_spec is not None else cfg.spec_builder(p)
+    cab = override_cab if override_cab is not None else cfg.cab_class(
+        spec=spec,
+        name=getattr(p, cfg.name_attr),
+        code=getattr(p, cfg.code_attr),
+    )
+    base = Path(override_base) if override_base else OUTPUT / cfg.output_dir_name
+    base.mkdir(parents=True, exist_ok=True)
+    drv = override_driver if override_driver is not None else getattr(p, cfg.driver_attr)
+    pr = cfg.prefix
+    from config.system_topology import get_topology
+    topo = get_topology(p.topology)
+    ps = f"SISTEMA {topo.label.upper()} PASSIVO" if topo else p.project_subtitle
+    pn = p.project_name
+    if not position_label:
+        from config.builders import get_driver_label
+        if pr == "SAT":
+            position_label = "Satélite Principal"
+            driver_label = get_driver_label(p.satellite_driver)
+        elif pr == "SUB":
+            position_label = "Subwoofer Dual 10\""
+            driver_label = get_driver_label(p.subwoofer_driver)
+        elif pr == "CEN":
+            position_label = "Canal Central C-100"
+            driver_label = get_driver_label(p.center_driver)
+        elif pr == "ATM":
+            position_label = "Atmos A-100"
+            driver_label = get_driver_label(p.satellite_driver)
+        else:
+            position_label = cab.name
+            driver_label = "Driver Padrão"
+    display_pn = f"{pn} — {position_label} ({driver_label})" if position_label else pn
+    display_sub = f"{cab.name} — {position_label} ({driver_label})" if position_label else f"{pn} — {cab.name}"
+    mat = f"{p.material.name} {spec.panel:.0f} mm"
+    fin = p.finish if p.finish else "PU Preto Acetinado"
+    vol = getattr(cab, cfg.volume_attr)
+    cd = cfg.codes
+    sc = cfg.scales
 
-    print(f"[SAT] Documentos gerados em: {base}")
-    print(f"      Peso estimado: {cab.estimate_weight_kg()} kg")
-    print(f"      Volume interno: {cab.internal_volume_liters} L")
+    def _fp(path: str) -> str:
+        return str(base / path)
+
+    def _code(doc_type: str) -> str:
+        return f"{pr}-{cd[doc_type]}"
+
+    # BOM
+    log.info("[%s] Gerando lista de corte...", pr)
+    bom_txt = format_bom_text(cab)
+    Path(_fp(f"{_code('bom')}_lista_de_corte.txt")).write_text(bom_txt, encoding="utf-8")
+    generate_cutlist_pdf(cab, _fp(f"{_code('bom')}_lista_de_corte.pdf"), pn)
+
+    # Ortho views  (SAT/CEN: fn(spec, *_driver_key=X); SUB: fn(spec))
+    log.info("[%s] Gerando vistas ortográficas SVG/PDF...", pr)
+    if pr == "SAT":
+        ortho_views = cfg.ortho_fn(spec, sat_driver_key=drv)
+    elif pr == "CEN":
+        ortho_views = cfg.ortho_fn(spec, center_driver_key=drv)
+    else:
+        ortho_views = cfg.ortho_fn(spec)
+    svg_ortho = svg_from_ortho(ortho_views, f"{_code('ortho')} — VISTAS ORTOGRAFICAS", style=p.ortho_style)
+    write_svg(_fp(f"{_code('ortho')}_vistas_ortograficas.svg"),
+        wrap_for_prancha(svg_ortho, code=_code("ortho"), scale=sc["ortho"], project_name=display_pn, style=p.ortho_style))
+    generate_orthographic_pdf(cab, _fp(f"{_code('ortho')}_vistas_ortograficas.pdf"), ortho_views, display_pn, mat)
+
+    # Sections
+    log.info("[%s] Gerando cortes SVG/PDF...", pr)
+    sections = cfg.section_fn(spec, drv)
+    svg_sec = svg_from_section(sections, f"{_code('sections')} — CORTES A-A E B-B", style=p.section_style)
+    write_svg(_fp(f"{_code('sections')}_cortes.svg"),
+        wrap_for_prancha(svg_sec, code=_code("sections"), scale=sc["sections"], project_name=display_pn, style=p.section_style))
+    generate_combined_views_pdf(sections, _fp(f"{_code('sections')}_cortes.pdf"),
+        code=_code("sections"), title=f"{_code('sections')} — CORTES A-A E B-B",
+        subtitle=display_sub, scale=sc["sections"])
+
+    # Exploded
+    log.info("[%s] Gerando vista explodida SVG/PDF...", pr)
+    ev = cfg.exploded_fn(spec)
+    svg_ev = svg_from_exploded(ev, f"{_code('exploded')} — VISTA EXPLODIDA", style=p.exploded_style)
+    write_svg(_fp(f"{_code('exploded')}_vista_explodida.svg"),
+        wrap_for_prancha(svg_ev, code=_code("exploded"), scale=sc["exploded"], project_name=display_pn, style=p.exploded_style))
+    generate_document_pdf(ev, _fp(f"{_code('exploded')}_vista_explodida.pdf"),
+        code=_code("exploded"), title=f"{_code('exploded')} — VISTA EXPLODIDA",
+        subtitle=display_sub, scale=sc["exploded"])
+
+    # DXF
+    log.info("[%s] Gerando DXF...", pr)
+    cfg.dxf_fn(_fp(f"{_code('ortho')}_vistas_ortograficas.dxf"), cab.name, _code("ortho"), cab.spec)
+
+    # Cut plan
+    log.info("[%s] Gerando planta de corte...", pr)
+    plan = optimize(cab)
+    apply_layout(plan, p.cutplan_layout.get(pr.lower()))
+    plan_to_dxf(plan, _fp(f"{_code('cut_plan')}_planta_de_corte.dxf"))
+    plan_to_svg(plan, _fp(f"{_code('cut_plan')}_planta_de_corte.svg"),
+        f"{_code('cut_plan')} — PLANTA DE CORTE", style=p.cutplan_style)
+    plan_to_png(plan, _fp(f"{_code('cut_plan')}_planta_de_corte.png"),
+        f"{_code('cut_plan')} — PLANTA DE CORTE")
+    plan_to_pdf_visual(plan, _fp(f"{_code('cut_plan')}_planta_de_corte_visual.pdf"),
+        f"{_code('cut_plan')} — PLANTA DE CORTE")
+    Path(_fp(f"{_code('cut_plan')}_planta_de_corte.txt")).write_text(report(plan), encoding="utf-8")
+    generate_cutplan_pdf(cab, plan, _fp(f"{_code('cut_plan')}_planta_de_corte.pdf"),
+        code=_code("cut_plan"), project_name=display_pn)
+
+    # Front panel  (SAT/CEN: fn(spec, *_driver_key=X); SUB: fn(spec))
+    log.info("[%s] Gerando painel frontal (usinagem)...", pr)
+    if pr == "SAT":
+        fp_view = cfg.front_panel_fn(spec, sat_driver_key=drv)
+    elif pr == "CEN":
+        fp_view = cfg.front_panel_fn(spec, center_driver_key=drv)
+    else:
+        fp_view = cfg.front_panel_fn(spec)
+    svg_front = svg_from_ortho({"front": fp_view}, f"{_code('front_panel')} — PAINEL FRONTAL (USINAGEM)", style=p.frontal_style)
+    write_svg(_fp(f"{_code('front_panel')}_painel_frontal.svg"),
+        wrap_for_prancha(svg_front, code=_code("front_panel"), scale=sc["front_panel"], project_name=display_pn, style=p.frontal_style))
+    generate_document_pdf(fp_view, _fp(f"{_code('front_panel')}_painel_frontal.pdf"),
+        code=_code("front_panel"), title=f"{_code('front_panel')} — PAINEL FRONTAL (USINAGEM)",
+        subtitle=display_sub, scale=sc["front_panel"])
+    with DrawingContext() as ctx:
+        ctx.title_block.title = f"{_code('front_panel')} — PAINEL FRONTAL USINAGEM"
+        ctx.title_block.drawing_number = _code("front_panel")
+        ctx.title_block.scale = sc["front_panel"]
+        ctx.add_ortho_view(fp_view, offset_x=20, offset_y=30)
+        ctx.save_dxf(_fp(f"{_code('front_panel')}_painel_frontal.dxf"))
+
+    # Brace (skip for cabinet types without brace — e.g. center)
+    if cfg.brace_fn:
+        log.info("[%s] Gerando travamento estrutural...", pr)
+        sv_brace = cfg.brace_fn(spec)
+        svg_brace = svg_from_ortho({"front": sv_brace}, f"{_code('brace')} — TRAVAMENTO ESTRUTURAL", style=p.brace_style)
+        write_svg(_fp(f"{_code('brace')}_travamento_estrutural.svg"),
+            wrap_for_prancha(svg_brace, code=_code("brace"), scale=sc["brace"], project_name=display_pn, style=p.brace_style))
+        generate_document_pdf(sv_brace, _fp(f"{_code('brace')}_travamento_estrutural.pdf"),
+            code=_code("brace"), title=f"{_code('brace')} — TRAVAMENTO ESTRUTURAL",
+            subtitle=display_sub, scale=sc["brace"])
+
+    # Assembly manual
+    log.info("[%s] Gerando manual de montagem...", pr)
+    sv_assembly = cfg.assembly_fn(spec, cab.name)
+    write_svg(_fp(f"{_code('assembly')}_manual_montagem.svg"),
+        prancha_svg(sv_assembly, f"{_code('assembly')} — MANUAL DE MONTAGEM",
+            _code("assembly"), "N/A", project_name=display_pn))
+    generate_document_pdf(sv_assembly, _fp(f"{_code('assembly')}_manual_montagem.pdf"),
+        code=_code("assembly"), title=f"{_code('assembly')} — MANUAL DE MONTAGEM",
+        subtitle=display_sub, scale="N/A")
+
+    # Frequency response
+    log.info("[%s] Gerando resposta em frequência...", pr)
+    export_svg(DRIVERS[drv], vol, _fp(f"{_code('response')}_resposta_frequencia.svg"))
+    export_csv(DRIVERS[drv], vol, _fp(f"{_code('response')}_resposta_frequencia.csv"))
+    generate_response_pdf(DRIVERS[drv], vol, _fp(f"{_code('response')}_resposta_frequencia.pdf"),
+        code=_code("response"), cabinet_name=DRIVERS[drv].name, project_name=pn)
+
+    # Cover
+    log.info("[%s] Gerando capa SVG/PDF...", pr)
+    sv_cover = cfg.cover_fn(spec, drv, pn, ps)
+    cover_code = _code("cover")
+    write_svg(_fp(f"{cover_code}_capa.svg"),
+        prancha_svg(sv_cover, f"{cover_code} — {cfg.cover_title}",
+            cover_code, "N/A", project_name=pn))
+    cover_sub = cfg.cover_subtitle.format(pn=pn, cab=cab, drv=DRIVERS[drv].name)
+    generate_document_pdf(sv_cover, _fp(f"{cover_code}_capa.pdf"),
+        code=cover_code, title=f"{cover_code} — {cfg.cover_title}",
+        subtitle=cover_sub, scale="N/A")
+
+    # Technical report
+    log.info("[%s] Gerando relatório técnico PDF...", pr)
+    generate_report(cab, _fp(f"{_code('report')}_relatorio_tecnico.pdf"), drv, mat, fin, pn, ps)
+
+    log.info("[%s] Documentos gerados em: %s", pr, base)
+    log.info("      Peso estimado: %.1f kg", cab.estimate_weight_kg())
+    log.info("      Volume: %.1f L", vol)
+
+
+_SAT_DOC_CFG = CabinetGenConfig(
+    prefix="SAT",
+    codes={
+        "cover": "001", "ortho": "002", "sections": "003",
+        "front_panel": "004", "brace": "005", "exploded": "006",
+        "bom": "007", "cut_plan": "008", "assembly": "009",
+        "response": "010", "report": "011",
+    },
+    scales={"ortho": "1:2", "sections": "1:2", "exploded": "1:3", "front_panel": "1:2", "brace": "1:1"},
+    volume_attr="internal_volume_liters",
+    cover_title="CAPA",
+    cover_subtitle="PROJETO AURORA 2.1 — SATELITE ({drv})",
+    output_dir_name="satelites",
+    driver_attr="satellite_driver", name_attr="satellite_name", code_attr="satellite_code",
+    has_brace=True,
+)
+
+_SUB_DOC_CFG = CabinetGenConfig(
+    prefix="SUB",
+    codes={
+        "cover": "001", "ortho": "002", "sections": "003",
+        "front_panel": "004", "brace": "005", "exploded": "006",
+        "bom": "007", "cut_plan": "008", "assembly": "009",
+        "response": "010", "report": "011",
+    },
+    scales={"ortho": "1:3", "sections": "1:3", "exploded": "1:4", "front_panel": "1:3", "brace": "1:2"},
+    volume_attr="chamber_volume_liters",
+    cover_title="ESPECIFICACAO GERAL",
+    cover_subtitle="{pn} — {cab.name}",
+    output_dir_name="subwoofer",
+    driver_attr="subwoofer_driver", name_attr="subwoofer_name", code_attr="subwoofer_code",
+    has_brace=True,
+)
+
+_CEN_DOC_CFG = CabinetGenConfig(
+    prefix="CEN",
+    codes={
+        "cover": "001", "ortho": "002", "sections": "003",
+        "front_panel": "004", "exploded": "005",
+        "bom": "006", "cut_plan": "007", "assembly": "008",
+        "response": "009", "report": "010",
+    },
+    scales={"ortho": "1:2", "sections": "1:2", "exploded": "1:2", "front_panel": "1:1"},
+    volume_attr="internal_volume_liters",
+    cover_title="ESPECIFICACAO GERAL",
+    cover_subtitle="{pn} — {cab.name}",
+    output_dir_name="center",
+    driver_attr="center_driver", name_attr="center_name", code_attr="center_code",
+    has_brace=False,
+)
+
+_ATM_DOC_CFG = CabinetGenConfig(
+    prefix="ATM",
+    codes={
+        "cover": "001", "ortho": "002", "sections": "003",
+        "front_panel": "004", "exploded": "005",
+        "bom": "006", "cut_plan": "007", "assembly": "008",
+        "response": "009", "report": "010",
+    },
+    scales={"ortho": "1:1", "sections": "1:1", "exploded": "1:2", "front_panel": "1:1"},
+    volume_attr="internal_volume_liters",
+    cover_title="ESPECIFICACAO GERAL",
+    cover_subtitle="{pn} — {cab.name}",
+    output_dir_name="atmos",
+    driver_attr="satellite_driver", name_attr="atmos_name", code_attr="atmos_code",
+    has_brace=False,
+)
+
+
+def _resolve_cfg(cfg: CabinetGenConfig) -> CabinetGenConfig:
+    """Resolve lazy imports in config."""
+    from models.satellite import SatelliteCabinet
+    from models.subwoofer import SubwooferCabinet
+    from models.center import CenterCabinet
+    from models.atmos import AtmosCabinet
+    from config.profile import build_satellite_spec, build_subwoofer_spec, build_center_spec, build_atmos_spec
+    from drawings.orthographic import generate_satellite_orthographic, generate_subwoofer_orthographic, generate_center_orthographic
+    from drawings.sections import generate_satellite_sections, generate_subwoofer_sections, generate_center_sections
+    from drawings.exploded import generate_satellite_exploded, generate_subwoofer_exploded, generate_center_exploded
+    from drawings.front_panel import generate_satellite_front_panel, generate_subwoofer_front_panel, generate_center_front_panel
+    from drawings.brace_detail import generate_satellite_brace, generate_subwoofer_brace
+    from drawings.assembly_manual import generate_satellite_assembly, generate_subwoofer_assembly, generate_center_assembly
+    from drawings.covers import generate_satellite_cover, generate_subwoofer_cover, generate_center_cover
+    from exporters.dxf import generate_satellite_dxf, generate_subwoofer_dxf, generate_center_dxf
+
+    if cfg.prefix == "SAT":
+        cfg.cab_class = SatelliteCabinet
+        cfg.spec_builder = build_satellite_spec
+        cfg.ortho_fn = generate_satellite_orthographic
+        cfg.section_fn = generate_satellite_sections
+        cfg.exploded_fn = generate_satellite_exploded
+        cfg.front_panel_fn = generate_satellite_front_panel
+        cfg.brace_fn = generate_satellite_brace
+        cfg.assembly_fn = generate_satellite_assembly
+        cfg.cover_fn = generate_satellite_cover
+        cfg.dxf_fn = generate_satellite_dxf
+    elif cfg.prefix == "CEN":
+        cfg.cab_class = CenterCabinet
+        cfg.spec_builder = build_center_spec
+        cfg.ortho_fn = generate_center_orthographic
+        cfg.section_fn = generate_center_sections
+        cfg.exploded_fn = generate_center_exploded
+        cfg.front_panel_fn = generate_center_front_panel
+        cfg.brace_fn = None
+        cfg.assembly_fn = generate_center_assembly
+        cfg.cover_fn = generate_center_cover
+        cfg.dxf_fn = generate_center_dxf
+    elif cfg.prefix == "ATM":
+        cfg.cab_class = AtmosCabinet
+        cfg.spec_builder = build_atmos_spec
+        cfg.ortho_fn = generate_satellite_orthographic
+        cfg.section_fn = generate_satellite_sections
+        cfg.exploded_fn = generate_satellite_exploded
+        cfg.front_panel_fn = generate_satellite_front_panel
+        cfg.brace_fn = None
+        cfg.assembly_fn = generate_satellite_assembly
+        cfg.cover_fn = generate_satellite_cover
+        cfg.dxf_fn = generate_satellite_dxf
+    else:
+        cfg.cab_class = SubwooferCabinet
+        cfg.spec_builder = build_subwoofer_spec
+        cfg.ortho_fn = generate_subwoofer_orthographic
+        cfg.section_fn = generate_subwoofer_sections
+        cfg.exploded_fn = generate_subwoofer_exploded
+        cfg.front_panel_fn = generate_subwoofer_front_panel
+        cfg.brace_fn = generate_subwoofer_brace
+        cfg.assembly_fn = generate_subwoofer_assembly
+        cfg.cover_fn = generate_subwoofer_cover
+        cfg.dxf_fn = generate_subwoofer_dxf
+    return cfg
+
+
+def generate_satellite_docs():
+    _generate_cabinet_docs(_resolve_cfg(copy.copy(_SAT_DOC_CFG)))
 
 
 def generate_subwoofer_docs():
-    from models.subwoofer import SubwooferCabinet
-    from exporters.bom import format_bom_text
-    from exporters.svg import (
-        svg_from_ortho,
-        svg_from_section,
-        svg_from_exploded,
-        write_svg,
-        prancha_svg,
-        wrap_for_prancha,
-    )
-    from exporters.dxf import generate_subwoofer_dxf
-    from exporters.pdf import (
-        generate_cutlist_pdf,
-        generate_orthographic_pdf,
-        generate_document_pdf,
-        generate_combined_views_pdf,
-        generate_cutplan_pdf,
-        generate_response_pdf,
-    )
-    from drawings.orthographic import generate_subwoofer_orthographic
-    from drawings.sections import generate_subwoofer_sections
-    from drawings.exploded import generate_subwoofer_exploded
-    from config.profile import build_subwoofer_spec
+    _generate_cabinet_docs(_resolve_cfg(copy.copy(_SUB_DOC_CFG)))
 
-    p = get_profile()
-    sub_spec = build_subwoofer_spec(p)
-    cab = SubwooferCabinet(spec=sub_spec, name=p.subwoofer_name, code=p.subwoofer_code)
-    base = OUTPUT / "subwoofer"
-    base.mkdir(parents=True, exist_ok=True)
 
-    pn = p.project_name
-    ps = p.project_subtitle
-    mat = f"{p.material.name} {sub_spec.panel:.0f} mm"
-    fin = p.finish if p.finish else "PU Preto Acetinado"
-    sub_drv = p.subwoofer_driver
+def generate_center_docs():
+    _generate_cabinet_docs(_resolve_cfg(copy.copy(_CEN_DOC_CFG)))
 
-    print("[SUB] Gerando lista de corte...")
-    bom_txt = format_bom_text(cab)
-    (base / "SUB-007_lista_de_corte.txt").write_text(bom_txt, encoding="utf-8")
 
-    print("[SUB] Gerando PDF lista de corte...")
-    generate_cutlist_pdf(cab, str(base / "SUB-007_lista_de_corte.pdf"), pn)
-
-    print("[SUB] Gerando vistas ortográficas SVG...")
-    ortho_views = generate_subwoofer_orthographic(sub_spec)
-    svg_content = svg_from_ortho(ortho_views, "SUB-002 — VISTAS ORTOGRAFICAS", style=p.ortho_style)
-    write_svg(str(base / "SUB-002_vistas_ortograficas.svg"), wrap_for_prancha(svg_content, code="SUB-002", scale="1:3", project_name=pn, style=p.ortho_style))
-
-    print("[SUB] Gerando PDF vistas ortográficas...")
-    generate_orthographic_pdf(cab, str(base / "SUB-002_vistas_ortograficas.pdf"), ortho_views, pn, mat)
-
-    print("[SUB] Gerando cortes SVG/PDF...")
-    sections = generate_subwoofer_sections(sub_spec, sub_drv)
-    svg_sections = svg_from_section(sections, "SUB-003 — CORTES A-A E B-B", style=p.section_style)
-    write_svg(str(base / "SUB-003_cortes.svg"), wrap_for_prancha(svg_sections, code="SUB-003", scale="1:3", project_name=pn, style=p.section_style))
-    generate_combined_views_pdf(sections, str(base / "SUB-003_cortes.pdf"), code="SUB-003", title="SUB-003 — CORTES A-A E B-B", subtitle=f"{pn} — {cab.name}", scale="1:3")
-
-    print("[SUB] Gerando vista explodida SVG/PDF...")
-    ev = generate_subwoofer_exploded(sub_spec)
-    svg_ev = svg_from_exploded(ev, "SUB-006 — VISTA EXPLODIDA", style=p.exploded_style)
-    write_svg(str(base / "SUB-006_vista_explodida.svg"), wrap_for_prancha(svg_ev, code="SUB-006", scale="1:4", project_name=pn, style=p.exploded_style))
-    generate_document_pdf(ev, str(base / "SUB-006_vista_explodida.pdf"), code="SUB-006", title="SUB-006 — VISTA EXPLODIDA", subtitle=f"{pn} — {cab.name}", scale="1:4")
-
-    print("[SUB] Gerando DXF...")
-    generate_subwoofer_dxf(str(base / "SUB-002_vistas_ortograficas.dxf"), cab.name, "SUB-002")
-
-    print("[SUB] Gerando planta de corte...")
-    from cut_plan.optimizer import optimize, report, plan_to_dxf, plan_to_svg, plan_to_png, plan_to_pdf_visual
-    plan = optimize(cab)
-    plan_to_dxf(plan, str(base / "SUB-008_planta_de_corte.dxf"))
-    plan_to_svg(plan, str(base / "SUB-008_planta_de_corte.svg"), "SUB-008 — PLANTA DE CORTE", style=p.cutplan_style)
-    plan_to_png(plan, str(base / "SUB-008_planta_de_corte.png"), "SUB-008 — PLANTA DE CORTE")
-    plan_to_pdf_visual(plan, str(base / "SUB-008_planta_de_corte_visual.pdf"), "SUB-008 — PLANTA DE CORTE")
-    (base / "SUB-008_planta_de_corte.txt").write_text(report(plan), encoding="utf-8")
-    generate_cutplan_pdf(cab, plan, str(base / "SUB-008_planta_de_corte.pdf"), code="SUB-008", project_name=pn)
-
-    print("[SUB] Gerando painel frontal (usinagem)...")
-    from drawings.front_panel import generate_subwoofer_front_panel
-    from drawings.engine import DrawingContext
-    sub_fp = generate_subwoofer_front_panel(sub_spec)
-    write_svg(str(base / "SUB-004_painel_frontal.svg"), prancha_svg(sub_fp, "SUB-004 — PAINEL FRONTAL (USINAGEM)", "SUB-004", "1:3", project_name=pn))
-    generate_document_pdf(sub_fp, str(base / "SUB-004_painel_frontal.pdf"), code="SUB-004", title="SUB-004 — PAINEL FRONTAL (USINAGEM)", subtitle=f"{pn} — {cab.name}", scale="1:3")
-    with DrawingContext() as ctx:
-        ctx.title_block.title = "SUB-004 — PAINEL FRONTAL USINAGEM"
-        ctx.title_block.drawing_number = "SUB-004"
-        ctx.title_block.scale = "1:3"
-        ctx.add_ortho_view(sub_fp, offset_x=20, offset_y=30)
-        ctx.save_dxf(str(base / "SUB-004_painel_frontal.dxf"))
-
-    print("[SUB] Gerando travamento estrutural...")
-    from drawings.brace_detail import generate_subwoofer_brace
-    sv_brace = generate_subwoofer_brace(sub_spec)
-    write_svg(str(base / "SUB-005_travamento_estrutural.svg"), prancha_svg(sv_brace, "SUB-005 — TRAVAMENTO ESTRUTURAL", "SUB-005", "1:2", project_name=pn))
-    generate_document_pdf(sv_brace, str(base / "SUB-005_travamento_estrutural.pdf"), code="SUB-005", title="SUB-005 — TRAVAMENTO ESTRUTURAL", subtitle=f"{pn} — {cab.name}", scale="1:2")
-
-    print("[SUB] Gerando manual de montagem...")
-    from drawings.assembly_manual import generate_subwoofer_assembly
-    sv_assembly = generate_subwoofer_assembly(sub_spec, cab.name)
-    write_svg(str(base / "SUB-009_manual_montagem.svg"), prancha_svg(sv_assembly, "SUB-009 — MANUAL DE MONTAGEM", "SUB-009", "N/A", project_name=pn))
-    generate_document_pdf(sv_assembly, str(base / "SUB-009_manual_montagem.pdf"), code="SUB-009", title="SUB-009 — MANUAL DE MONTAGEM", subtitle=f"{pn} — {cab.name}", scale="N/A")
-
-    print("[SUB] Gerando resposta em frequência...")
-    from acoustic.calculator import DRIVERS
-    from acoustic.response import export_svg, export_csv
-    sub_driver = DRIVERS[sub_drv]
-    export_svg(sub_driver, cab.chamber_volume_liters, str(base / "SUB-010_resposta_frequencia.svg"))
-    export_csv(sub_driver, cab.chamber_volume_liters, str(base / "SUB-010_resposta_frequencia.csv"))
-    generate_response_pdf(sub_driver, cab.chamber_volume_liters, str(base / "SUB-010_resposta_frequencia.pdf"), code="SUB-010", cabinet_name=DRIVERS[sub_drv].name, project_name=pn)
-
-    print("[SUB] Gerando capa SVG/PDF...")
-    from drawings.covers import generate_subwoofer_cover
-    sub_cover = generate_subwoofer_cover(sub_spec, sub_drv, pn, ps)
-    write_svg(str(base / "SUB-001_capa.svg"), prancha_svg(sub_cover, "SUB-001 — ESPECIFICACAO GERAL", "SUB-001", "N/A", project_name=pn))
-    generate_document_pdf(sub_cover, str(base / "SUB-001_capa.pdf"), code="SUB-001", title="SUB-001 — ESPECIFICACAO GERAL", subtitle=f"{pn} — {cab.name}", scale="N/A")
-
-    print("[SUB] Gerando relatório técnico PDF...")
-    from exporters.report import generate_report
-    generate_report(cab, str(base / "SUB-011_relatorio_tecnico.pdf"), sub_drv, mat, fin, pn, ps)
-
-    print(f"[SUB] Documentos gerados em: {base}")
-    print(f"      Peso estimado: {cab.estimate_weight_kg()} kg")
-    print(f"      Volume por câmara: {cab.chamber_volume_liters} L")
+def generate_atmos_docs():
+    _generate_cabinet_docs(_resolve_cfg(copy.copy(_ATM_DOC_CFG)))
 
 
 def generate_combined_cut_plan():
@@ -386,18 +413,27 @@ def generate_combined_cut_plan():
     from models.satellite import SatelliteCabinet
     from models.subwoofer import SubwooferCabinet
     from models.center import CenterCabinet
-    from cut_plan.optimizer import optimize, report, plan_to_dxf, plan_to_svg, plan_to_png, plan_to_pdf_visual
+    from cut_plan.optimizer import optimize, report, plan_to_dxf, plan_to_svg, plan_to_png, plan_to_pdf_visual, apply_layout
     from config.profile import build_satellite_spec, build_subwoofer_spec, build_center_spec
 
-    print(
-        "[SISTEMA] Gerando planta de corte combinada (2 Satélites + 1 Subwoofer + 1 Canal Central)..."
-    )
+    log.info("[SISTEMA] Gerando planta de corte combinada...")
     p = get_profile()
     sat1 = SatelliteCabinet(spec=build_satellite_spec(p), name=p.satellite_name, code=p.satellite_code)
     sat2 = SatelliteCabinet(spec=build_satellite_spec(p), name=p.satellite_name, code=p.satellite_code)
     sub = SubwooferCabinet(spec=build_subwoofer_spec(p), name=p.subwoofer_name, code=p.subwoofer_code)
-    cen = CenterCabinet(spec=build_center_spec(p), name=p.center_name, code=p.center_code)
-    plan = optimize([sat1, sat2, sub, cen])
+    cabs = [sat1, sat2, sub]
+    cen = None
+    atm = None
+    if _topology_has("center"):
+        cen = CenterCabinet(spec=build_center_spec(p), name=p.center_name, code=p.center_code)
+        cabs.append(cen)
+    if _topology_has("atmos"):
+        from models.atmos import AtmosCabinet
+        from config.profile import build_atmos_spec
+        atm = AtmosCabinet(spec=build_atmos_spec(p), name=p.atmos_name, code=p.atmos_code)
+        cabs.append(atm)
+    plan = optimize(cabs)
+    apply_layout(plan, p.cutplan_layout.get("sistema"))
     base = OUTPUT / "combinado"
     base.mkdir(parents=True, exist_ok=True)
     plan_to_dxf(
@@ -410,27 +446,30 @@ def generate_combined_cut_plan():
     plan_to_png(plan, str(base / "SISTEMA-001_planta_de_corte.png"), "SISTEMA-001 — PLANTA DE CORTE COMBINADA")
     plan_to_pdf_visual(plan, str(base / "SISTEMA-001_planta_de_corte_visual.pdf"), "SISTEMA-001 — PLANTA DE CORTE COMBINADA")
     (base / "SISTEMA-001_planta_de_corte.txt").write_text(report(plan), encoding="utf-8")
-    print(f"      Chapas: {plan.sheet_count} | Aproveitamento: {plan.utilization:.1%}")
+    log.info("      Chapas: %d | Aproveitamento: %.1f%%", plan.sheet_count, plan.utilization * 100)
 
-    print("[SISTEMA] Gerando STEP 3D...")
+    log.info("[SISTEMA] Gerando STEP 3D...")
     from core.cad import export_step as _step
 
     _step(sat1.spec, str(base / "SISTEMA-004_satelite.step"))
     _step(sub.spec, str(base / "SISTEMA-005_subwoofer.step"))
-    _step(cen.spec, str(base / "SISTEMA-006_center.step"))
-    print("      Modelos STEP salvos em output/combinado/")
+    if cen is not None:
+        _step(cen.spec, str(base / "SISTEMA-006_center.step"))
+    if atm is not None:
+        _step(atm.spec, str(base / "SISTEMA-006_atmos.step"))
+    log.info("      Modelos STEP salvos em output/combinado/")
 
-    print("[SISTEMA] Gerando relatório técnico combinado...")
+    log.info("[SISTEMA] Gerando relatório técnico combinado...")
     from exporters.report import generate_report, generate_system_report
 
     pn = p.project_name
     ps = p.project_subtitle
-    mat = f"{p.material.name} 18 mm"
+    mat = f"{p.material.name} {sub.spec.panel:.0f} mm"
     fin = p.finish if p.finish else "PU Preto Acetinado"
     generate_report(sat1, str(base / "SISTEMA-002_relatorio_satelite.pdf"), p.satellite_driver, mat, fin, pn, ps)
     generate_report(sub, str(base / "SISTEMA-003_relatorio_subwoofer.pdf"), p.subwoofer_driver, mat, fin, pn, ps)
     generate_system_report(str(base / "SISTEMA-007_relatorio_unificado.pdf"), p.satellite_driver, p.subwoofer_driver, pn, ps, mat, fin)
-    print("      Relatorios salvos em output/combinado/")
+    log.info("      Relatorios salvos em output/combinado/")
 
 
 def show_info():
@@ -530,11 +569,13 @@ def generate_general_docs() -> None:
     ]
 
     for code, gen, title, scale in generators:
-        print(f"[GEN] Gerando {code}...")
+        log.info("[GEN] Gerando %s...", code)
         if code == "GEN-001":
             view = gen(sat_spec=sat_spec, sub_spec=sub_spec, sat_driver_key=p.satellite_driver, sub_driver_key=p.subwoofer_driver)
+        elif code == "GEN-002":
+            view = gen(sat_spec=sat_spec)
         elif code == "GEN-003":
-            view = gen(sat_driver_key=p.satellite_driver, sub_driver_key=p.subwoofer_driver)
+            view = gen(sat_spec=sat_spec, sub_spec=sub_spec, sat_driver_key=p.satellite_driver, sub_driver_key=p.subwoofer_driver)
         else:
             view = gen()
         write_svg(
@@ -583,7 +624,7 @@ def generate_memorial_docs() -> None:
     ]
 
     for code, gen, title, scale in generators:
-        print(f"[MEM] Gerando {code}...")
+        log.info("[MEM] Gerando %s...", code)
         if code == "MEM-001":
             view = gen(sat_spec=sat_spec, sub_spec=sub_spec, sat_driver_key=p.satellite_driver, sub_driver_key=p.subwoofer_driver, project_name=pn, project_subtitle=p.project_subtitle, material_name=mat, finish=fin)
         else:
@@ -602,36 +643,122 @@ def generate_memorial_docs() -> None:
         )
 
 
+def generate_topology_docs():
+    """Generate per-position documentation for the profile's topology."""
+    from config.builders import resolve_topology
+    from config.profile import build_satellite_spec, build_subwoofer_spec, build_center_spec, build_atmos_spec
+    from models.satellite import SatelliteCabinet
+    from models.subwoofer import SubwooferCabinet
+    from models.center import CenterCabinet
+    from models.atmos import AtmosCabinet
+    from cut_plan.optimizer import optimize, plan_to_dxf, plan_to_svg, report as cut_report
+
+    p = get_profile()
+    _topology, positions = resolve_topology(p)
+    topo_name = p.topology
+
+    log.info("[TOPO] Gerando documentos para topologia %s (%d posições)...", topo_name, len(positions))
+
+    TYPE_CFG = {
+        "satellite": (copy.copy(_SAT_DOC_CFG), "satellite_driver", "satellite_name", "satellite_code", build_satellite_spec, SatelliteCabinet),
+        "subwoofer": (copy.copy(_SUB_DOC_CFG), "subwoofer_driver", "subwoofer_name", "subwoofer_code", build_subwoofer_spec, SubwooferCabinet),
+        "center": (copy.copy(_CEN_DOC_CFG), "center_driver", "center_name", "center_code", build_center_spec, CenterCabinet),
+        "atmos": (copy.copy(_ATM_DOC_CFG), "satellite_driver", "atmos_name", "atmos_code", build_atmos_spec, AtmosCabinet),
+    }
+
+    groups = {}
+    for pos in positions:
+        key = (pos.cab_type, pos.driver_key)
+        groups.setdefault(key, []).append(pos)
+
+    all_cabinets = []
+    for (cab_type, driver_key), pos_list in groups.items():
+        if cab_type not in TYPE_CFG:
+            log.warning("[TOPO] Tipo de caixa desconhecido: %s", cab_type)
+            continue
+        cfg_template, driver_attr, name_attr, code_attr, spec_builder, cab_class = TYPE_CFG[cab_type]
+
+        cfg = _resolve_cfg(cfg_template)
+        spec = spec_builder(p)
+        cab = cab_class(spec=spec, name=getattr(p, name_attr), code=getattr(p, code_attr))
+
+        pos_names = "_".join(pos.position.name.replace("/", "_").replace(" ", "_") for pos in pos_list)
+        pos_desc = ", ".join(pos.position.name for pos in pos_list)
+        from config.builders import get_driver_label
+        d_label = get_driver_label(driver_key)
+        pos_label = pos_names if len(pos_names) <= 60 else f"{pos_names[:57]}..."
+        sub_dir = OUTPUT / "topology" / f"{cab_type}_{driver_key}_{pos_label}"
+        sub_dir.mkdir(parents=True, exist_ok=True)
+
+        _generate_cabinet_docs(
+            cfg,
+            override_cab=cab,
+            override_spec=spec,
+            override_driver=driver_key,
+            override_base=sub_dir,
+            position_label=pos_desc,
+            driver_label=d_label,
+        )
+
+        all_cabinets.append((cab, driver_key))
+
+    # Combined cut plan for all unique cabinets
+    log.info("[TOPO] Gerando planta de corte combinada...")
+    cab_objects = [cab for cab, _ in all_cabinets]
+    plan = optimize(cab_objects)
+    plan_dir = OUTPUT / "topology" / "combinado"
+    plan_dir.mkdir(parents=True, exist_ok=True)
+    plan_to_dxf(plan, str(plan_dir / f"{topo_name}_planta_de_corte.dxf"))
+    plan_to_svg(plan, str(plan_dir / f"{topo_name}_planta_de_corte.svg"),
+                f"{topo_name} — PLANTA DE CORTE", style=p.cutplan_style)
+    (plan_dir / f"{topo_name}_planta_de_corte.txt").write_text(cut_report(plan), encoding="utf-8")
+    log.info("      Chapas: %d | Aproveitamento: %.1f%%", plan.sheet_count, plan.utilization * 100)
+
+    log.info("[TOPO] Documentos gerados em: %s", OUTPUT / "topology")
+
+
 def export_step_models():
     from core.cad import export_step
     from models.satellite import SatelliteCabinet
     from models.subwoofer import SubwooferCabinet
-    from models.center import CenterCabinet
-    from config.profile import build_satellite_spec, build_subwoofer_spec, build_center_spec
+    from config.profile import build_satellite_spec, build_subwoofer_spec
 
     p = get_profile()
     base = OUTPUT / "step"
     base.mkdir(parents=True, exist_ok=True)
     export_step(build_satellite_spec(p), str(base / "SAT_satelite.step"))
     export_step(build_subwoofer_spec(p), str(base / "SUB_subwoofer.step"))
-    export_step(build_center_spec(p), str(base / "CEN_center.step"))
-    print(f"[STEP] Modelos exportados para {base}")
+    if _topology_has("center"):
+        from models.center import CenterCabinet
+        from config.profile import build_center_spec
+        export_step(build_center_spec(p), str(base / "CEN_center.step"))
+    if _topology_has("atmos"):
+        from models.atmos import AtmosCabinet
+        from config.profile import build_atmos_spec
+        export_step(build_atmos_spec(p), str(base / "ATM_atmos.step"))
+    log.info("[STEP] Modelos exportados para %s", base)
 
 
 def export_stl_models():
     from core.cad import export_stl
     from models.satellite import SatelliteCabinet
     from models.subwoofer import SubwooferCabinet
-    from models.center import CenterCabinet
-    from config.profile import build_satellite_spec, build_subwoofer_spec, build_center_spec
+    from config.profile import build_satellite_spec, build_subwoofer_spec
 
     p = get_profile()
     base = OUTPUT / "stl"
     base.mkdir(parents=True, exist_ok=True)
     export_stl(build_satellite_spec(p), str(base / "SAT_satelite.stl"))
     export_stl(build_subwoofer_spec(p), str(base / "SUB_subwoofer.stl"))
-    export_stl(build_center_spec(p), str(base / "CEN_center.stl"))
-    print(f"[STL] Modelos exportados para {base}")
+    if _topology_has("center"):
+        from models.center import CenterCabinet
+        from config.profile import build_center_spec
+        export_stl(build_center_spec(p), str(base / "CEN_center.stl"))
+    if _topology_has("atmos"):
+        from models.atmos import AtmosCabinet
+        from config.profile import build_atmos_spec
+        export_stl(build_atmos_spec(p), str(base / "ATM_atmos.stl"))
+    log.info("[STL] Modelos exportados para %s", base)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -642,8 +769,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "comando",
         nargs="?",
-        choices=["all", "sat", "sub", "gen", "mem", "sistema", "info", "step", "stl", "validate", "dossier", "config", "profile"],
-        help="all=tudo, sat=satélites, sub=subwoofer, gen=GEN, mem=MEM, sistema=combinado, info=resumo, step=STEP, stl=STL, validate=validar specs, dossier=relatório consolidado PDF, config=perfis (legado), profile=gerenciar perfis",
+        choices=["all", "sat", "sub", "cen", "atm", "gen", "mem", "sistema", "topo", "info", "step", "stl", "validate", "dossier", "optimize", "config", "profile"],
+        help="all=tudo, sat=satélites, sub=subwoofer, cen=canal central, atm=atmos A-100, gen=GEN, mem=MEM, sistema=combinado, topo=por topologia, info=resumo, step=STEP, stl=STL, validate=validar specs, dossier=relatório consolidado PDF, optimize=Goal-Driven Design Loop, config=perfis (legado), profile=gerenciar perfis",
     )
     parser.add_argument(
         "--profile", "-p",
@@ -752,6 +879,27 @@ def _cmd_profile(args, sub_args):
     return True
 
 
+def _cmd_optimize(args, extra):
+    from design import OptimizationEngine, render_optimization_text
+
+    cab_type = extra[0].lower() if extra and extra[0] else ""
+    log.info("  Goal-Driven Design Loop (optimize) — cab_type=%r", cab_type)
+    eng = OptimizationEngine(_profile)
+    result = eng.optimize(cab_type)
+    text = render_optimization_text(result)
+    try:
+        import sys
+
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+    print(text)
+    out = OUTPUT / "design" / "optimization_report.txt"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    log.info("  Relatório de otimização salvo: %s", out)
+
+
 def _run_validation():
     from core.validation import run_all, report
     from config.master_spec import SatelliteSpec, SubwooferSpec
@@ -793,11 +941,18 @@ def main():
     if cmd == "validate":
         _run_validation()
         return
+    profile_name = _profile.name if _profile else "default"
     if cmd == "all":
         generate_satellite_docs()
         print()
         generate_subwoofer_docs()
         print()
+        if _topology_has("center"):
+            generate_center_docs()
+            print()
+        if _topology_has("atmos"):
+            generate_atmos_docs()
+            print()
         generate_general_docs()
         print()
         generate_memorial_docs()
@@ -807,29 +962,49 @@ def main():
         export_step_models()
         print()
         export_stl_models()
+        _backup_output(profile_name)
     elif cmd == "sat":
         generate_satellite_docs()
+        _backup_output(profile_name)
     elif cmd == "sub":
         generate_subwoofer_docs()
+        _backup_output(profile_name)
+    elif cmd == "cen":
+        generate_center_docs()
+        _backup_output(profile_name)
+    elif cmd == "atm":
+        generate_atmos_docs()
+        _backup_output(profile_name)
+    elif cmd == "topo":
+        generate_topology_docs()
+        _backup_output(profile_name)
     elif cmd == "gen":
         generate_general_docs()
+        _backup_output(profile_name)
     elif cmd == "mem":
         generate_memorial_docs()
+        _backup_output(profile_name)
     elif cmd == "info":
         show_info()
     elif cmd == "sistema":
         generate_combined_cut_plan()
+        _backup_output(profile_name)
     elif cmd == "step":
         export_step_models()
+        _backup_output(profile_name)
     elif cmd == "stl":
         export_stl_models()
+        _backup_output(profile_name)
     elif cmd == "dossier":
         from report.dossier import build_dossier, dossier_to_pdf
         d = build_dossier(_profile)
         out = OUTPUT / "dossier" / "relatorio_consolidado.pdf"
         out.parent.mkdir(parents=True, exist_ok=True)
         dossier_to_pdf(d, str(out))
-        print(f"  Relatório consolidado gerado: {out}")
+        log.info("  Relatório consolidado gerado: %s", out)
+        _backup_output(profile_name)
+    elif cmd == "optimize":
+        _cmd_optimize(args, extra)
 
 
 if __name__ == "__main__":

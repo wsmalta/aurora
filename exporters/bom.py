@@ -35,11 +35,12 @@ def _balloon_id(cabinet: Cabinet, panel_name: str) -> int | None:
 
 def generate_bom(cabinet: Cabinet) -> list[dict]:
     rows = []
+    prefix = cabinet.code
     for i, p in enumerate(cabinet.panels, 1):
         bid = _balloon_id(cabinet, p.name)
         rows.append(
             {
-                "code": f"P{i:02d}",
+                "code": f"{prefix}-P{i:02d}",
                 "balloon_id": bid,
                 "name": p.name,
                 "qty": p.quantity,

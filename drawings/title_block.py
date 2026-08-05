@@ -27,6 +27,7 @@ class TitleBlockData:
     finish: str = "PU Preto Acetinado"
     designer: str = "Aurora Audio"
     date_str: str = ""
+    revision: str = "A"
     sheet: str = "1/1"
     format_size: str = "A3"
 
@@ -132,38 +133,38 @@ def draw_pdf_stamp(c, tb: TitleBlockData, page_width: float = 420) -> None:
     from reportlab.lib.units import mm
     from reportlab.lib.colors import black
 
-    stamp_w = 130 * mm
-    stamp_h = 60 * mm
+    stamp_w = 180 * mm
+    stamp_h = 70 * mm
     x = page_width - MARGIN * mm - stamp_w
     y = MARGIN * mm
+    cw = stamp_w / 2
 
     c.setStrokeColor(black)
     c.setLineWidth(0.6)
     c.rect(x, y, stamp_w, stamp_h)
 
-    rows = [
-        ("PROJETO:", tb.project),
-        ("PRANCHA:", tb.drawing_number),
-        ("REVISAO:", "A"),
-        ("ESCALA:", tb.scale),
-        ("FORMATO:", tb.format_size),
-        ("UNIDADE:", "mm"),
-    ]
-    row_h = stamp_h / len(rows)
-    label_col_w = stamp_w * 0.38
-
     from exporters.pdf_styles import FONT_MONO, FONT_MONO_BOLD
 
-    for i, (label, value) in enumerate(rows):
-        ry = y + i * row_h
-        if i > 0:
-            c.setStrokeColor(black)
-            c.setLineWidth(0.2)
-            c.line(x, ry, x + stamp_w, ry)
-        c.setFont(FONT_MONO_BOLD, 12)
-        c.drawString(x + 3, ry + row_h * 0.3, label)
-        c.setFont(FONT_MONO, 12)
-        c.drawString(x + label_col_w, ry + row_h * 0.3, value)
+    rows = 4
+    rh = stamp_h / rows
+
+    def _cell(r, col, label, value, col_span=1):
+        """Draw a single cell in the stamp grid."""
+        cx = x + col * cw
+        cy = y + (rows - 1 - r) * rh
+        c.rect(cx, cy, cw * col_span, rh, stroke=1, fill=0)
+        c.setFont(FONT_MONO_BOLD, 8)
+        c.drawString(cx + 2, cy + rh * 0.65, label)
+        c.setFont(FONT_MONO, 8)
+        c.drawString(cx + 2, cy + 3, value)
+
+    _cell(0, 0, "PROJETO:", tb.project, col_span=2)
+    _cell(1, 0, "PRANCHA:", f"{tb.drawing_number} - {tb.subtitle}")
+    _cell(1, 1, "ESCALA:", tb.scale)
+    _cell(2, 0, "MATERIAL:", tb.material)
+    _cell(2, 1, "TOLERANCIA:", tb.tolerance)
+    _cell(3, 0, "FORMATO:", tb.format_size)
+    _cell(3, 1, "REVISAO:", tb.revision)
 
 
 def new_drawing() -> object:

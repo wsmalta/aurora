@@ -1,10 +1,13 @@
 """SAT — Satellite speaker model for Projeto Aurora 2.1."""
 
+import logging
 from core.cabinet import Cabinet
 from core.panel import Panel, Cutout, Recess, Hole, screw_holes_on_pcd
 from core.material import MDF_ULTRA
 from core.cad import build_satellite_3d
-from config.master_spec import SatelliteSpec, MDF_NOMINAL
+from config.master_spec import SatelliteSpec
+
+logger = logging.getLogger(__name__)
 
 
 class SatelliteCabinet(Cabinet):
@@ -13,6 +16,7 @@ class SatelliteCabinet(Cabinet):
         super().__init__(name=name, code=code, spec=spec)
         self.build_panels()
         self._solid_3d = self.build_3d()
+        self._validate_3d_consistency()
 
     def build_3d(self):
         try:
@@ -20,6 +24,17 @@ class SatelliteCabinet(Cabinet):
             return _build(self.spec)
         except (RuntimeError, ImportError):
             return None
+
+    def _validate_3d_consistency(self):
+        if self._solid_3d is not None:
+            try:
+                from core.panel_export import validate_panels_against_3d
+                warns = validate_panels_against_3d(self._solid_3d, self._panels)
+                if warns:
+                    for w in warns:
+                        logger.warning("3D/panel mismatch [%s]: %s", self.name, w)
+            except Exception:
+                pass
 
     def build_panels(self) -> None:
         s = self.spec
@@ -32,7 +47,7 @@ class SatelliteCabinet(Cabinet):
             name="Frente externa",
             width=s.width,
             height=s.height,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             recesses=[
                 Recess(
@@ -59,7 +74,7 @@ class SatelliteCabinet(Cabinet):
             name="Frente interna",
             width=s.width,
             height=s.height,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             cutouts=[
                 Cutout(
@@ -84,7 +99,7 @@ class SatelliteCabinet(Cabinet):
             name="Fundo",
             width=s.internal_width,
             height=s.internal_height,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             notes="Furo do borne",
         )
@@ -94,7 +109,7 @@ class SatelliteCabinet(Cabinet):
             name="Lateral esquerda",
             width=s.height,
             height=body_depth,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             notes="Painel estrutural",
         )
@@ -104,7 +119,7 @@ class SatelliteCabinet(Cabinet):
             name="Lateral direita",
             width=s.height,
             height=body_depth,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             notes="Painel estrutural",
         )
@@ -114,7 +129,7 @@ class SatelliteCabinet(Cabinet):
             name="Topo",
             width=s.internal_width,
             height=body_depth,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             notes="Entre laterais",
         )
@@ -124,27 +139,43 @@ class SatelliteCabinet(Cabinet):
             name="Base",
             width=s.internal_width,
             height=body_depth,
-            thickness=MDF_NOMINAL,
+            thickness=s.panel,
             quantity=1,
             notes="Entre laterais",
         )
         self.add_panel(bottom)
 
-        brace = Panel(
-            name="Travessa estrutural",
-            width=s.brace_width,
-            height=s.brace_height,
-            thickness=MDF_NOMINAL,
-            quantity=s.brace_quantity,
-            notes="Uma janela central — horizontal",
-        )
-        self.add_panel(brace)
+        if s.brace_type != "none" and s.brace_quantity > 0:
+            b_w = s.brace_width if s.brace_type == "horizontal" else (s.depth - s.front - s.panel if s.brace_type == "vertical" else s.internal_width)
+            b_h = s.brace_height if s.brace_type == "horizontal" else s.internal_height
+            notes = f"Travessa {s.brace_type}"
+            brace = Panel(
+                name="Travessa estrutural",
+                width=b_w,
+                height=b_h,
+                thickness=s.panel,
+                quantity=s.brace_quantity,
+                notes=notes,
+            )
+            self.add_panel(brace)
 
     def estimate_weight_kg(self) -> float:
         mdf_mass = self.total_mdf_mass_kg
         drivers_mass = 3.0
         crossover_mass = 0.5
         return round(mdf_mass + drivers_mass + crossover_mass, 1)
+
+    @property
+    def width(self) -> float:
+        return self.spec.width
+
+    @property
+    def height(self) -> float:
+        return self.spec.height
+
+    @property
+    def depth(self) -> float:
+        return self.spec.depth
 
     @property
     def internal_volume_liters(self) -> float:

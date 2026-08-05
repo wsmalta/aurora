@@ -31,6 +31,14 @@ class OrthoView:
         self.elements.append(DrawingElement("line", {"x1": x1, "y1": y1, "x2": x2, "y2": y2, **kw}))
 
     def text(self, x, y, text, **kw):
+        if "data_text_id" not in kw:
+            fill = kw.get("fill", "#000")
+            if fill == "#d00":
+                kw["data_text_id"] = "dimension"
+                kw["data_text_prop"] = "font_size_dim"
+            else:
+                kw["data_text_id"] = "info"
+                kw["data_text_prop"] = "font_size_info"
         self.elements.append(DrawingElement("text", {"x": x, "y": y, "text": text, **kw}))
 
     def centerline(self, x1, y1, x2, y2):
@@ -56,8 +64,6 @@ class OrthoView:
         fs = FONTS.dimension
         cx = (x1 + x2) / 2
         cy = y_line - 5
-        tw = len(label) * fs * 0.6
-        self.rect(cx - tw / 2 - 2, cy - fs + 2, tw + 4, fs + 3, fill="white", stroke="none", stroke_width=0)
         self.text(cx, cy, label, font_size=fs, fill="#d00", text_anchor="middle", font_family="Courier New")
 
     def dim_v(self, x, y1, y2, label, offset=16, dim_engine=None):
@@ -72,8 +78,6 @@ class OrthoView:
         fs = FONTS.dimension
         cx = x_line - 10
         cy = (y1 + y2) / 2 + 3
-        tw = len(label) * fs * 0.6
-        self.rect(cx - tw - 2, cy - fs / 2 - 1, tw + 4, fs + 2, fill="white", stroke="none", stroke_width=0)
         self.text(cx, cy, label, font_size=fs, fill="#d00", text_anchor="end", font_family="Courier New")
 
     def section_mark(self, x, y, label):
@@ -138,12 +142,20 @@ class OrthoView:
         self.line(cx, cy, ex, ey, stroke="#d00", stroke_width=0.3)
         self.text(ex + 3, ey + 3, label, font_size=FONTS.dimension, fill="#d00", font_family="Courier New")
 
-    def note(self, x, y, text, **kw):
+    def note(self, x, y, text, data_text_id=None, **kw):
         defaults = {
             "font_size": FONTS.note,
             "fill": "#333",
             "font_family": "Courier New, monospace",
         }
+        if data_text_id:
+            defaults["data_text_id"] = data_text_id
+        elif "Corte" in text:
+            defaults["data_text_id"] = "note_corte"
+        elif "Usinagem" in text:
+            defaults["data_text_id"] = "note_usinagem"
+        elif "Travessa" in text:
+            defaults["data_text_id"] = "note_travessa"
         defaults.update(kw)
         self.text(x, y, text, **defaults)
 
@@ -230,6 +242,7 @@ def generate_satellite_orthographic(spec=None, sat_driver_key="BOMBER6-100-4") -
     front.note(5, s.height + p + 34, "Corte A-A / B-B: ver SAT-003", font_size=FONTS.note, fill="#666")
     front.note(5, s.height + p + 52, "Usinagem frente: ver SAT-004", font_size=FONTS.note, fill="#666")
     front.note(5, s.height + p + 70, "Travessa: ver SAT-005", font_size=FONTS.note, fill="#666")
+    front.note(5, s.height + p + 88, f"MDF {s.panel:.0f} mm | frente dupla {s.front:.0f} mm | raio {s.corner_radius:.0f} mm", font_size=FONTS.note, fill="#666")
 
     top = OrthoView("Vista Superior", s.depth + 40, s.width + 40)
     top.rect(p, p, s.depth, s.width, fill="#fafafa", stroke="#000", stroke_width=1.0)
@@ -255,7 +268,7 @@ def generate_subwoofer_orthographic(spec=None) -> dict[str, OrthoView]:
     cy = s.driver_center_y + p
 
     front = OrthoView("Vista Frontal", s.width + 70, s.height + 165)
-    front.rect(p, p, s.width, s.height, rx=8, fill="#fafafa", stroke="#000", stroke_width=1.0)
+    front.rect(p, p, s.width, s.height, rx=s.corner_radius, fill="#fafafa", stroke="#000", stroke_width=1.0)
     front.centerline(s.width / 2 + p, p, s.width / 2 + p, s.height + p)
     front.centerline(s.driver_left_x + p, p, s.driver_left_x + p, s.height + p)
     front.centerline(s.driver_right_x + p, p, s.driver_right_x + p, s.height + p)
@@ -288,7 +301,7 @@ def generate_subwoofer_orthographic(spec=None) -> dict[str, OrthoView]:
     front.dim_v(s.width + p + 22, p, cy, f"Y {s.driver_center_y:.0f}", offset=14)
     front.note(lx, cy - s.driver_cutout / 2 - 14, 'Sub A 10"', text_anchor="middle")
     front.note(rx, cy - s.driver_cutout / 2 - 14, 'Sub B 10"', text_anchor="middle")
-    front.dim_r(p + 3, p + 5, 8, "R8")
+    front.dim_r(p + 3, p + 5, s.corner_radius, f"R{s.corner_radius:.0f}")
     front.note(
         s.width / 2 + p,
         s.height + p + 86,
@@ -304,6 +317,7 @@ def generate_subwoofer_orthographic(spec=None) -> dict[str, OrthoView]:
     front.note(5, s.height + p + 112, "Corte A-A / B-B: ver SUB-003", font_size=FONTS.note, fill="#666")
     front.note(5, s.height + p + 130, "Usinagem frente: ver SUB-004", font_size=FONTS.note, fill="#666")
     front.note(5, s.height + p + 148, "Travessas: ver SUB-005", font_size=FONTS.note, fill="#666")
+    front.note(5, s.height + p + 166, f"MDF {s.panel:.0f} mm | frente dupla {s.front:.0f} mm | divisória {s.divider:.0f} mm", font_size=FONTS.note, fill="#666")
 
     top = OrthoView("Vista Superior", s.depth + 40, s.width + 40)
     top.rect(p, p, s.depth, s.width, fill="#fafafa", stroke="#000", stroke_width=1.0)
@@ -353,7 +367,7 @@ def generate_subwoofer_orthographic(spec=None) -> dict[str, OrthoView]:
     side.dim_v(p, p, s.height + p, f"{s.height:.0f}", offset=14)
 
     rear = OrthoView("Vista Traseira", s.width + 40, s.height + 40)
-    rear.rect(p, p, s.width, s.height, rx=8, fill="#fafafa", stroke="#000", stroke_width=1.0)
+    rear.rect(p, p, s.width, s.height, rx=s.corner_radius, fill="#fafafa", stroke="#000", stroke_width=1.0)
     rear.centerline(s.width / 2 + p, p, s.width / 2 + p, s.height + p)
     bx1 = p + s.chamber_width / 2
     bx2 = p + s.width - s.chamber_width / 2
@@ -364,3 +378,52 @@ def generate_subwoofer_orthographic(spec=None) -> dict[str, OrthoView]:
     rear.note(bx2, by - 10, "Borne B", text_anchor="middle")
 
     return {"front": front, "top": top, "side": side, "rear": rear}
+
+
+def generate_center_orthographic(spec=None, center_driver_key="BOMBER6-100-4") -> dict[str, OrthoView]:
+    from models.center import CenterSpec
+    s = spec if spec is not None else CenterSpec()
+    p = 8
+
+    front = OrthoView("Vista Frontal", s.width + 60, s.height + 90)
+    front.rect(p, p, s.width, s.height, rx=s.corner_radius, fill="#fafafa", stroke="#000", stroke_width=1.0)
+    front.centerline(s.width / 2 + p, p, s.width / 2 + p, s.height + p)
+    front.centerline(p, s.transducer_center_y + p, s.width + p, s.transducer_center_y + p)
+
+    # Woofers at transducer_center_y (vertical center)
+    for x in s.woofer_center_xs:
+        front.circle(x + p, s.transducer_center_y + p, s.woofer_cutout / 2, fill="none", stroke="#000", stroke_width=0.5)
+        front.circle(x + p, s.transducer_center_y + p, s.woofer_recess_diameter / 2, fill="none", stroke="#666", stroke_width=0.3, stroke_dasharray="4,2")
+        front.note(x + p, s.transducer_center_y + p - s.woofer_cutout / 2 - 10, s.woofer_label, text_anchor="middle")
+
+    # Tweeter at transducer_center_y (vertical center)
+    front.circle(s.tweeter_center_x + p, s.transducer_center_y + p, s.tweeter_cutout / 2, fill="none", stroke="#000", stroke_width=0.5)
+    front.circle(s.tweeter_center_x + p, s.transducer_center_y + p, s.tweeter_recess_diameter / 2, fill="none", stroke="#666", stroke_width=0.3, stroke_dasharray="4,2")
+    front.note(s.tweeter_center_x + p, s.transducer_center_y + p - s.tweeter_cutout / 2 - 10, 'Tweeter 1"', text_anchor="middle")
+
+    front.dim_h(p, s.width + p, s.height + p, f"{s.width:.0f}", offset=16)
+    front.dim_v(p, p, s.height + p, f"{s.height:.0f}", offset=16)
+    front.dim_h(p, s.woofer_center_x + p, s.height + p + 14, f"Woofer X {s.woofer_center_x:.0f}", offset=14)
+    front.dim_h(s.woofer_center_x + p, s.tweeter_center_x + p, s.height + p + 26, f"CC {s.tweeter_center_x - s.woofer_center_x:.0f}", offset=14)
+    if s.layout == "mtm":
+        front.dim_h(s.woofer_center_x + p, s.woofer_center_x2 + p, s.height + p + 38, f"2x CC {s.woofer_center_x2 - s.woofer_center_x:.0f}", offset=14)
+    if s.corner_radius > 0:
+        front.dim_r(p + 2, p + s.corner_radius + 2, s.corner_radius, f"R{s.corner_radius:.0f}")
+    # Cutting planes
+    front.cutting_plane_line(s.width / 2 + p, p, s.width / 2 + p, s.height + p, "A", "A", arrow_side_a="right", arrow_side_b="right")
+    front.cutting_plane_line(p, s.transducer_center_y + p, s.width + p, s.transducer_center_y + p, "B", "B")
+    front.note(5, s.height + p + 34, "Corte A-A / B-B: ver CEN-003", font_size=FONTS.note, fill="#666")
+    front.note(5, s.height + p + 52, "Usinagem frente: ver CEN-004", font_size=FONTS.note, fill="#666")
+
+    top = OrthoView("Vista Superior", s.depth + 40, s.width + 40)
+    top.rect(p, p, s.depth, s.width, fill="#fafafa", stroke="#000", stroke_width=1.0)
+    top.centerline(s.depth / 2 + p, p, s.depth / 2 + p, s.width + p)
+    top.dim_h(p, s.depth + p, s.width + p, f"{s.depth:.0f}", offset=14)
+    top.note(p + 2, p - 4, "Frente", font_size=FONTS.note, fill="#666", font_style="italic")
+
+    side = OrthoView("Vista Lateral Esquerda", s.depth + 40, s.height + 40)
+    side.rect(p, p, s.depth, s.height, fill="#fafafa", stroke="#000", stroke_width=1.0)
+    side.centerline(s.depth / 2 + p, p, s.depth / 2 + p, s.height + p)
+    side.dim_v(p, p, s.height + p, f"{s.height:.0f}", offset=14)
+
+    return {"front": front, "top": top, "side": side}

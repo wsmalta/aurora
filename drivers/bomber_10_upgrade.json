@@ -20,6 +20,7 @@
   "cms": 0.36,
   "impedance": 4,
   "coil_diameter_mm": 46.3,
+  "magnet_diameter_mm": 134.0,
   "cone_material": "Cellulose",
   "surround_material": "Rubber",
   "frame_material": "Steel",
