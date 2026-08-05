@@ -88,6 +88,12 @@ class DesignConfig:
     allow_constraint_violation: bool = False   # default off (candidato violador descartado)
     max_iterations: int = 20
     stall_limit: int = 5
+    min_scores: dict | None = None    # override dos mínimos por disciplina (gates 3.x)
+    constraints: dict = field(default_factory=dict)  # {cab_type: {var: {mode, value/min/max/target, tolerance}}}
+    driver_auto: bool = False         # 3.x: resolução automática de driver
+    neighborhood_enabled: bool = False  # 3.x: neighborhood search (múltiplas mutações simultâneas)
+    neighborhood_size: int = 4        # 3.x: nº de vizinhos avaliados por iteração
+    mutations_max: int = 2            # 3.x: nº máx de mutações simultâneas por vizinho
 
 
 @dataclass

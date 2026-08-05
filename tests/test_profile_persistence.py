@@ -86,3 +86,41 @@ def test_use_advanced_specs_persists(tmp_path):
     assert loaded.use_advanced_specs is True
 
 
+def test_design_config_persists_gates_constraints_driver_auto(tmp_path):
+    from config.profile import DesignConfig
+    p = default_profile()
+    p.design = DesignConfig(
+        mode="free",
+        driver_auto=True,
+        min_scores={"acoustic": 85.0},
+        constraints={
+            "satellite": {
+                "width": {"mode": "fixed", "value": 200.0},
+                "height": {"mode": "range", "min": 400.0, "max": 500.0},
+                "volume": {"mode": "target", "target": 13.0, "tolerance": 0.5},
+            },
+            "subwoofer": {"depth": {"mode": "max", "max": 340.0}},
+        },
+    )
+
+    filepath = tmp_path / "design.json"
+    save_profile(p, filepath)
+    loaded = load_profile(filepath)
+
+    assert isinstance(loaded.design, DesignConfig)
+    assert loaded.design.mode == "free"
+    assert loaded.design.driver_auto is True
+    assert loaded.design.min_scores == {"acoustic": 85.0}
+    assert loaded.design.constraints["satellite"]["width"] == {"mode": "fixed", "value": 200.0}
+    assert loaded.design.constraints["satellite"]["height"]["min"] == 400.0
+    assert loaded.design.constraints["satellite"]["volume"]["target"] == 13.0
+    assert loaded.design.constraints["subwoofer"]["depth"]["max"] == 340.0
+
+    # default legado (sem campo design) não quebra
+    raw = tmp_path / "legacy_design.json"
+    raw.write_text('{"name": "Legacy"}', encoding="utf-8")
+    old = load_profile(raw)
+    assert old.design.mode == "frozen"
+    assert old.design.driver_auto is False
+
+

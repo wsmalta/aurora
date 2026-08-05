@@ -90,7 +90,7 @@ def test_target_builder_unsupported_target_is_noop():
     b = TargetBuilder(p)
     req = _request(p)
     cand = OptimizationEngine(p).engine.run(req)
-    action = SuggestedAction(var="qtc", delta="?", target="qtc_target", priority=1)
+    action = SuggestedAction(var="qtc", delta="?", target="unknown_target", priority=1)
     assert not b.feasible(action)
     assert b.apply(req, action, cand, cab_type="satellite") is req
 

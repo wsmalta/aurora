@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from config.system_topology import get_topology
+from design.constraints import derive_constraints
 from design.types import VariableState
 
 # Variáveis estruturais reconhecidas por gabinete (usadas pelo loop 2.x)
@@ -43,8 +44,23 @@ def _cab_type_key(cab_type: str) -> str:
     }.get(cab_type, cab_type)
 
 
-def derive_freedom(profile) -> FreedomState:
-    """Deriva os estados de liberdade a partir das flags atuais do perfil."""
+def derive_freedom(profile, constraints=None, allow_driver_mutation=None) -> FreedomState:
+    """Deriva os estados de liberdade a partir das flags atuais do perfil.
+
+    ``constraints`` (``ConstraintSet``, 3.x) é opcional e *reforça* o estado:
+    variáveis FIXED/LOCKED do usuário viram ``VariableState.LOCKED`` (nunca mudam),
+    mesmo que o perfil as marcasse como AUTO. Quando omitido, o ``ConstraintSet`` é
+    derivado do próprio perfil (``profile.design.constraints`` + flags legadas).
+
+    ``allow_driver_mutation`` (3.x): habilita a troca de driver pelo Optimization.
+    Quando ``None``, deriva de ``profile.design.driver_auto``. Com driver_auto ativo,
+    o driver escolhido no seletor deixa de travar a variável (``AUTO``).
+    """
+    if constraints is None:
+        constraints = derive_constraints(profile)
+    if allow_driver_mutation is None:
+        allow_driver_mutation = bool(getattr(getattr(profile, "design", None),
+                                             "driver_auto", False))
     mode = getattr(getattr(profile, "design", None), "mode", "frozen") or "frozen"
     adv = getattr(profile, "advanced_engineering", {}) or {}
 
@@ -79,10 +95,14 @@ def derive_freedom(profile) -> FreedomState:
         # Travessas
         brace_state = VariableState.AUTO if cadv.get("brace_auto") else VariableState.USER_DEFINED
 
-        # Driver (bloqueado na 2.x)
-        driver_state = VariableState.USER_DEFINED if cab in driver_set else VariableState.AUTO
+        # Driver: com driver_auto, o driver é delegado ao otimizador (AUTO);
+        # senão, driver escolhido no perfil fica USER_DEFINED (bloqueado).
+        if allow_driver_mutation:
+            driver_state = VariableState.AUTO
+        else:
+            driver_state = VariableState.USER_DEFINED if cab in driver_set else VariableState.AUTO
 
-        variables[key] = {
+        states: dict[str, VariableState] = {
             "width": dim_state,
             "height": dim_state,
             "depth": dim_state,
@@ -91,7 +111,15 @@ def derive_freedom(profile) -> FreedomState:
             "driver": driver_state,
         }
 
-    allow_driver_mutation = False  # drivers automáticos só na 3.x
+        # 3.x: constraints do usuário reforçam o estado (FIXED/LOCKED nunca mudam),
+        # convertendo AUTO → LOCKED (USER_DEFINED permanece bloqueado por default).
+        if constraints is not None:
+            for var in ("width", "height", "depth", "panel", "brace", "driver"):
+                if constraints.is_blocking(key, var) and states[var] == VariableState.AUTO:
+                    states[var] = VariableState.LOCKED
+
+        variables[key] = states
+
     return FreedomState(
         mode=mode,
         variables=variables,

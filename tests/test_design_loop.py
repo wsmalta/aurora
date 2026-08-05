@@ -127,14 +127,29 @@ def test_optimization_frozen_only_evaluates():
     assert r.final is not None
 
 
-def test_optimization_free_converges_when_approved():
+def test_optimization_free_converges_when_gates_pass():
     p = default_profile()
     p.design.mode = "free"
     eng = OptimizationEngine(p)
     r = eng.optimize("satellite")
     assert r.mode == "free"
-    # No default o candidato já é APROVADO => converge na 1ª iteração.
+    # Gates reais (3.x): o candidato inicial (acústica 78 < 80 do goal hifi) NÃO
+    # converge na 1ª iteração; o loop muta o volume até os mínimos passarem.
+    assert r.reason == "converged"
     assert r.converged is True
+    assert len(r.history) >= 2
+    assert r.reasons == []
+
+
+def test_optimization_free_converges_immediately_without_gates():
+    p = default_profile()
+    p.design.mode = "free"
+    # min_scores={} desliga os mínimos por disciplina → só o verdict decide.
+    eng = OptimizationEngine(p, min_scores={})
+    r = eng.optimize("satellite")
+    assert r.reason == "converged"
+    assert r.converged is True
+    assert len(r.history) == 1
 
 
 def test_physical_target_never_millimeter():

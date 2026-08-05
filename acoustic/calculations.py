@@ -118,6 +118,27 @@ def sealed_box(driver: DriverTS, vb_liters: float) -> EnclosureResult:
     return en
 
 
+def volume_for_qtc(driver: DriverTS, qtc_target: float) -> float | None:
+    """Inverte a caixa selada: Qtc alvo → volume interno líquido (L).
+
+    De `alpha = Vas / Vb` e `Qtc = Qts * sqrt(1 + alpha)`:
+        alpha = (Qtc/Qts)² − 1 ;  Vb = Vas / alpha
+
+    Retorna ``None`` quando o alvo é inalcançável numa caixa selada — Qtc <= Qts
+    (não há volume que reduza o Q abaixo do Qts do driver), dados inválidos ou
+    alvo não-positivo. Determinístico e puro (Goal-Driven Design Loop 3.x:
+    objetivo físico Qtc → volume → geometria).
+    """
+    qts = float(getattr(driver, "qts", 0.0) or 0.0)
+    vas = float(getattr(driver, "vas", 0.0) or 0.0)
+    if qts <= 0 or vas <= 0 or not qtc_target or float(qtc_target) <= qts:
+        return None
+    alpha = (float(qtc_target) / qts) ** 2 - 1.0
+    if alpha <= 0:
+        return None
+    return round(max(0.5, vas / alpha), 2)
+
+
 def frequency_response(
     result: EnclosureResult,
     f_start: float = 10,

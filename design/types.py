@@ -74,6 +74,7 @@ class DesignCandidate:
     free_vars: dict[str, str] = field(default_factory=dict, compare=False)   # cab -> state
     deriving: list[str] = field(default_factory=list)  # 1ª linha do Synthesis Report
     violations: list = field(default_factory=list, compare=False)     # RuleViolation/spec, se houver
+    infeasible: list[str] = field(default_factory=list, compare=False)  # 3.x: restrições impossíveis
 
 
 @dataclass
@@ -146,6 +147,9 @@ class DesignLoopResult:
     converged: bool = False
     reason: str = ""                     # converged | max_iterations | stall | frozen
     best_so_far: DesignCandidate = None
+    reasons: list[str] = field(default_factory=list)   # 3.x: motivos (não convergiu / impossível)
+    neighborhood: bool = False           # 3.x: neighborhood search ativo (múltiplas mutações)?
+    neighbors_evaluated: int = 0         # 3.x: total de vizinhos avaliados no loop
 
 
 __all__ = [

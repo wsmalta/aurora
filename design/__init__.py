@@ -29,6 +29,26 @@ from design.types import (
     IterationRecord,
     DesignLoopResult,
 )
+from design.constraints import (
+    ConstraintMode,
+    DesignConstraint,
+    ConstraintSet,
+    constraint,
+    derive_constraints,
+    VARIABLE_UNITS,
+)
+from design.gates import (
+    DEFAULT_MIN_SCORES,
+    GOAL_MIN_SCORES,
+    resolve_min_scores,
+    gate_failures,
+    convergence_gate,
+    discipline_weights,
+)
+from design.intent import (
+    DesignIntent,
+    build_design_intent,
+)
 from design.rules import (
     DesignRule,
     RuleViolation,
@@ -68,6 +88,23 @@ __all__ = [
     "OptimizationDecision",
     "IterationRecord",
     "DesignLoopResult",
+    # constraints
+    "ConstraintMode",
+    "DesignConstraint",
+    "ConstraintSet",
+    "constraint",
+    "derive_constraints",
+    "VARIABLE_UNITS",
+    # gates
+    "DEFAULT_MIN_SCORES",
+    "GOAL_MIN_SCORES",
+    "resolve_min_scores",
+    "gate_failures",
+    "convergence_gate",
+    "discipline_weights",
+    # intent
+    "DesignIntent",
+    "build_design_intent",
     # rules
     "DesignRule",
     "RuleViolation",

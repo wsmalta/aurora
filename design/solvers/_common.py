@@ -139,3 +139,67 @@ def scale_dimensions_to_volume(
     for key in ("width", "height", "depth"):
         ext[key] = round(new_ext[key], 1)
     return ext
+
+
+def scale_dimensions_to_volume_constrained(
+    spec,
+    cab_type: str,
+    target_vb: float,
+    dims: tuple[str, ...] = ("depth", "height", "width"),
+    bounds: dict | None = None,
+    panel_mm: float | None = None,
+) -> tuple[dict, list]:
+    """Escala as dimensões livres (multi-eixo) respeitando limites (Fase 3.2/3.x).
+
+    ``dims``: eixos livres, na ordem de preferência (depth > height > width).
+    ``bounds``: ``{dim: (lo, hi)}`` em mm (None = sem limite) — proveniente das
+    constraints por eixo do usuário.
+
+    Aplica o fator de volume aos eixos livres e **clampa cada um em seus limites**;
+    itera (até 5x) até convergir. Se o volume alvo não for atingível dentro dos
+    limites, retorna a geometria máxima possível + uma lista de razões
+    (diagnóstico de impossibilidade — stress test).
+
+    Retorna ``({width, height, depth, panel}, reasons)`` em mm.
+    """
+    bounds = bounds or {}
+    panel = panel_mm if panel_mm else float(getattr(spec, "panel", 0.0) or 0.0)
+    front = float(getattr(spec, "front", panel * 2) or panel * 2)
+    internal = _internal_dims(spec, panel_mm)
+    current = net_volume_liters(spec, cab_type)
+    if not target_vb or not current or current <= 0:
+        return _external_dims(spec, internal, panel_mm), []
+
+    reasons: list[str] = []
+    ratio = float(target_vb) / float(current)
+    ext = _external_dims(spec, internal, panel_mm)
+    at_limit = True
+    for _ in range(5):
+        for d in dims:
+            add = (front + panel) if d == "depth" else (2 * panel)
+            internal[d] = max(_MIN_EXT_DIM - add, internal[d] * ratio)
+        # Clamp nos limites por eixo (convertidos para internos).
+        at_limit = True
+        for d in dims:
+            lo, hi = bounds.get(d, (None, None))
+            add = (front + panel) if d == "depth" else (2 * panel)
+            if hi is not None and internal[d] + add > hi:
+                internal[d] = hi - add
+            if lo is not None and internal[d] + add < lo:
+                internal[d] = lo - add
+        new_ext = _external_dims(spec, internal, panel_mm)
+        probe = spec_copy(spec, {**new_ext, "panel": panel} if panel_mm else new_ext)
+        new_vol = net_volume_liters(probe, cab_type)
+        ext = {k: round(v, 1) for k, v in new_ext.items()}
+        if new_vol <= 0 or abs(new_vol - target_vb) / target_vb < 0.005 or at_limit:
+            break
+        ratio = float(target_vb) / float(new_vol)
+
+    achieved = net_volume_liters(
+        spec_copy(spec, {**ext, "panel": panel} if panel_mm else ext), cab_type)
+    if achieved < target_vb - 0.05:
+        reasons.append(
+            f"volume alvo {target_vb:.1f} L inalcançável com as restrições "
+            f"(máximo possível ≈ {achieved:.1f} L)"
+        )
+    return ext, reasons

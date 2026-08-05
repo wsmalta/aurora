@@ -17,7 +17,12 @@ operam sobre a geometria mutada. Determinístico; nenhum desenho é gerado.
 from __future__ import annotations
 
 from design.solvers._base import Solver
-from design.solvers._common import net_volume_liters, scale_dimensions_to_volume, spec_copy
+from design.solvers._common import (
+    net_volume_liters,
+    scale_dimensions_to_volume,
+    scale_dimensions_to_volume_constrained,
+    spec_copy,
+)
 from design.types import DesignCandidate
 
 
@@ -54,17 +59,38 @@ class GeometrySolver(Solver):
                 updates.update(_panel_updates(cab_type, panel))
                 dims["panel"] = float(panel)
 
-            # 2) Volume líquido alvo → escala a dimensão escolhida (somente AUTO).
+            # 2) Volume líquido alvo → escala as dimensões livres (3.x respeita
+            #    constraints por eixo: FIXED não escala, MAX/RANGE clampa).
             mutate_var = ""
             target_vb = None
             if request is not None:
                 mutate_var = getattr(request, "mutate_var", "") or ""
                 target_vb = getattr(request, "target_volume_l", None)
             if target_vb:
-                scaled = scale_dimensions_to_volume(
-                    spec, cab_type, float(target_vb),
-                    dim=mutate_var or "depth", panel_mm=panel,
-                )
+                constraints = getattr(request, "constraints", None)
+                if constraints is not None:
+                    # Meta de volume EXPLÍCITA do usuário (TARGET) → escala multi-eixo
+                    # para honrar o alvo o máximo possível. Meta de loop (mutate_var)
+                    # → escala UMA dimensão (depth preferida), como na 3.2.
+                    vol_meta = constraints.get(cab_type, "volume") if constraints else None
+                    free_all = constraints.free_dims(cab_type) or ["depth"]
+                    if vol_meta is not None:
+                        free = [d for d in free_all]
+                    else:
+                        free = [mutate_var] if mutate_var in free_all else free_all[:1]
+                    bounds = {d: constraints.limits(cab_type, d) for d in free}
+                    scaled, reasons = scale_dimensions_to_volume_constrained(
+                        spec, cab_type, float(target_vb),
+                        dims=tuple(free), bounds=bounds, panel_mm=panel,
+                    )
+                    if reasons:
+                        candidate.infeasible.extend(reasons)
+                        candidate.deriving.extend(reasons)
+                else:
+                    scaled = scale_dimensions_to_volume(
+                        spec, cab_type, float(target_vb),
+                        dim=mutate_var or "depth", panel_mm=panel,
+                    )
                 for key in ("width", "height", "depth"):
                     updates[key] = scaled[key]
                     dims[key] = scaled[key]
