@@ -46,6 +46,7 @@ from config.profile import (
     list_profiles, profile_path, profile_exists, create_profile,
     delete_profile, duplicate_profile, rename_profile, PRESETS, create_preset,
     init_default_profile, PROFILE_DIR, ElectronicsConfig, RoomConfig, CrossoverConfig,
+    DesignConfig,
 )
 from acoustic.driver_db import load_all_specs, save_spec, delete_spec, load_spec, DriverSpec, DRIVERS_DIR
 from cut_plan.optimizer import _render_cutplan_svg, plan_to_layout, apply_layout
@@ -408,6 +409,18 @@ def _view_design_report():
         ui.notify("Nenhum relatório de otimização encontrado. Execute 'Optimizar' primeiro.", type="warning")
 
 
+def _topology_cab_types() -> list[str]:
+    """Caixas presentes na topologia do perfil ativo (satellite/subwoofer/center/atmos)."""
+    try:
+        p = load_profile(profile_path(_get_active_profile_name()))
+        topo = get_topology(getattr(p, "topology", "2.1"))
+        order = ["satellite", "subwoofer", "center", "atmos"]
+        present = [pos.cab_type for pos in getattr(topo, "positions", [])]
+        return [c for c in order if c in present]
+    except Exception:
+        return ["satellite"]
+
+
 def _open_project_wizard():
     from config.profile import create_profile, resolve_profile, save_profile
     from config.system_topology import list_topologies
@@ -677,6 +690,7 @@ def generate():
         ]),
         ("Goal-Driven Design Loop", [
             ("optimize", "Optimizar", "auto_graph", "teal", "Executa o motor de síntese orientada por objetivo (frozen avalia / free otimiza). Salva o Optimization Report em output/design/. Modo e afinações vêm do perfil."),
+            ("optimize_cab", "Otimizar por Caixa", "tune", "teal", "Roda o design loop em UMA caixa da topologia (satélite, subwoofer, central ou atmos) — mais rápido e focado que otimizar o sistema inteiro."),
             ("design_report", "Ver Relatório de Design", "receipt_long", "teal", "Lê e exibe o último Optimization Report gerado (output/design/optimization_report.txt) em uma nova aba."),
         ]),
     ]
@@ -710,6 +724,14 @@ def generate():
                                         elif cmd == "design_report":
                                             ui.button("Ver Relatório", on_click=_view_design_report,
                                                       icon="receipt_long").props("color=dark unelevated size=sm").classes("w-full")
+                                        elif cmd == "optimize_cab":
+                                            cab_labels = {"satellite": "Satélite", "subwoofer": "Subwoofer",
+                                                          "center": "Canal Central", "atmos": "Atmos A-100"}
+                                            with ui.column().classes("w-full gap-1"):
+                                                for cab in _topology_cab_types():
+                                                    ui.button(f"Otimizar {cab_labels.get(cab, cab)}",
+                                                              on_click=lambda c=cab: run_command(f"optimize {c}", _get_active_profile_name()),
+                                                              icon="auto_graph").props("color=teal unelevated size=sm").classes("w-full")
                                         else:
                                             ui.button("Executar", on_click=lambda c=cmd: run_command(c, _get_active_profile_name()),
                                                       icon="play_arrow").props(f"color={color} unelevated size=sm").classes("w-full")
@@ -1259,6 +1281,35 @@ def profile_new():
                 ui.button("Criar", on_click=create, icon="add").props("color=primary").classes("w-full q-mt-md")
 
 
+def _build_constraint(mode, value, minv, maxv, target, tol):
+    """Constrói a constraint dict vinda da GUI (None = sem constraint / AUTO)."""
+    def _f(s):
+        if s in ("", None):
+            return None
+        try:
+            return float(s)
+        except (TypeError, ValueError):
+            return None
+
+    if mode == "auto":
+        return None
+    v, lo, hi, tg = _f(value), _f(minv), _f(maxv), _f(target)
+    t = _f(tol) or 0.0
+    if mode == "fixed":
+        return {"mode": "fixed", "value": v} if v is not None else None
+    if mode == "min":
+        return {"mode": "min", "min": lo} if lo is not None else None
+    if mode == "max":
+        return {"mode": "max", "max": hi} if hi is not None else None
+    if mode == "range":
+        if lo is None or hi is None:
+            return None
+        return {"mode": "range", "min": lo, "max": hi}
+    if mode == "target":
+        return {"mode": "target", "target": tg, "tolerance": t} if tg is not None else None
+    return None
+
+
 @ui.page("/profile_edit/{name}")
 def profile_edit(name: str):
     if not profile_exists(name):
@@ -1269,13 +1320,17 @@ def profile_edit(name: str):
     p = load_profile(profile_path(name))
     edited_data = {
         "use_advanced_specs": getattr(p, 'use_advanced_specs', False),
-        "advanced_engineering": dict(getattr(p, 'advanced_engineering', {}))
+        "advanced_engineering": dict(getattr(p, 'advanced_engineering', {})),
+        "design": asdict(p.design) if getattr(p, 'design', None) else {},
     }
 
     cb_adv = [None]
+    _flush_design = None  # atribuído pela seção do Design Loop abaixo
 
     def save():
         profile = load_profile(profile_path(name))
+        if _flush_design is not None:
+            _flush_design()
         if cb_adv[0] is not None:
             edited_data["use_advanced_specs"] = bool(cb_adv[0].value)
         for k, v in edited_data.items():
@@ -1287,6 +1342,8 @@ def profile_edit(name: str):
                 setattr(profile, k, CrossoverConfig(**v))
             elif k == "room" and isinstance(v, dict):
                 setattr(profile, k, RoomConfig(**v))
+            elif k == "design" and isinstance(v, dict):
+                setattr(profile, k, DesignConfig(**v))
             else:
                 setattr(profile, k, v)
         save_profile(profile, profile_path(name))
@@ -1513,6 +1570,128 @@ def profile_edit(name: str):
                     cb_adv[0] = ui.checkbox("Habilitar Modo Avançado (Specs Customizadas)", value=getattr(p, 'use_advanced_specs', False))
                     ui.button("Configurar Parâmetros Avançados...", on_click=_open_advanced_dialog, icon="engineering") \
                         .props("outline color=primary size=sm")
+
+            # ── Goal-Driven Design Loop (Núcleo 3.0) ─────────────────────
+            with ui.card().props("flat bordered").classes("w-full"):
+                ui.label("Goal-Driven Design Loop (Núcleo 3.0)").classes("text-base font-bold q-mb-sm")
+                ui.label("Gates de convergência (verdict + mínimos por disciplina), constraints "
+                         "FIXED/MIN/MAX/RANGE/TARGET, Design Intent e neighborhood search. "
+                         "Em frozen o loop só avalia (preserva a geometria congelada).").classes("text-2xs text-gray-400 italic q-mb-sm")
+
+                design_map = edited_data["design"]
+                design_widgets: dict = {}
+                min_widgets: dict = {}
+                cons_widgets: dict = {}
+
+                with ui.row().classes("w-full gap-4 items-stretch"):
+                    with ui.card().props("flat bordered").classes("flex-1"):
+                        ui.label("Modo do Loop").classes("text-sm font-bold q-mb-xs")
+                        design_widgets["mode"] = ui.select(
+                            {"frozen": "Frozen — só avalia (preserva geometria)",
+                             "free": "Free — otimiza até convergir"},
+                            value=design_map.get("mode", "frozen"), label="Modo").props("outlined dense").classes("w-full")
+                        design_widgets["driver_auto"] = ui.checkbox(
+                            "Seleção automática de drivers (driver_auto)",
+                            value=bool(design_map.get("driver_auto", False)))
+                        design_widgets["allow_constraint_violation"] = ui.checkbox(
+                            "Permitir violar constraints (default: descarta o candidato)",
+                            value=bool(design_map.get("allow_constraint_violation", False)))
+                        ui.separator().classes("q-my-sm")
+                        design_widgets["neighborhood_enabled"] = ui.checkbox(
+                            "Neighborhood search (múltiplas mutações simultâneas)",
+                            value=bool(design_map.get("neighborhood_enabled", False)))
+                        with ui.row().classes("w-full gap-2"):
+                            design_widgets["neighborhood_size"] = ui.input(
+                                "Vizinhos/iteração", value=str(design_map.get("neighborhood_size", 4))).props(
+                                "outlined dense type=number min=1").classes("w-full")
+                            design_widgets["mutations_max"] = ui.input(
+                                "Mutações simultâneas", value=str(design_map.get("mutations_max", 2))).props(
+                                "outlined dense type=number min=1").classes("w-full")
+
+                    with ui.card().props("flat bordered").classes("flex-1"):
+                        ui.label("Gates — mínimos por disciplina (vazio = default do goal)").classes("text-sm font-bold q-mb-xs")
+                        mins_map = dict(design_map.get("min_scores") or {})
+                        for disc, lab in (("acoustic", "Acústica"), ("structural", "Estrutural"),
+                                          ("electrical", "Elétrica"), ("manufacturing", "Fabricação"),
+                                          ("cost", "Custo")):
+                            v = mins_map.get(disc)
+                            min_widgets[disc] = ui.input(lab, value=str(v) if v is not None else "").props(
+                                "outlined dense type=number min=0 max=100").classes("w-full")
+                        design_widgets["disable_gates"] = ui.checkbox(
+                            "Desativar gates de mínimos (legado: só o verdict decide)",
+                            value=design_map.get("min_scores") == {})
+
+                ui.separator().classes("q-my-md")
+                ui.label("Constraints por Caixa (AUTO = livre)").classes("text-sm font-bold q-mb-xs")
+                _CONS_VARS = (("width", "Largura (mm)"), ("height", "Altura (mm)"),
+                              ("depth", "Profundidade (mm)"), ("panel", "Painel (mm)"),
+                              ("volume", "Volume (L)"), ("qtc", "Qtc"))
+                _CONS_MODES = {"auto": "AUTO", "fixed": "FIXED", "min": "MIN ≥",
+                               "max": "MAX ≤", "range": "RANGE", "target": "TARGET ≈"}
+                cons_map = dict(design_map.get("constraints") or {})
+                for ckey, clab in (("satellite", "Satélite"), ("subwoofer", "Subwoofer"),
+                                   ("center", "Canal Central"), ("atmos", "Atmos")):
+                    cmap = dict(cons_map.get(ckey) or {})
+                    with ui.expansion(clab).classes("w-full"):
+                        with ui.column().classes("w-full gap-1"):
+                            for var, vlab in _CONS_VARS:
+                                cur = cmap.get(var) or {}
+                                mode = cur.get("mode", "auto")
+                                def _s(v): return str(v) if v is not None else ""
+                                with ui.row().classes("w-full items-center gap-2"):
+                                    ui.label(vlab).classes("text-xs w-[120px]")
+                                    msel = ui.select(_CONS_MODES, value=mode, label="modo").props(
+                                        "outlined dense").classes("w-[110px]")
+                                    v_inp = ui.input("valor", value=_s(cur.get("value"))).props(
+                                        "outlined dense type=number").classes("w-[80px]")
+                                    mn_inp = ui.input("min", value=_s(cur.get("min"))).props(
+                                        "outlined dense type=number").classes("w-[70px]")
+                                    mx_inp = ui.input("max", value=_s(cur.get("max"))).props(
+                                        "outlined dense type=number").classes("w-[70px]")
+                                    tg_inp = ui.input("alvo", value=_s(cur.get("target"))).props(
+                                        "outlined dense type=number").classes("w-[70px]")
+                                    tl_inp = ui.input("tol", value=_s(cur.get("tolerance"))).props(
+                                        "outlined dense type=number").classes("w-[60px]")
+                                    cons_widgets.setdefault(ckey, {})[var] = \
+                                        (msel, v_inp, mn_inp, mx_inp, tg_inp, tl_inp)
+                ui.label("Interpretação por modo: FIXED usa 'valor'; MIN/MAX/RANGE usam 'min'/'max'; "
+                         "TARGET usa 'alvo' ± 'tol'. Campo fora do modo é ignorado.").classes(
+                    "text-2xs text-gray-400 italic q-mt-sm")
+
+                def _flush_design():
+                    d = edited_data["design"]
+                    d["mode"] = design_widgets["mode"].value
+                    d["driver_auto"] = bool(design_widgets["driver_auto"].value)
+                    d["allow_constraint_violation"] = bool(design_widgets["allow_constraint_violation"].value)
+                    d["neighborhood_enabled"] = bool(design_widgets["neighborhood_enabled"].value)
+                    try:
+                        d["neighborhood_size"] = int(float(design_widgets["neighborhood_size"].value or 4))
+                    except (TypeError, ValueError):
+                        d["neighborhood_size"] = 4
+                    try:
+                        d["mutations_max"] = int(float(design_widgets["mutations_max"].value or 2))
+                    except (TypeError, ValueError):
+                        d["mutations_max"] = 2
+                    if bool(design_widgets["disable_gates"].value):
+                        d["min_scores"] = {}
+                    else:
+                        mins = {}
+                        for disc, w in min_widgets.items():
+                            if w.value not in ("", None):
+                                mins[disc] = float(w.value)
+                        d["min_scores"] = mins or None
+                    cons = {}
+                    for ckey, rowmap in cons_widgets.items():
+                        per = {}
+                        for var, (msel, v_inp, mn_inp, mx_inp, tg_inp, tl_inp) in rowmap.items():
+                            cfg = _build_constraint(msel.value, v_inp.value, mn_inp.value,
+                                                    mx_inp.value, tg_inp.value, tl_inp.value)
+                            if cfg is not None:
+                                per[var] = cfg
+                        if per:
+                            cons[ckey] = per
+                    d["constraints"] = cons
+                _flush_design()
 
 
 @ui.page("/output")
