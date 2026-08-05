@@ -1,0 +1,43 @@
+{
+  "_project": "Golden reference — Goal-Driven Design Loop (calibração imutável)",
+  "_purpose": "Síntese + otimização do perfil PRISTINO default_profile() (frozen), imutável e determinístico. O teste reproduz default_profile() e compara — o CLI usa o perfil `default` PERSISTIDO (profiles/default.json, que pode divergir), por isso seus números podem diferir. Qualquer alteração no Aurora deve reproduzir estes valores exatos, ou o snapshot deve ser atualizado intencionalmente.",
+  "profile": "default",
+  "mode": "frozen",
+  "reason": "frozen",
+  "converged": false,
+  "history_count": 1,
+  "expected": {
+    "acoustic_scores": {
+      "acoustic": 74.0,
+      "structural": 94.0,
+      "electrical": 70.0,
+      "manufacturing": 50.0,
+      "cost": 70.0
+    },
+    "verdict": "APROVADO"
+  },
+  "cabinets": {
+    "satellite": {
+      "dimensions_mm": [200.0, 470.0, 235.0],
+      "panel_mm": 18.0,
+      "acoustic": {
+        "volume_liters": 12.53,
+        "qtc": 1.302,
+        "fc_hz": 92.4,
+        "f3_hz": 66.5,
+        "is_valid": true
+      }
+    },
+    "subwoofer": {
+      "dimensions_mm": [620.0, 420.0, 340.0],
+      "panel_mm": 18.0,
+      "acoustic": {
+        "volume_liters": 29.29,
+        "qtc": 1.65,
+        "fc_hz": 50.8,
+        "f3_hz": 35.0,
+        "is_valid": true
+      }
+    }
+  }
+}
