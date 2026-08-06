@@ -22,6 +22,21 @@ class BracePlate:
     opening: Optional[Opening] = None
 
 
+def _front_strategy_fraction(spec, pt: float) -> float:
+    """Continuous 'front' placement fraction (of inner_d, from the front inner face).
+
+    Plate bending rigidity scales with the thickness cubed, so the front/panel
+    thickness ratio R maps through R**3 to a fraction between 1/4 (single front —
+    reinforcement hugs the driver line) and 3/8 (double front — already stiff, so
+    the reinforcement spreads stiffness through the rest of the cabinet). This is
+    a documented heuristic; FEA/measurement would be needed for a definitive value.
+    """
+    R = spec.front / pt
+    t = (R ** 3 - 1.0) / (8.0 - 1.0)   # 0 at R=1 (single), 1 at R=2 (double)
+    t = max(0.0, min(1.0, t))
+    return 0.25 + 0.125 * t
+
+
 def subwoofer_braces(spec, magnet_diameter=None) -> List[BracePlate]:
     """Generate subwoofer braces as a list of BracePlate geometries.
     
@@ -108,20 +123,42 @@ def subwoofer_braces(spec, magnet_diameter=None) -> List[BracePlate]:
             sz_z = max(10.0, sz_z)
             radius = min(getattr(spec, "brace_window_radius", 15.0), sz_y / 2 - 1.0, sz_z / 2 - 1.0)
             radius = max(5.0, radius)
-            
+
             op = Opening(
                 thin_axis="x",
                 sz_a=sz_y,  # Y (width)
                 sz_b=sz_z,  # Z (height)
                 radius=radius
             )
-            
+
+            # Depth placement strategy for window braces (fractions of inner_d
+            # measured from the FRONT inner face, which sits at `inner_cx`).
+            #   - "front" (default, single plate): continuous in front rigidity.
+            #     Plate bending rigidity scales with thickness cubed, so the
+            #     front/panel thickness ratio maps to a fraction between 1/4
+            #     (single front — reinforcement hugs the driver line) and 3/8
+            #     (double front — already stiff, so the reinforcement spreads
+            #     stiffness through the rest of the cabinet).
+            #   - "center" (single plate): 1/2 depth — maximizes global rigidity.
+            #   - "symmetric" (or any strategy with n>=2): fractions i/(n+1) —
+            #     even distribution, e.g. 1/3 and 2/3 for two plates.
+            #   - "custom": explicit fractions from brace_custom_fractions.
+            strategy = getattr(spec, "brace_strategy", "front")
+            custom_fracs = list(getattr(spec, "brace_custom_fractions", None) or [])
+            front_inner = inner_cx
+
             for i in range(per_chamber):
-                if per_chamber == 1:
-                    bx = inner_cx + (inner_d / 4)
+                if strategy == "custom" and custom_fracs:
+                    frac = custom_fracs[i % len(custom_fracs)]
+                elif per_chamber == 1 and strategy == "center":
+                    frac = 0.5
+                elif per_chamber == 1 and strategy == "front":
+                    frac = _front_strategy_fraction(spec, pt)
                 else:
-                    bx = inner_cx - inner_d / 2 + (inner_d / (per_chamber + 1)) * (i + 1)
-                
+                    frac = (i + 1) / (per_chamber + 1)
+                frac = max(0.0, min(1.0, frac))
+                bx = front_inner + inner_d * frac
+
                 braces.append(BracePlate(
                     kind="window",
                     cx=bx, cy=cq_y, cz=0.0,

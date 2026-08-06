@@ -223,7 +223,7 @@ def build_dossier(profile: ProjectProfile | str | None = None) -> ConsolidatedDo
 
         if r is not None and cab is not None:
             sr = analyze_cabinet_structure(spec, rp.cab_type)
-            amp_w = getattr(profile.electronics, "amp_power_w", 220.0) or 220.0
+            amp_w = getattr(profile.electronics, "amp_power_w", 150.0) or 150.0
             eval_positions.append({
                 "box": r,
                 "position": rp.position.name,

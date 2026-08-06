@@ -302,6 +302,22 @@ def _validate_subwoofer(s: SubwooferSpec, errors: list):
             errors,
         )
 
+    # Window braces must lie fully inside the internal cavity (front-to-back).
+    # Catches the old origin bug where a second plate landed inside the front panel.
+    if s.brace_type == "window" and s.brace_quantity > 0:
+        from structural.braces import subwoofer_braces
+
+        plates = subwoofer_braces(s)
+        front_inner = (s.panel - s.front) / 2
+        back_inner = front_inner + s.internal_depth
+        for p in plates:
+            _check(
+                front_inner - 1e-6 <= p.cx - p.dx / 2 and p.cx + p.dx / 2 <= back_inner + 1e-6,
+                f"Window brace em cx={p.cx:.1f} fora da cavidade interna [{front_inner:.1f}, {back_inner:.1f}] mm — "
+                "ajuste brace_strategy/brace_custom_fractions",
+                errors,
+            )
+
     vol = s.internal_volume_liters_per_chamber
     _check(25 < vol < 35, f"Volume por camara ({vol:.2f} L) fora da faixa 25-35 L", errors, "WARN")
 

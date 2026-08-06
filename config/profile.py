@@ -51,13 +51,20 @@ class ElectronicsConfig:
 
     Alimenta PowerAnalysis / HeadroomAnalysis. Dados ausentes → Confidence baixa,
     o Aurora nunca inventa números (power_analysis retorna "Atento (sem dados de amp)").
+
+    ``channels`` são os **canais amplificados que o amplificador oferece**
+    (propriedade do hardware; preenchidos pelo preset em `config/amp_db.py`).
+    Os canais **exigidos** pela topologia são derivados em tempo real
+    (`SystemTopology.amplified_channels`), nunca digitados.
     """
-    amplifier: str = "AVR receiver 7.2 ch"
-    power_supply: str = ""
-    target_voltage_v: float = 28.0     # tensão de pico RMS que o amp entrega
+    amplifier: str = "XY-DP600H Bluetooth 2.1"
+    power_supply: str = "50 V / 12 A"
+    target_voltage_v: float = 50.0     # tensão de pico RMS que o amp entrega
     gain_limit_db: float = 0.0         # limite de ganho recomendado
-    channels: int = 5                  # nº de canais (ex: 5.1.2)
-    amp_power_w: float = 220.0         # potência RMS por canal que o amp entrega
+    channels: int = 3                  # canais amplificados que o amp oferece (ex: 2.1 → 3)
+    amp_power_w: float = 150.0         # potência RMS por canal que o amp entrega
+    amp_class: str = "D"               # classe de operação (A/AB/D)
+    amp_efficiency: float = 0.9        # eficiência típica do amplificador (0-1)
 
 
 @dataclass
@@ -331,6 +338,13 @@ def _apply_brace(data: dict, adv: dict, spec_cls, cab_type: str) -> None:
             data["brace_type"] = str(adv["brace_type"])
         if adv.get("brace_quantity") is not None:
             data["brace_quantity"] = int(adv["brace_quantity"])
+    if "brace_strategy" in spec_cls.model_fields and adv.get("brace_strategy"):
+        data["brace_strategy"] = str(adv["brace_strategy"])
+    if "brace_custom_fractions" in spec_cls.model_fields and adv.get("brace_custom_fractions") is not None:
+        fracs = adv["brace_custom_fractions"]
+        data["brace_custom_fractions"] = (
+            [float(f) for f in fracs] if isinstance(fracs, list) else fracs
+        )
 
 
 def build_satellite_spec(profile: ProjectProfile) -> SatelliteSpec:

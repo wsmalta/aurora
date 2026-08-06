@@ -16,12 +16,14 @@
     "height": 2.7
   },
   "electronics": {
-    "amplifier": "AVR receiver 7.2 ch",
-    "power_supply": "",
-    "target_voltage_v": 28.0,
+    "amplifier": "XY-DP600H Bluetooth 2.1",
+    "power_supply": "50 V / 12 A",
+    "target_voltage_v": 50.0,
     "gain_limit_db": 0.0,
-    "channels": 5,
-    "amp_power_w": 220.0
+    "channels": 3,
+    "amp_power_w": 150.0,
+    "amp_class": "D",
+    "amp_efficiency": 0.9
   },
   "crossover": {
     "passive_hz": 2500.0,
@@ -32,7 +34,13 @@
     "mode": "frozen",
     "allow_constraint_violation": false,
     "max_iterations": 20,
-    "stall_limit": 5
+    "stall_limit": 5,
+    "min_scores": null,
+    "constraints": {},
+    "driver_auto": false,
+    "neighborhood_enabled": false,
+    "neighborhood_size": 4,
+    "mutations_max": 2
   },
   "topology": "2.1",
   "drivers": {
@@ -193,7 +201,8 @@
       "enclosure_type": "Selada (Closed)",
       "brace_type": "horizontal",
       "brace_quantity": 2,
-      "manufacturer_volume_l": 0.0
+      "manufacturer_volume_l": 0.0,
+      "brace_auto": false
     },
     "subwoofer": {
       "custom_dimensions": false,
@@ -206,10 +215,11 @@
       "lining_material": "Manta de Poliéster 40 mm",
       "lining_enabled": true,
       "enclosure_type": "Selada (Closed)",
-      "brace_type": "horizontal",
-      "brace_quantity": 4,
+      "brace_type": "window",
+      "brace_quantity": 2,
       "sub_mode": "Dual 10\" (Duas Câmaras / 2 Drivers)",
-      "manufacturer_volume_l": 0.0
+      "manufacturer_volume_l": 0.0,
+      "brace_auto": false
     },
     "center": {
       "custom_dimensions": false,
@@ -535,7 +545,7 @@
     "font_size_title": 9.5,
     "font_size_view_label": 9.0,
     "font_size_info": 7.0,
-    "font_size_dim": 8.25,
+    "font_size_dim": 7.75,
     "text_overrides": {
       "title": {
         "x": 54.18031169393731,
@@ -575,11 +585,11 @@
         "y": 236.94010335742917
       },
       "dimension": {
-        "font_size": 8.25
+        "font_size": 7.75
       },
       "info_122.0_98.0_Furotweet": {
-        "x": 115.14440312967184,
-        "y": 102.43597444550645
+        "x": 116.22794916291099,
+        "y": 108.93725064494134
       },
       "info_122.0_238.0_Furowoofe": {
         "x": 113.934591917261,
@@ -588,6 +598,54 @@
       "info_207.2_238.0_PCD1588": {
         "x": 212.44251525378033,
         "y": 241.62943363723255
+      },
+      "info_174.0_98.0_PCD924x": {
+        "x": 165.33163173408678,
+        "y": 101.97300212187689
+      },
+      "info_140.0_88.0_RebaixoØ1": {
+        "x": 128.44217564544905,
+        "y": 90.52827407755802
+      },
+      "info_206.5_238.0_PCD1578": {
+        "x": 213.0012761994349,
+        "y": 243.41773016619575
+      },
+      "info_140.0_228.0_RebaixoØ1": {
+        "x": 128.8033576565288,
+        "y": 221.13754178948537
+      },
+      "info_12.0_233.0_8xM545": {
+        "x": 15.611820110797169,
+        "y": 233.0
+      },
+      "dimension_-16.0_248.0_470": {
+        "x": 3.86501060938442,
+        "y": 248.0
+      },
+      "dimension_202.0_55.5_Y85": {
+        "x": 249.6760254625226,
+        "y": 53.332907933521696
+      },
+      "dimension_214.0_168.0_Y225": {
+        "x": 266.0102095954792,
+        "y": 166.55527195568112
+      },
+      "info_177.0_223.0_Furopassa": {
+        "x": 177.0,
+        "y": 227.33418333427315
+      },
+      "dimension_-16.0_223.0_420": {
+        "x": 5.30973472684293,
+        "y": 222.63881805547723
+      },
+      "info_306.0_223.0_PCD2428": {
+        "x": 310.6953652787959,
+        "y": 228.77891111236417
+      },
+      "info_616.0_223.0_PCD2428": {
+        "x": 614.8990033960505,
+        "y": 229.60597962369695
       }
     }
   },
@@ -612,7 +670,7 @@
     "font_size_title": 8.0,
     "font_size_view_label": 9.0,
     "font_size_info": 7.0,
-    "font_size_dim": 8.5,
+    "font_size_dim": 9.25,
     "text_overrides": {
       "title_160.5_18.0_PREVIEW": {
         "x": 153.64444607852985,
@@ -710,11 +768,99 @@
         "y": 94.48232189297879
       },
       "dimension": {
-        "font_size": 8.5
+        "font_size": 9.25
       },
       "dimension_-16.0_109.0_164larg": {
         "x": 42.473981264390986,
         "y": 100.93462327387711
+      },
+      "dimension_276.0_269.0_Janelaab": {
+        "x": 191.0121609743796,
+        "y": 410.1405183818339
+      },
+      "dimension_-18.0_269.0_384": {
+        "x": 1.7293197738047335,
+        "y": 271.27645997390056
+      },
+      "info_147.0_478.0_WindowBra": {
+        "x": 147.7588199913002,
+        "y": 478.7588199913002
+      },
+      "dimension_147.0_475.0_274": {
+        "x": 159.14111986080292,
+        "y": 450.71776027839417
+      },
+      "dimension_147.0_369.0_Janela174": {
+        "x": 147.0,
+        "y": 378.1058398956022
+      },
+      "dimension_80.0_570.0_Hint384": {
+        "x": 77.72354002609946,
+        "y": 577.5881999130019
+      },
+      "dimension_-16.0_552.5_192": {
+        "x": -1.58242016529654,
+        "y": 552.5
+      },
+      "dimension_-16.0_587.5_192": {
+        "x": -0.8236001739963577,
+        "y": 585.2235400260995
+      },
+      "dimension_-10.0_570.0_Hint384": {
+        "x": 231.3047572334579,
+        "y": 566.9647200347993
+      },
+      "dimension_74.0_552.5_192": {
+        "x": 83.86465988690236,
+        "y": 547.9470800521989
+      },
+      "dimension_74.0_587.5_192": {
+        "x": 83.10583989560219,
+        "y": 589.0176399826004
+      },
+      "dimension_53.0_523.0_286": {
+        "x": 56.03527996520073,
+        "y": 529.0705599304015
+      },
+      "dimension_183.0_119.0_Janelaab": {
+        "x": 163.27060408966764,
+        "y": 103.0647186878085
+      },
+      "dimension_100.5_187.0_Janela137": {
+        "x": 102.01764583925633,
+        "y": 183.20588540185918
+      },
+      "info_100.5_218.0_Travessah": {
+        "x": 108.08822919628167,
+        "y": 216.48235416074365
+      },
+      "info_100.5_228.0_2unidade": {
+        "x": 123.26468758884502,
+        "y": 230.2764687588845
+      },
+      "dimension_100.5_215.0_181": {
+        "x": 102.01764583925633,
+        "y": 208.92941664297467
+      },
+      "dimension_-9.0_381.3_145": {
+        "x": 6.935281312191513,
+        "y": 382.04223305787707
+      },
+      "dimension_-9.0_294.7_145": {
+        "x": 6.935281312191513,
+        "y": 296.9930586206356
+      },
+      "dimension_-1.0_338.0_470": {
+        "x": 5.829406276653505,
+        "y": 338.0
+      },
+      "info_100.5_422.0_Travessas": {
+        "x": 130.8529167851267,
+        "y": 418.9647083214873
+      },
+      "info_100.5_432.0_Wooferab": {
+        "x": 123.26468758884502,
+        "y": 433.5176458392563
       }
     }
   },
@@ -820,7 +966,7 @@
     "directory": "output"
   },
   "created": "2026-07-24",
-  "modified": "2026-08-04",
+  "modified": "2026-08-06",
   "version": 1,
   "_schema": 2
 }

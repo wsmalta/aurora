@@ -155,6 +155,16 @@ class SubwooferSpec(BaseModel):
     brace_default_magnet_diameter: float = Field(
         default=134, description="Diâmetro do ímã usado quando o driver não informa (mm)"
     )
+    brace_strategy: str = Field(
+        default="front",
+        description="Estratégia de posicionamento da window brace no eixo de profundidade: "
+        "front (contínua pela rigidez da frente ∝ t³: 25% simples → 37.5% dupla), "
+        "center (50% — rigidez global), symmetric (frações i/(n+1)) ou custom (brace_custom_fractions)",
+    )
+    brace_custom_fractions: list[float] = Field(
+        default_factory=list,
+        description="Frações da profundidade interna (0-1) p/ estratégia 'custom' da window brace (ex: [0.25, 0.75])",
+    )
 
     num_chambers: int = Field(
         default=2, description="Número de câmaras seladas do subwoofer (1 ou 2). 1 = driver único centralizado, sem divisória."

@@ -343,3 +343,70 @@ def test_satellite_pdf_generation(tmp_path):
     path = str(tmp_path / "sections.pdf")
     generate_combined_views_pdf(sections, path, code="TEST", title="TEST")
     assert os.path.getsize(path) > 200
+
+
+def test_subwoofer_bb_shows_brace_in_both_chambers():
+    """B-B section renders one window brace in EACH chamber (regression fix: the
+    Y-slice check meant for the A-A view also filtered the second chamber in B-B)."""
+    from config.master_spec import SubwooferSpec
+    from drawings.sections import generate_subwoofer_sections
+
+    s = SubwooferSpec()
+    s.brace_type = "window"
+    s.brace_quantity = 2
+    assert s.num_chambers == 2
+
+    views = generate_subwoofer_sections(spec=s, sub_driver_key="BOMBER10-4")
+    plate_fills = {"#d8c8a8", "#e8dfd0"}
+
+    bb = views["bb"]
+    bb_plates = [e for e in bb.elements if e.type == "rect" and e.props.get("fill") in plate_fills]
+    assert len(bb_plates) == 2, f"expected 1 brace plate per chamber, got {len(bb_plates)}"
+
+    aa = views["aa"]
+    aa_plates = [e for e in aa.elements if e.type == "rect" and e.props.get("fill") in plate_fills]
+    assert len(aa_plates) == 1, "A-A cuts through the first chamber only"
+
+
+def _dim_labels(view) -> list[str]:
+    return [e.props["text"] for e in view.elements if e.type == "text" and e.props.get("fill") == "#d00"]
+
+
+def test_subwoofer_window_brace_has_front_back_dims():
+    """Window brace sections show depth-position dims to front and back planes."""
+    from config.master_spec import SubwooferSpec
+    from drawings.sections import generate_subwoofer_sections
+
+    s = SubwooferSpec()
+    s.brace_type = "window"
+    s.brace_quantity = 2
+    views = generate_subwoofer_sections(spec=s, sub_driver_key="BOMBER10-4")
+
+    # A-A and B-B must show the depth position of the brace plane
+    for key in ("aa", "bb"):
+        labels = _dim_labels(views[key])
+        front = [lb for lb in labels if lb.startswith("frente ")]
+        back = [lb for lb in labels if lb.startswith("fundo ")]
+        assert front and back, f"{key}: missing front/back dims -> {labels}"
+
+    # Values must match the cavity geometry: front gap + brace + back gap = internal depth
+    int_d = s.internal_depth
+    labels = _dim_labels(views["bb"])
+    front_val = float(next(lb.split(" ")[1] for lb in labels if lb.startswith("frente ")))
+    back_val = float(next(lb.split(" ")[1] for lb in labels if lb.startswith("fundo ")))
+    assert abs((front_val + s.panel + back_val) - int_d) < 0.1, (front_val, back_val, int_d)
+
+    # No bogus height dims (T1/T2) for full-height window braces
+    assert not any(lb.startswith("T1") or lb.startswith("T2") for lb in labels)
+
+
+def test_subwoofer_horizontal_brace_keeps_t1_t2_dims():
+    """Horizontal braces keep the T1/T2 height dims in A-A."""
+    from config.master_spec import SubwooferSpec
+    from drawings.sections import generate_subwoofer_sections
+
+    s = SubwooferSpec()  # default: horizontal, qty 4
+    views = generate_subwoofer_sections(spec=s, sub_driver_key="BOMBER10-4")
+    labels = _dim_labels(views["aa"])
+    assert any(lb.startswith("T1") for lb in labels)
+    assert any(lb.startswith("T2") for lb in labels)

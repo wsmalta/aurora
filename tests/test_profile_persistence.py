@@ -42,7 +42,7 @@ def test_electronics_persists_and_defaults(tmp_path):
     raw = tmp_path / "legacy.json"
     raw.write_text('{"name": "Legacy"}', encoding="utf-8")
     old = load_profile(raw)
-    assert old.electronics.amp_power_w == 220.0
+    assert old.electronics.amp_power_w == 150.0
 
 
 def test_crossover_config_persists_and_defaults(tmp_path):

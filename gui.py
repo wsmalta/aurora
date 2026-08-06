@@ -53,6 +53,10 @@ from cut_plan.optimizer import _render_cutplan_svg, plan_to_layout, apply_layout
 from config.profile import build_satellite_spec, build_subwoofer_spec
 from report.dossier import build_dossier
 from config.system_topology import topology_choices, get_topology
+from config.amp_db import (
+    AmplifierSpec, list_amplifiers, get_amplifier, apply_amplifier_preset,
+    validate_amp_vs_topology, save_amplifier, delete_amplifier, is_builtin_amplifier,
+)
 
 OUTPUT_DIR = Path(__file__).parent / "output"
 
@@ -85,6 +89,31 @@ def _get_title_prefix(cab_type: str) -> str:
 STATIC_DIR = Path(__file__).parent / "static"
 app.add_static_files("/threejs", STATIC_DIR / "threejs")
 
+MANUAL_STATIC_REL = "MANUAL_AURORACAD.html"
+MANUAL_SOURCE = Path(__file__).resolve().parent.parent / MANUAL_STATIC_REL
+MANUAL_DIR = STATIC_DIR / "manual"
+
+
+def _sync_manual_file() -> Path:
+    """Garante que o manual HTML esteja disponível em static/manual/ para servir
+    em /manual. Em ambiente de desenvolvimento o arquivo-fonte é o da raiz do
+    projeto (MANUAL_AURORACAD.html); no pacote .exe a cópia já vem embutida."""
+    dest = MANUAL_DIR / MANUAL_STATIC_REL
+    try:
+        # Garante a existência do diretório para que add_static_files não falhe
+        MANUAL_DIR.mkdir(parents=True, exist_ok=True)
+        if MANUAL_SOURCE.exists():
+            if not dest.exists() or dest.stat().st_mtime_ns != MANUAL_SOURCE.stat().st_mtime_ns:
+                shutil.copy2(MANUAL_SOURCE, dest)
+        elif not dest.exists():
+            log.warning("Manual HTML não encontrado (origem nem cópia em static/manual).")
+    except Exception as e:
+        log.error("[manual] falha ao sincronizar arquivo: %s", e, exc_info=True)
+    return dest
+
+
+_sync_manual_file()
+app.add_static_files("/manual", MANUAL_DIR)
 
 @app.get("/api/stl_file/{filepath:path}")
 def _get_stl_file(filepath: str):
@@ -371,9 +400,14 @@ def _change_profile(name: str):
 
 def run_command(cmd: str, profile_name: str = None):
     import threading
-    push_log(f"$ py aurora.py {cmd}" + (f" --profile {profile_name}" if profile_name else ""))
-    python = sys.executable
-    args = [python, "aurora.py", cmd]
+    is_frozen = getattr(sys, "frozen", False)
+    if is_frozen:
+        push_log(f"$ AuroraCAD {cmd}" + (f" --profile {profile_name}" if profile_name else ""))
+        args = [sys.executable, cmd]
+    else:
+        push_log(f"$ py aurora.py {cmd}" + (f" --profile {profile_name}" if profile_name else ""))
+        python = sys.executable
+        args = [python, "aurora.py", cmd]
     if profile_name:
         args += ["--profile", profile_name]
 
@@ -1327,7 +1361,38 @@ def profile_edit(name: str):
     cb_adv = [None]
     _flush_design = None  # atribuído pela seção do Design Loop abaixo
 
-    def save():
+    # ── Estado das abas: sujeira + badges ─────────────────────────────────
+    _TABS = (
+        ("projeto", "Projeto", "folder_open"),
+        ("sistema", "Sistema", "speaker_group"),
+        ("engenharia", "Engenharia", "engineering"),
+        ("otimizacao", "Otimização", "psychology"),
+        ("constraints", "Constraints", "tune"),
+    )
+    dirty = {k: False for k, _, _ in _TABS}
+    tab_widgets: dict = {}
+    current_tab = {"value": "projeto"}
+    _suppress = {"on": False}
+
+    def _saved():
+        return load_profile(profile_path(name))
+
+    def _refresh_badges():
+        for key, label, _ in _TABS:
+            t = tab_widgets.get(key)
+            if t is None:
+                continue
+            t.set_label(f"{label} ●" if dirty.get(key) else label)
+
+    def mark_dirty(tab: str, value: bool = True):
+        if _suppress["on"]:
+            return
+        if dirty.get(tab) == value:
+            return
+        dirty[tab] = value
+        _refresh_badges()
+
+    def persist():
         profile = load_profile(profile_path(name))
         if _flush_design is not None:
             _flush_design()
@@ -1348,315 +1413,843 @@ def profile_edit(name: str):
                 setattr(profile, k, v)
         save_profile(profile, profile_path(name))
         _load_profile(name)
+        for k in dirty:
+            dirty[k] = False
+        _refresh_badges()
+
+    def save_and_leave():
+        persist()
         ui.notify("Perfil salvo!", type="positive")
         _navigate("/profiles")
+
+    def save_and_stay():
+        persist()
+        ui.notify("Perfil salvo!", type="positive")
 
     _header("AuroraCAD — Editar")
     with ui.row().classes("w-full items-stretch"):
         _sidebar()
-        with ui.column().classes("flex-1 p-6 gap-4"):
+        with ui.column().classes("flex-1 p-6 gap-6"):
             with ui.card().props("flat bordered dark").classes("w-full q-pa-md"):
                 with ui.row().classes("items-center justify-between w-full"):
                     ui.label(f"Perfil: {name}").classes("text-xl font-bold text-white")
-                    ui.button("Salvar", on_click=save, icon="save").props("color=positive")
+                    ui.button("Salvar", on_click=save_and_leave, icon="save").props("color=positive")
 
-            def bind(field, label):
-                inp = ui.input(label, value=str(getattr(p, field, ""))).props("outlined").classes("w-full")
+            with ui.tabs().classes("w-full") as tabs_ui:
+                for key, label, icon in _TABS:
+                    tab_widgets[key] = ui.tab(key, label=label, icon=icon)
+
+            tab_reset: dict = {k: [] for k, _, _ in _TABS}
+
+            def bind(field, label, tab, help=None):
+                with ui.column().classes("w-full gap-0"):
+                    with ui.row().classes("w-full items-center gap-1 q-mb-xs"):
+                        ui.label(label).classes("text-sm text-gray-700 dark:text-gray-100")
+                        if help:
+                            _info(help)
+                    inp = ui.input(placeholder=label, value=str(getattr(p, field, ""))).props("outlined").classes("w-full")
                 def _capture(e):
-                    # Evento blur/update do NiceGUI: o valor é lido de e.sender.value
-                    # (GenericEventArguments não tem atributo .value).
                     edited_data.__setitem__(field, e.sender.value)
-                # Captura a cada digitação E no blur, de forma que o valor esteja
-                # sempre presente em edited_data quando o botão Salvar for clicado
-                # (evita corrida blur/click que fazia o campo não persistir).
+                    mark_dirty(tab)
                 inp.on("blur", _capture)
                 inp.on("update:model-value", _capture)
+                tab_reset[tab].append(lambda f=field, w=inp: _restore_str(w, _saved(), f))
                 return inp
 
-            def bind_room(field, label):
-                inp = ui.input(label, value=str(getattr(p.room, field, ""))).props("outlined").classes("w-full")
+            def bind_room(field, label, tab, help=None):
+                with ui.column().classes("w-full gap-0"):
+                    with ui.row().classes("w-full items-center gap-1 q-mb-xs"):
+                        ui.label(label).classes("text-sm text-gray-700 dark:text-gray-100")
+                        if help:
+                            _info(help)
+                    inp = ui.input(placeholder=label, value=str(getattr(p.room, field, ""))).props("outlined").classes("w-full")
                 def on_room(e, f=field):
                     edited_data.setdefault("room", {})[f] = float(e.sender.value)
+                    mark_dirty(tab)
                 inp.on("blur", on_room)
+                tab_reset[tab].append(lambda f=field, w=inp: _restore_room(w, _saved(), f))
                 return inp
 
-            with ui.row().classes("w-full gap-4 items-stretch"):
-                with ui.card().props("flat bordered").classes("flex-1"):
-                    ui.label("Identidade").classes("text-base font-bold q-mb-sm")
-                    bind("description", "Descrição")
-                    bind("client", "Cliente")
-                    bind("goal", "Objetivo")
-                    bind("sound_signature", "Assinatura")
-                    topo_opts = {k: v for k, v in topology_choices()}
-                    _pos_table = ui.column().classes("w-full gap-0 q-mt-sm")
-                    def _render_profile_topo_positions():
-                        _pos_table.clear()
-                        with _pos_table:
-                            topo = get_topology(edited_data.get("topology", p.topology))
-                            _cab_labels = {"satellite": "Satélite", "subwoofer": "Sub", "center": "Central", "atmos": "Atmos"}
-                            drv_dict = edited_data.setdefault("drivers", dict(p.drivers))
-                            for pos in topo.positions:
-                                drv = drv_dict.get(pos.name, pos.default_driver)
-                                with ui.row().classes("w-full items-center gap-2 no-wrap"):
-                                    ui.label(pos.name).classes("text-xs w-[120px]")
-                                    ui.label(_cab_labels.get(pos.cab_type, pos.cab_type)).classes("text-xs text-gray-500 w-[60px]")
-                                    ui.label(drv).classes("text-xs text-gray-500 w-[100px]")
-                                    ui.label(f"x{pos.qty}").classes("text-xs text-gray-400 w-[30px]")
-                            ui.label("Timbre matching ativo em todas as posições correspondentes.").classes("text-2xs text-gray-400 italic q-mt-sm")
-                    _render_profile_topo_positions()
+            def bind_elec(field, label, tab="sistema", is_num=False, help=None):
+                el = p.electronics
+                val = getattr(el, field, "")
+                with ui.column().classes("w-full gap-0"):
+                    with ui.row().classes("w-full items-center gap-1 q-mb-xs"):
+                        ui.label(label).classes("text-sm text-gray-700 dark:text-gray-100")
+                        if help:
+                            _info(help)
+                    inp = ui.input(placeholder=label, value=str(val)).props("outlined").classes("w-full")
+                def _capture(e, f=field, num=is_num):
+                    v = e.sender.value
+                    edited_data.setdefault("electronics", {})[f] = float(v) if num else v
+                    mark_dirty(tab)
+                inp.on("blur", _capture)
+                inp.on("update:model-value", _capture)
+                tab_reset[tab].append(lambda w=inp, f=field, n=is_num: _restore_elec(w, _saved(), f, n))
+                return inp
 
-                    driver_opts = _driver_options()
-                    driver_opts_inv = {v: k for k, v in driver_opts.items()}
+            def bind_xo(field, label, tab="sistema", help=None):
+                val = getattr(p.crossover, field, "")
+                with ui.column().classes("w-full gap-0"):
+                    with ui.row().classes("w-full items-center gap-1 q-mb-xs"):
+                        ui.label(label).classes("text-sm text-gray-700 dark:text-gray-100")
+                        if help:
+                            _info(help)
+                    inp = ui.input(placeholder=label, value=str(val)).props("outlined").classes("w-full")
+                def _capture(e, f=field):
+                    edited_data.setdefault("crossover", {})[f] = float(e.sender.value)
+                    mark_dirty(tab)
+                inp.on("blur", _capture)
+                inp.on("update:model-value", _capture)
+                tab_reset[tab].append(lambda w=inp, f=field: _restore_xo(w, _saved(), f))
+                return inp
 
-                    def _render_profile_drivers():
-                        if _drivers_container[0] is not None:
-                            _drivers_container[0].clear()
-                            with _drivers_container[0]:
+            def _restore_str(widget, profile, field):
+                widget.set_value(str(getattr(profile, field, "")))
+                edited_data.__setitem__(field, getattr(profile, field, ""))
+
+            def _restore_room(widget, profile, field):
+                widget.set_value(str(getattr(profile.room, field, "")))
+                edited_data.setdefault("room", {})[field] = getattr(profile.room, field, "")
+
+            def _restore_elec(widget, profile, field, num):
+                widget.set_value(str(getattr(profile.electronics, field, "")))
+                v = getattr(profile.electronics, field, "")
+                edited_data.setdefault("electronics", {})[field] = float(v) if num and v not in ("", None) else v
+
+            def _restore_xo(widget, profile, field):
+                widget.set_value(str(getattr(profile.crossover, field, "")))
+                edited_data.setdefault("crossover", {})[field] = getattr(profile.crossover, field, "")
+
+            def _restore_budget(widget, profile):
+                widget.set_value(str(profile.budget) if profile.budget else "0")
+                edited_data.__setitem__("budget", profile.budget)
+
+            def _restore_tags(widget, profile):
+                widget.set_value(", ".join(profile.tags) if profile.tags else "")
+                edited_data.__setitem__("tags", list(profile.tags))
+
+            # ── Ajuda contextual: ícone 'i' abre popup explicativo ─────────
+            help_dlg = ui.dialog()
+
+            def _show_help(text: str):
+                help_dlg.clear()
+                with help_dlg, ui.card().props("flat bordered").classes("max-w-[480px] q-pa-lg"):
+                    ui.label("Ajuda").classes("text-base font-bold q-mb-xs")
+                    ui.label(text).classes("text-sm text-gray-700 dark:text-gray-100 q-mb-md")
+                    with ui.row().classes("w-full justify-end"):
+                        ui.button("Fechar", on_click=help_dlg.close).props("outline size=sm")
+                help_dlg.open()
+
+            def _info(text: str):
+                return ui.icon("info_outline").classes(
+                    "cursor-pointer text-gray-600 text-lg hover:text-blue-600 dark:text-gray-200 dark:hover:text-blue-300 self-center").on(
+                    "click", lambda: _show_help(text))
+
+            switch_target = {"old": None, "new": None}
+            with ui.dialog() as switch_dlg:
+                with ui.card().props("flat bordered").classes("min-w-[440px] q-pa-lg"):
+                    ui.label("Alterações não salvas").classes("text-lg font-bold q-mb-sm")
+                    ui.label("Você alterou informações nesta seção. Deseja salvar antes de continuar?").classes("text-sm text-gray-400 q-mb-md")
+                    with ui.row().classes("w-full justify-end gap-2"):
+                        ui.button("Cancelar", on_click=lambda: _resolve_switch("cancel")).props("outline")
+                        ui.button("Descartar", on_click=lambda: _resolve_switch("discard")).props("outline color=negative")
+                        ui.button("Salvar", on_click=lambda: _resolve_switch("save")).props("color=positive")
+
+            def _on_tab_change(e):
+                new = e.value
+                if new == current_tab["value"]:
+                    return
+                old = current_tab["value"]
+                if dirty.get(old):
+                    switch_target["old"] = old
+                    switch_target["new"] = new
+                    switch_dlg.open()
+                else:
+                    current_tab["value"] = new
+
+            def _resolve_switch(action):
+                switch_dlg.close()
+                old, new = switch_target["old"], switch_target["new"]
+                if action == "save":
+                    persist()
+                elif action == "discard":
+                    _suppress["on"] = True
+                    try:
+                        for fn in tab_reset.get(old, []):
+                            fn()
+                    finally:
+                        _suppress["on"] = False
+                    mark_dirty(old, False)
+                else:
+                    tabs_ui.set_value(old)
+                    return
+                current_tab["value"] = new
+
+            with ui.tab_panels(tabs_ui, value="projeto").classes("w-full bg-transparent") as tab_panels:
+                tab_panels.on("change", _on_tab_change)
+
+                # ── Aba Projeto ────────────────────────────────────────────
+                with ui.tab_panel("projeto").classes("q-pa-none"):
+                    with ui.card().props("flat bordered").classes("w-full q-pa-lg"):
+                        ui.label("Identidade").classes("text-lg font-bold q-mb-md")
+                        bind("description", "Descrição", "projeto")
+                        bind("client", "Cliente", "projeto")
+                        bind("goal", "Objetivo", "projeto",
+                             help="Define o uso principal do sistema. 'hifi' busca resposta neutra e equilibrada "
+                                  "(Qtc alvo ≈0,7). 'home_theater' busca mais impacto em graves (Qtc ≈0,9). "
+                                  "'studio'/'party'/'outdoor' ajustam o compromisso. Isso orienta o motor acústico "
+                                  "ao calcular volume e afinação das caixas.")
+                        bind("sound_signature", "Assinatura", "projeto",
+                             help="Assinatura sonora desejada: 'neutral' (neutra), 'warm' (quente), 'bright' (brilhante), "
+                                  "'bass_heavy' (graves enfatizados) ou 'clinical' (analítica). Usada como referência "
+                                  "de design e no relatório — não muda a física das caixas.")
+                        topo_opts = {k: v for k, v in topology_choices()}
+                        _pos_table = ui.column().classes("w-full gap-0 q-mt-sm")
+
+                        def _render_profile_topo_positions():
+                            _pos_table.clear()
+                            with _pos_table:
                                 topo = get_topology(edited_data.get("topology", p.topology))
+                                _cab_labels = {"satellite": "Satélite", "subwoofer": "Sub", "center": "Central", "atmos": "Atmos"}
                                 drv_dict = edited_data.setdefault("drivers", dict(p.drivers))
-                                for pos in topo.positions:
-                                    current_key = drv_dict.get(pos.name, pos.default_driver)
-                                    current_label = driver_opts_inv.get(current_key, list(driver_opts.keys())[0] if driver_opts else current_key)
-                                    def make_on_change(pos_name):
-                                        return lambda e: (
-                                            edited_data.setdefault("drivers", {}).update({pos_name: driver_opts.get(e.value, e.value)}),
-                                            _render_profile_topo_positions()
-                                        )
-                                    ui.select(list(driver_opts.keys()), value=current_label,
-                                              on_change=make_on_change(pos.name),
-                                              label=f"Driver — {pos.name}").props("outlined dense").classes("w-full")
-
-                    _topo_select = ui.select(topo_opts, value=p.topology, label="Topologia",
-                              on_change=lambda e: (
-                                  edited_data.__setitem__("topology", e.value),
-                                  edited_data.__setitem__("drivers", {pos.name: pos.default_driver for pos in get_topology(e.value).positions}),
-                                  _render_profile_topo_positions(),
-                                  _render_profile_drivers()
-                              )).props("outlined").classes("w-full")
-
-                    bind("finish", "Acabamento")
-                    budget_inp = ui.input("Orçamento (R$)", value=str(p.budget) if p.budget else "0").props("outlined").classes("w-full")
-                    budget_inp.on("blur", lambda e: edited_data.__setitem__("budget", float(e.sender.value or 0)))
-                
-                _drivers_container = [None]
-                with ui.card().props("flat bordered").classes("flex-1"):
-                    ui.label("Drivers por Posição").classes("text-base font-bold q-mb-sm")
-                    _drivers_container[0] = ui.column().classes("w-full gap-2")
-                    _render_profile_drivers()
-                with ui.card().props("flat bordered").classes("flex-1"):
-                    ui.label("Ambiente (Sala)").classes("text-base font-bold q-mb-sm")
-                    bind_room("width", "Largura (m)")
-                    bind_room("length", "Comprimento (m)")
-                    bind_room("height", "Altura (m)")
-                with ui.card().props("flat bordered").classes("flex-1"):
-                    ui.label("Amplificação / Eletrônica").classes("text-base font-bold q-mb-sm")
-                    def bind_elec(field, label, is_num=False):
-                        el = p.electronics
-                        val = getattr(el, field, "")
-                        inp = ui.input(label, value=str(val)).props("outlined").classes("w-full")
-                        def _capture(e, f=field, num=is_num):
-                            v = e.sender.value
-                            edited_data.setdefault("electronics", {})[f] = float(v) if num else v
-                        inp.on("blur", _capture)
-                        inp.on("update:model-value", _capture)
-                        return inp
-                    bind_elec("amplifier", "Amplificador")
-                    bind_elec("amp_power_w", "Potência RMS/canal (W)", is_num=True)
-                    bind_elec("target_voltage_v", "Tensão alvo (V)", is_num=True)
-                    bind_elec("gain_limit_db", "Limite de ganho (dB)", is_num=True)
-                    bind_elec("channels", "Canais", is_num=True)
-                    ui.label("Alimenta Headroom/Power; ausente → confiança baixa.").classes("text-2xs text-gray-400 italic q-mt-sm")
-                with ui.card().props("flat bordered").classes("flex-1"):
-                    ui.label("Crossovers").classes("text-base font-bold q-mb-sm")
-                    def bind_xo(field, label):
-                        val = getattr(p.crossover, field, "")
-                        inp = ui.input(label, value=str(val)).props("outlined").classes("w-full")
-                        def _capture(e, f=field):
-                            edited_data.setdefault("crossover", {})[f] = float(e.sender.value)
-                        inp.on("blur", _capture)
-                        inp.on("update:model-value", _capture)
-                        return inp
-                    bind_xo("passive_hz", "Crossover passivo woofer↔tweeter (Hz)")
-                    bind_xo("subwoofer_hz", "Crossover ativo satélite→sub (Hz)")
-                    bind_xo("order", "Ordem do filtro passivo")
-                    ui.label("Analisado (não projetado) pelo motor acústico.").classes("text-2xs text-gray-400 italic q-mt-sm")
-            with ui.card().props("flat bordered").classes("w-full"):
-                ui.label("Tags").classes("text-base font-bold q-mb-sm")
-                tags_str = ", ".join(p.tags) if p.tags else ""
-                tags_inp = ui.input("Tags (separadas por vírgula)", value=tags_str).props("outlined").classes("w-full")
-                tags_inp.on("blur", lambda e: edited_data.__setitem__("tags", [t.strip() for t in e.sender.value.split(",") if t.strip()]))
-
-            edited_adv = dict(getattr(p, 'advanced_engineering', {}))
-
-            def _open_advanced_dialog():
-                d = ui.dialog()
-                with d, ui.card().props("flat bordered").classes("min-w-[540px] w-[540px] q-pa-none flex flex-col h-[80vh] max-h-[750px]"):
-                    with ui.column().classes("w-full q-pa-lg q-pb-sm"):
-                        ui.label("Parâmetros Técnicos Avançados por Caixa").classes("text-lg font-bold text-primary")
-                        current_cab_label = ui.label("Configurações para: Satélite").classes("text-sm font-bold text-primary q-mb-xs")
+                                ui.label("Composição do sistema (por posição)").classes("text-sm font-bold q-mb-xs")
+                                with ui.card().props("flat bordered dense").classes("w-full q-pa-md"):
+                                    with ui.row().classes("w-full items-center gap-2 no-wrap q-mb-xs"):
+                                        ui.label("POSIÇÃO").classes("text-2xs font-bold text-gray-500 w-[130px]")
+                                        ui.label("TIPO").classes("text-2xs font-bold text-gray-500 w-[70px]")
+                                        ui.label("DRIVER").classes("text-2xs font-bold text-gray-500 w-[150px]")
+                                        ui.label("QTD.").classes("text-2xs font-bold text-gray-500 w-[40px]")
+                                    for i, pos in enumerate(topo.positions):
+                                        drv = drv_dict.get(pos.name, pos.default_driver)
+                                        if i:
+                                            ui.separator().classes("q-my-xs")
+                                        with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                                            ui.label(pos.name).classes("text-sm w-[130px]")
+                                            ui.label(_cab_labels.get(pos.cab_type, pos.cab_type)).classes("text-sm text-gray-400 w-[70px]")
+                                            ui.label(drv).classes("text-sm text-primary w-[150px]")
+                                            ui.label(f"x{pos.qty}").classes("text-sm text-gray-400 w-[40px]")
+                                ui.label("Timbre matching ativo em todas as posições correspondentes.").classes("text-2xs text-gray-400 italic q-mt-xs")
+                        _render_profile_topo_positions()
+                        with ui.column().classes("w-full gap-0"):
+                            with ui.row().classes("w-full items-center gap-1 q-mb-xs"):
+                                ui.label("Topologia").classes("text-sm text-gray-700 dark:text-gray-100")
+                                _info("Quantos canais o sistema tem. Ex: '2.1' = 2 satélites (frente L/R) + 1 subwoofer; "
+                                      "'5.1' acrescenta central e surrounds. Isso define quantas caixas e de quais "
+                                      "tipos o Aurora gera a documentação.")
+                            _topo_select = ui.select(topo_opts, value=p.topology,
+                                      on_change=lambda e: (
+                                          edited_data.__setitem__("topology", e.value),
+                                          edited_data.__setitem__("drivers", {pos.name: pos.default_driver for pos in get_topology(e.value).positions}),
+                                          mark_dirty("projeto"),
+                                          mark_dirty("sistema"),
+                                          _render_profile_topo_positions(),
+                                          _render_profile_drivers(),
+                                          _refresh_amp_channels()
+                                      )).props("outlined").classes("w-full")
+                        def _reset_projeto_topo():
+                            sv = _saved()
+                            edited_data["topology"] = sv.topology
+                            edited_data["drivers"] = dict(sv.drivers)
+                            _topo_select.set_value(sv.topology)
+                            _render_profile_topo_positions()
+                            _render_profile_drivers()
+                        tab_reset["projeto"].append(_reset_projeto_topo)
+                        bind("finish", "Acabamento", "projeto",
+                             help="Acabamento externo das caixas (ex: PU Preto Acetinado). Afeta custo e estética, "
+                                  "não a acústica.")
+                        budget_inp = ui.input("Orçamento (R$)", value=str(p.budget) if p.budget else "0").props("outlined").classes("w-full")
+                        budget_inp.on("blur", lambda e: (edited_data.__setitem__("budget", float(e.sender.value or 0)), mark_dirty("projeto")))
+                        tab_reset["projeto"].append(lambda w=budget_inp: _restore_budget(w, _saved()))
                         ui.separator().classes("q-my-md")
-                        cab_choice = [("satellite", "Satélite"), ("subwoofer", "Subwoofer"), ("center", "Canal Central"), ("atmos", "Atmos")]
-                        with ui.row().classes("w-full gap-2"):
-                            for key, label in cab_choice:
-                                ui.button(label, on_click=lambda k=key: render_cab_adv(k)).props("outline size=sm color=primary")
+                        ui.label("Tags").classes("text-sm font-bold q-mb-sm")
+                        tags_str = ", ".join(p.tags) if p.tags else ""
+                        tags_inp = ui.input("Tags (separadas por vírgula)", value=tags_str).props("outlined").classes("w-full")
+                        tags_inp.on("blur", lambda e: (edited_data.__setitem__("tags", [t.strip() for t in e.sender.value.split(",") if t.strip()]), mark_dirty("projeto")))
+                        tab_reset["projeto"].append(lambda w=tags_inp: _restore_tags(w, _saved()))
 
-                    container = ui.column().classes("w-full gap-2 q-px-lg flex-1 overflow-y-auto")
-                    adv_widgets: dict[str, dict[str, tuple]] = {}
-                    rendered_key: list[str | None] = [None]
+                # ── Aba Sistema ────────────────────────────────────────────
+                with ui.tab_panel("sistema").classes("q-pa-none"):
+                    with ui.element('div').classes('grid grid-cols-12 gap-6 w-full'):
+                        with ui.card().props("flat bordered").classes("col-span-12 xl:col-span-4 q-pa-lg"):
+                            ui.label("Ambiente (Sala)").classes("text-base font-bold q-mb-md")
+                            bind_room("width", "Largura (m)", "sistema",
+                                      help="Dimensões da sala em metros. Usadas para estimar o ganho de sala "
+                                           "(pressurização dos graves nas baixas frequências) e o posicionamento "
+                                           "sugerido dos módulos.")
+                            bind_room("length", "Comprimento (m)", "sistema",
+                                      help="Comprimento da sala em metros. Entra na estimativa do ganho de sala "
+                                           "e no posicionamento.")
+                            bind_room("height", "Altura (m)", "sistema",
+                                      help="Pé-direito da sala em metros. Entra na estimativa do ganho de sala.")
 
-                    def flush_cab(key):
-                        for fname, (w, conv) in adv_widgets.get(key, {}).items():
-                            amap = edited_adv.setdefault(key, {})
-                            val = w.value
-                            if conv is not None:
-                                try:
-                                    val = conv(val)
-                                except (TypeError, ValueError):
-                                    continue
-                            amap[fname] = val
+                        with ui.card().props("flat bordered").classes("col-span-12 xl:col-span-4 q-pa-lg"):
+                            ui.label("Amplificação / Eletrônica").classes("text-base font-bold q-mb-md")
 
-                    def render_cab_adv(cab_key):
-                        current_cab_label.set_text(f"Configurações para: {dict(cab_choice).get(cab_key, cab_key.capitalize())}")
-                        if rendered_key[0] is not None and rendered_key[0] != cab_key:
-                            flush_cab(rendered_key[0])
-                        rendered_key[0] = cab_key
-                        container.clear()
-                        adv_map = edited_adv.setdefault(cab_key, {})
-                        wd: dict[str, tuple] = {}
-                        with container:
-                            wd["custom_dimensions"] = (ui.checkbox("Habilitar dimensões personalizadas", value=adv_map.get("custom_dimensions", False)), None)
-                            wd["width"] = (ui.input("Largura Externa (mm)", value=str(adv_map.get("width", 200))).props("outlined dense").classes("w-full q-mt-xs"), float)
-                            wd["height"] = (ui.input("Altura Externa (mm)", value=str(adv_map.get("height", 470))).props("outlined dense").classes("w-full q-mt-xs"), float)
-                            wd["depth"] = (ui.input("Profundidade Externa (mm)", value=str(adv_map.get("depth", 235))).props("outlined dense").classes("w-full q-mt-xs"), float)
-                            wd["wood_type"] = (ui.select(["MDF Ultra Premium", "Compensado Naval", "HDF", "MDF Standard"],
-                                      value=adv_map.get("wood_type", "MDF Ultra Premium"), label="Tipo de Material").props("outlined dense").classes("w-full q-mt-xs"), None)
-                            wd["wood_thickness"] = (ui.input("Espessura da Madeira (mm)", value=str(adv_map.get("wood_thickness", 18))).props("outlined dense").classes("w-full q-mt-xs"), float)
-                            
-                            wd["brace_auto"] = (ui.checkbox("Calcular travessas automaticamente (Prescrição por vão livre)",
-                                      value=adv_map.get("brace_auto", False)).props(""))
-                            ui.label("Quando ativo, o tipo/quantidade abaixo é estimado pelas dimensões do perfil (Structural Prescriber); os valores manuais são usados somente se desativar.").classes("text-2xs text-gray-400 italic q-mt-2xs")
-                            wd["brace_type"] = (ui.select({"horizontal": "Horizontal (Topo/Base)", "vertical": "Vertical (Paralela à lateral)", "window": "Window Brace (Furo central)", "none": "Sem travessa"},
-                                      value=adv_map.get("brace_type", "horizontal"), label="Tipo de Travessa (Brace)").props("outlined dense").classes("w-full q-mt-sm"), None)
-                            wd["brace_quantity"] = (ui.input("Quantidade Total de Travessas na Caixa", value=str(adv_map.get("brace_quantity", 2))).props("outlined dense type=number step=1 min=0 max=8").classes("w-full q-mt-xs"), int)
-                            ui.label("Total para o gabinete inteiro (ex: subwoofer dual usa 4, sendo 2 por câmara)").classes("text-2xs text-gray-400 italic q-mt-2xs")
-                            
-                            if cab_key == "center":
-                                wd["layout"] = (ui.select(["Lado a Lado (1 Woofer + 1 Tweeter)", "MTM Horizontal (2 Woofers + 1 Tweeter)"],
-                                          value=adv_map.get("layout", "Lado a Lado (1 Woofer + 1 Tweeter)"), label="Layout do Canal Central").props("outlined dense").classes("w-full q-mt-sm"), None)
-                            elif cab_key == "subwoofer":
-                                wd["sub_mode"] = (ui.select(["Dual 10\" (Duas Câmaras / 2 Drivers)", "Simples 10\" (Uma Câmara / 1 Driver)"],
-                                          value=adv_map.get("sub_mode", "Dual 10\" (Duas Câmaras / 2 Drivers)"), label="Configuração do Subwoofer").props("outlined dense").classes("w-full q-mt-sm"), None)
+                            # Amplificador — preset de hardware real ou modelo próprio (digitação livre)
+                            with ui.column().classes("w-full gap-0"):
+                                with ui.row().classes("w-full items-center gap-1 q-mb-xs"):
+                                    ui.label("Amplificador").classes("text-sm text-gray-700 dark:text-gray-100")
+                                    _info("Selecione um preset de hardware real (XY-DP600H 2.1, TPA3255 estéreo, "
+                                          "AVR Denon/Yamaha...) ou digite um modelo próprio. O preset preenche "
+                                          "automaticamente canais oferecidos, potência RMS/canal, tensão alvo, "
+                                          "classe e eficiência.")
+                                _amp_opts = list_amplifiers()
+                                _cur_amp = getattr(p.electronics, "amplifier", "") or ""
+                                if _cur_amp and _cur_amp not in _amp_opts:
+                                    _amp_opts = [_cur_amp] + _amp_opts
+                                amp_sel = ui.select(_amp_opts, value=_cur_amp, new_value_mode="add").props("outlined").classes("w-full")
 
-                            wd["lining_enabled"] = (ui.checkbox("Usar Forro Acústico Interno", value=adv_map.get("lining_enabled", True)), None)
-                            wd["lining_material"] = (ui.select(["Manta de Poliéster 40 mm", "Lã de Rocha 50 mm", "Lã de Vidro", "Espuma Piramidal 35 mm", "Feltro Betumado"],
-                                      value=adv_map.get("lining_material", "Manta de Poliéster 40 mm"), label="Material do Forro").props("outlined dense").classes("w-full q-mt-xs"), None)
-                            wd["manufacturer_volume_l"] = (ui.input("Volume Recomendado pelo Fabricante (L - opc.)", value=str(adv_map.get("manufacturer_volume_l", 0.0))).props("outlined dense").classes("w-full q-mt-xs"), float)
-                        adv_widgets[cab_key] = wd
+                            # Canais — informativo: derivado da topologia vs oferecido pelo amp
+                            with ui.column().classes("w-full gap-0 q-mt-sm"):
+                                with ui.row().classes("w-full items-center gap-1 q-mb-xs"):
+                                    ui.label("Canais amplificados").classes("text-sm text-gray-700 dark:text-gray-100")
+                                    _info("Os canais necessários são derivados da topologia do sistema: "
+                                          "2.0→2, 2.1→3, 5.1→6, 7.1→8, 7.1.4→12. Eles NÃO são digitáveis — "
+                                          "o Aurora compara o exigido com os canais que o amplificador oferece "
+                                          "e avisa se o hardware for insuficiente.")
+                                _amp_channels_note = ui.label("").classes("text-sm w-full")
+                                _amp_meta = ui.label("").classes("text-2xs text-gray-500 dark:text-gray-400 italic w-full q-mt-xs")
 
-                    render_cab_adv("satellite")
+                            power_inp = bind_elec("amp_power_w", "Potência RMS/canal (W)", is_num=True,
+                                                  help="Potência RMS por canal do amplificador (W). Usada para conferir se há "
+                                                       "margem de potência (headroom) para o sistema tocar forte sem distorcer.")
+                            volt_inp = bind_elec("target_voltage_v", "Tensão alvo (V)", is_num=True,
+                                                 help="Tensão alvo na saída do amplificador (V). A partir dela o Aurora estima o "
+                                                      "SPL máximo alcançável e a folga em relação ao limite de excursão do driver.")
+                            gain_inp = bind_elec("gain_limit_db", "Limite de ganho (dB)", is_num=True,
+                                                 help="Limite de ganho em dB aplicado no processador/amplificador para proteger o "
+                                                      "driver de sobre-excursão. Deixe vazio para usar o padrão.")
+                            ui.label("Alimenta Headroom/Power; ausente → confiança baixa.").classes("text-2xs text-gray-400 italic q-mt-sm")
 
-                    with ui.column().classes("w-full q-pa-lg q-pt-sm"):
-                        def conclude():
-                            for k in list(adv_widgets.keys()):
-                                flush_cab(k)
-                            edited_data.__setitem__("advanced_engineering", edited_adv)
-                            d.close()
-                        ui.button("Concluir", on_click=conclude).props("color=primary").classes("w-full")
-                d.open()
+                            def _refresh_amp_channels():
+                                el = edited_data.setdefault("electronics", {})
+                                topo = get_topology(edited_data.get("topology", p.topology))
+                                offered = el.get("channels", getattr(p.electronics, "channels", 0))
+                                req = topo.amplified_channels
+                                warns = validate_amp_vs_topology(offered, topo)
+                                label_text = f"Canais necessários: {req} ({topo.label_short}) · Amp oferece: {offered}"
+                                _amp_channels_note.set_text(label_text + ((" — " + "; ".join(warns)) if warns else ""))
+                                _amp_channels_note.classes(
+                                    remove="text-orange-600 dark:text-orange-400 text-gray-600 dark:text-gray-300",
+                                    add=("text-orange-600 dark:text-orange-400" if warns else "text-gray-600 dark:text-gray-300"))
+                                cls_ = el.get("amp_class", getattr(p.electronics, "amp_class", "")) or ""
+                                eff = el.get("amp_efficiency", getattr(p.electronics, "amp_efficiency", 0.0)) or 0.0
+                                _amp_meta.set_text(f"Classe {cls_} · Eficiência típica {eff:.0%}".strip())
 
-            with ui.card().props("flat bordered").classes("w-full"):
-                ui.label("Modo Avançado de Engenharia").classes("text-base font-bold q-mb-sm")
-                with ui.row().classes("w-full items-center justify-between"):
-                    cb_adv[0] = ui.checkbox("Habilitar Modo Avançado (Specs Customizadas)", value=getattr(p, 'use_advanced_specs', False))
-                    ui.button("Configurar Parâmetros Avançados...", on_click=_open_advanced_dialog, icon="engineering") \
-                        .props("outline color=primary size=sm")
+                            def _on_amp_change(name):
+                                el = edited_data.setdefault("electronics", {})
+                                apply_amplifier_preset(el, name)
+                                spec = get_amplifier(name)
+                                if spec:
+                                    power_inp.set_value(str(spec.power_w))
+                                    volt_inp.set_value(str(spec.target_voltage_v))
+                                _refresh_amp_channels()
+                                mark_dirty("sistema")
 
-            # ── Goal-Driven Design Loop (Núcleo 3.0) ─────────────────────
-            with ui.card().props("flat bordered").classes("w-full"):
-                ui.label("Goal-Driven Design Loop (Núcleo 3.0)").classes("text-base font-bold q-mb-sm")
-                ui.label("Gates de convergência (verdict + mínimos por disciplina), constraints "
-                         "FIXED/MIN/MAX/RANGE/TARGET, Design Intent e neighborhood search. "
-                         "Em frozen o loop só avalia (preserva a geometria congelada).").classes("text-2xs text-gray-400 italic q-mb-sm")
+                            amp_sel.on("change", lambda e: _on_amp_change(e.value))
+                            _refresh_amp_channels()
 
+                            def _reset_amp():
+                                sv = _saved()
+                                edited_data["electronics"] = vars(sv.electronics)
+                                amp_sel.set_value(getattr(sv.electronics, "amplifier", "") or "")
+                                _refresh_amp_channels()
+                            tab_reset["sistema"].append(_reset_amp)
+
+                            # ── Gestão de presets de amplificador ──────────────
+                            def _refresh_amp_options(value=None):
+                                opts = list_amplifiers()
+                                cur = value if value is not None else amp_sel.value
+                                if cur and cur not in opts:
+                                    opts = [cur] + opts
+                                amp_sel.set_options(opts)
+                                if cur:
+                                    amp_sel.set_value(cur)
+
+                            def _save_amp_as_preset():
+                                name = amp_sel.value
+                                if not name:
+                                    ui.notify("Informe o modelo do amplificador.", type="warning")
+                                    return
+                                if is_builtin_amplifier(name):
+                                    ui.notify("Esse já é um preset padrão do Aurora.", type="warning")
+                                    return
+                                el = edited_data.setdefault("electronics", {})
+                                def _f(v, fb):
+                                    try:
+                                        return float(v)
+                                    except (TypeError, ValueError):
+                                        return fb
+                                spec = AmplifierSpec(
+                                    name=name,
+                                    channels=int(_f(el.get("channels", getattr(p.electronics, "channels", 0)), 0) or 0),
+                                    power_w=_f(power_inp.value or el.get("amp_power_w", 0.0), 0.0),
+                                    target_voltage_v=_f(volt_inp.value or el.get("target_voltage_v", 0.0), 0.0),
+                                    amp_class=el.get("amp_class", getattr(p.electronics, "amp_class", "")) or "D",
+                                    efficiency=_f(el.get("amp_efficiency", getattr(p.electronics, "amp_efficiency", 0.0)), 0.9) or 0.9,
+                                )
+                                if spec.channels <= 0 or spec.power_w <= 0:
+                                    ui.notify("Canais e potência são necessários para salvar o preset.", type="warning")
+                                    return
+                                if save_amplifier(spec):
+                                    _refresh_amp_options(name)
+                                    ui.notify(f"Preset '{name}' salvo.", type="positive")
+
+                            def _open_remove_amp():
+                                name = amp_sel.value
+                                if not name or is_builtin_amplifier(name):
+                                    ui.notify("Preset padrão do Aurora não pode ser removido.", type="warning")
+                                    return
+                                _amp_del_title.set_text(f"Remover preset '{name}'?")
+                                _amp_del_msg.set_text("Este preset será excluído da base de amplificadores. "
+                                                      "O perfil atual não é alterado.")
+                                _amp_del_dlg.open()
+
+                            def _remove_amp_preset_confirm():
+                                name = amp_sel.value
+                                if name and delete_amplifier(name):
+                                    _refresh_amp_options("XY-DP600H Bluetooth 2.1")
+                                    _on_amp_change("XY-DP600H Bluetooth 2.1")
+                                    ui.notify(f"Preset '{name}' removido.", type="positive")
+
+                            _amp_del_dlg = ui.dialog()
+                            with _amp_del_dlg, ui.card().classes("q-pa-lg min-w-[420px]"):
+                                _amp_del_title = ui.label("").classes("text-base font-bold q-mb-sm")
+                                _amp_del_msg = ui.label("").classes("text-sm text-gray-700 dark:text-gray-100 q-mb-md")
+                                with ui.row().classes("w-full justify-end gap-2"):
+                                    ui.button("Cancelar", on_click=_amp_del_dlg.close).props("outline color=negative")
+                                    ui.button("Sim, remover", on_click=lambda: (_remove_amp_preset_confirm(), _amp_del_dlg.close())).props("color=negative")
+
+                            with ui.row().classes("w-full items-center gap-2 q-mt-sm"):
+                                ui.button("Salvar como preset", on_click=_save_amp_as_preset).props("flat dense size=sm color=primary")
+                                ui.button("Remover preset", on_click=_open_remove_amp).props("flat dense size=sm color=negative")
+
+                        with ui.card().props("flat bordered").classes("col-span-12 xl:col-span-4 q-pa-lg"):
+                            ui.label("Crossovers").classes("text-base font-bold q-mb-md")
+                            bind_xo("passive_hz", "Crossover passivo woofer↔tweeter (Hz)",
+                                    help="Frequência em que o filtro passivo divide o sinal entre woofer e tweeter (Hz). "
+                                         "Acima dela o tweeter assume, abaixo o woofer. Típico: 2000–3500 Hz. O Aurora "
+                                         "calcula os componentes (indutores/capacitores) a partir deste valor.")
+                            bind_xo("subwoofer_hz", "Crossover ativo satélite→sub (Hz)",
+                                    help="Frequência em que o processador divide o sinal entre os satélites e o "
+                                         "subwoofer (Hz). Típico: 60–100 Hz.")
+                            bind_xo("order", "Ordem do filtro passivo",
+                                    help="Ordem do filtro do crossover. Ordem 2 = 12 dB por oitava (Butterworth), o "
+                                         "padrão do projeto. Define a inclinação da divisão entre woofer e tweeter.")
+                            ui.label("Projetado pelo motor acústico: componentes calculados (L1/C1/C2/L2) + BOM comercial (E12/E24) no dossiê (MEM-003).").classes("text-2xs text-gray-400 italic q-mt-sm")
+
+                    with ui.card().props("flat bordered").classes("w-full q-pa-lg"):
+                        with ui.row().classes("w-full items-center justify-between q-mb-md"):
+                            with ui.row().classes("items-center gap-1"):
+                                ui.label("Drivers por Posição").classes("text-lg font-bold")
+                                _info("Timbre matching: o Aurora usa exatamente os mesmos drivers em todas as posições "
+                                      "para o som ser uniforme entre os canais (essencial em sistemas multicanal). "
+                                      "Troque o driver de uma posição apenas se souber o que está fazendo — o Aurora "
+                                      "recalcula as caixas para o driver selecionado.")
+                            ui.label("Timbre matching — mesmos drivers em todas as posições do sistema.").classes("text-2xs text-gray-400 italic")
+                        driver_opts = _driver_options()
+                        driver_opts_inv = {v: k for k, v in driver_opts.items()}
+                        _drivers_container = [None]
+
+                        def _render_profile_drivers():
+                            if _drivers_container[0] is not None:
+                                _drivers_container[0].clear()
+                                with _drivers_container[0]:
+                                    topo = get_topology(edited_data.get("topology", p.topology))
+                                    drv_dict = edited_data.setdefault("drivers", dict(p.drivers))
+                                    for pos in topo.positions:
+                                        current_key = drv_dict.get(pos.name, pos.default_driver)
+                                        current_label = driver_opts_inv.get(current_key, list(driver_opts.keys())[0] if driver_opts else current_key)
+                                        def make_on_change(pos_name):
+                                            return lambda e: (
+                                                edited_data.setdefault("drivers", {}).update({pos_name: driver_opts.get(e.value, e.value)}),
+                                                mark_dirty("sistema"),
+                                                _render_profile_topo_positions()
+                                            )
+                                        ui.select(list(driver_opts.keys()), value=current_label,
+                                                  on_change=make_on_change(pos.name),
+                                                  label=f"Driver — {pos.name}").props("outlined dense").classes("flex-1 min-w-[260px]")
+
+                        _drivers_container[0] = ui.element('div').classes("w-full flex flex-wrap gap-4")
+                        _render_profile_drivers()
+
+                        def _reset_sistema_drivers():
+                            sv = _saved()
+                            edited_data["drivers"] = dict(sv.drivers)
+                            _render_profile_drivers()
+                        tab_reset["sistema"].append(_reset_sistema_drivers)
+
+                # ── Estado avançado + resets das abas seguintes ───────────
+                edited_adv = dict(getattr(p, 'advanced_engineering', {}))
                 design_map = edited_data["design"]
                 design_widgets: dict = {}
                 min_widgets: dict = {}
                 cons_widgets: dict = {}
 
-                with ui.row().classes("w-full gap-4 items-stretch"):
-                    with ui.card().props("flat bordered").classes("flex-1"):
-                        ui.label("Modo do Loop").classes("text-sm font-bold q-mb-xs")
-                        design_widgets["mode"] = ui.select(
-                            {"frozen": "Frozen — só avalia (preserva geometria)",
-                             "free": "Free — otimiza até convergir"},
-                            value=design_map.get("mode", "frozen"), label="Modo").props("outlined dense").classes("w-full")
-                        design_widgets["driver_auto"] = ui.checkbox(
-                            "Seleção automática de drivers (driver_auto)",
-                            value=bool(design_map.get("driver_auto", False)))
-                        design_widgets["allow_constraint_violation"] = ui.checkbox(
-                            "Permitir violar constraints (default: descarta o candidato)",
-                            value=bool(design_map.get("allow_constraint_violation", False)))
-                        ui.separator().classes("q-my-sm")
-                        design_widgets["neighborhood_enabled"] = ui.checkbox(
-                            "Neighborhood search (múltiplas mutações simultâneas)",
-                            value=bool(design_map.get("neighborhood_enabled", False)))
-                        with ui.row().classes("w-full gap-2"):
-                            design_widgets["neighborhood_size"] = ui.input(
-                                "Vizinhos/iteração", value=str(design_map.get("neighborhood_size", 4))).props(
-                                "outlined dense type=number min=1").classes("w-full")
-                            design_widgets["mutations_max"] = ui.input(
-                                "Mutações simultâneas", value=str(design_map.get("mutations_max", 2))).props(
-                                "outlined dense type=number min=1").classes("w-full")
+                def _apply_constraints_to_widgets():
+                    cons = dict(design_map.get("constraints") or {})
+                    for ckey, rowmap in cons_widgets.items():
+                        cmap = dict(cons.get(ckey) or {})
+                        for var, (msel, v_inp, mn_inp, mx_inp, tg_inp, tl_inp) in rowmap.items():
+                            cur = cmap.get(var) or {}
+                            msel.set_value(cur.get("mode", "auto"))
+                            def _s(v): return str(v) if v is not None else ""
+                            v_inp.set_value(_s(cur.get("value")))
+                            mn_inp.set_value(_s(cur.get("min")))
+                            mx_inp.set_value(_s(cur.get("max")))
+                            tg_inp.set_value(_s(cur.get("target")))
+                            tl_inp.set_value(_s(cur.get("tolerance")))
 
-                    with ui.card().props("flat bordered").classes("flex-1"):
-                        ui.label("Gates — mínimos por disciplina (vazio = default do goal)").classes("text-sm font-bold q-mb-xs")
-                        mins_map = dict(design_map.get("min_scores") or {})
-                        for disc, lab in (("acoustic", "Acústica"), ("structural", "Estrutural"),
-                                          ("electrical", "Elétrica"), ("manufacturing", "Fabricação"),
-                                          ("cost", "Custo")):
-                            v = mins_map.get(disc)
-                            min_widgets[disc] = ui.input(lab, value=str(v) if v is not None else "").props(
-                                "outlined dense type=number min=0 max=100").classes("w-full")
-                        design_widgets["disable_gates"] = ui.checkbox(
-                            "Desativar gates de mínimos (legado: só o verdict decide)",
-                            value=design_map.get("min_scores") == {})
+                def _apply_design_to_widgets():
+                    dm = edited_data["design"]
+                    design_widgets["mode"].set_value(dm.get("mode", "frozen"))
+                    design_widgets["driver_auto"].set_value(bool(dm.get("driver_auto", False)))
+                    design_widgets["allow_constraint_violation"].set_value(bool(dm.get("allow_constraint_violation", False)))
+                    design_widgets["neighborhood_enabled"].set_value(bool(dm.get("neighborhood_enabled", False)))
+                    design_widgets["neighborhood_size"].set_value(str(dm.get("neighborhood_size", 4)))
+                    design_widgets["mutations_max"].set_value(str(dm.get("mutations_max", 2)))
+                    mins = dict(dm.get("min_scores") or {})
+                    for disc, w in min_widgets.items():
+                        v = mins.get(disc)
+                        w.set_value(str(v) if v is not None else "")
+                    design_widgets["disable_gates"].set_value(dm.get("min_scores") == {})
+                    _apply_constraints_to_widgets()
 
-                ui.separator().classes("q-my-md")
-                ui.label("Constraints por Caixa (AUTO = livre)").classes("text-sm font-bold q-mb-xs")
-                _CONS_VARS = (("width", "Largura (mm)"), ("height", "Altura (mm)"),
-                              ("depth", "Profundidade (mm)"), ("panel", "Painel (mm)"),
-                              ("volume", "Volume (L)"), ("qtc", "Qtc"))
-                _CONS_MODES = {"auto": "AUTO", "fixed": "FIXED", "min": "MIN ≥",
-                               "max": "MAX ≤", "range": "RANGE", "target": "TARGET ≈"}
-                cons_map = dict(design_map.get("constraints") or {})
-                for ckey, clab in (("satellite", "Satélite"), ("subwoofer", "Subwoofer"),
-                                   ("center", "Canal Central"), ("atmos", "Atmos")):
-                    cmap = dict(cons_map.get(ckey) or {})
-                    with ui.expansion(clab).classes("w-full"):
-                        with ui.column().classes("w-full gap-1"):
-                            for var, vlab in _CONS_VARS:
-                                cur = cmap.get(var) or {}
-                                mode = cur.get("mode", "auto")
-                                def _s(v): return str(v) if v is not None else ""
-                                with ui.row().classes("w-full items-center gap-2"):
-                                    ui.label(vlab).classes("text-xs w-[120px]")
-                                    msel = ui.select(_CONS_MODES, value=mode, label="modo").props(
-                                        "outlined dense").classes("w-[110px]")
-                                    v_inp = ui.input("valor", value=_s(cur.get("value"))).props(
-                                        "outlined dense type=number").classes("w-[80px]")
-                                    mn_inp = ui.input("min", value=_s(cur.get("min"))).props(
-                                        "outlined dense type=number").classes("w-[70px]")
-                                    mx_inp = ui.input("max", value=_s(cur.get("max"))).props(
-                                        "outlined dense type=number").classes("w-[70px]")
-                                    tg_inp = ui.input("alvo", value=_s(cur.get("target"))).props(
-                                        "outlined dense type=number").classes("w-[70px]")
-                                    tl_inp = ui.input("tol", value=_s(cur.get("tolerance"))).props(
-                                        "outlined dense type=number").classes("w-[60px]")
-                                    cons_widgets.setdefault(ckey, {})[var] = \
-                                        (msel, v_inp, mn_inp, mx_inp, tg_inp, tl_inp)
-                ui.label("Interpretação por modo: FIXED usa 'valor'; MIN/MAX/RANGE usam 'min'/'max'; "
-                         "TARGET usa 'alvo' ± 'tol'. Campo fora do modo é ignorado.").classes(
-                    "text-2xs text-gray-400 italic q-mt-sm")
+                def _reset_engenharia():
+                    sv = _saved()
+                    edited_data["use_advanced_specs"] = getattr(sv, 'use_advanced_specs', False)
+                    edited_data["advanced_engineering"] = dict(getattr(sv, 'advanced_engineering', {}))
+                    if cb_adv[0] is not None:
+                        cb_adv[0].set_value(bool(edited_data["use_advanced_specs"]))
+                    edited_adv.clear()
+                    edited_adv.update(edited_data["advanced_engineering"])
+                tab_reset["engenharia"].append(_reset_engenharia)
+
+                def _reset_otimizacao():
+                    sv = _saved()
+                    dm = asdict(sv.design) if getattr(sv, 'design', None) else {}
+                    design_map.clear()
+                    design_map.update(dm)
+                    _apply_design_to_widgets()
+
+                def _reset_constraints():
+                    sv = _saved()
+                    design_map["constraints"] = dict(getattr(sv.design, "constraints", {}) or {})
+                    _apply_constraints_to_widgets()
+
+                def _open_advanced_dialog():
+                    d = ui.dialog()
+                    with d, ui.card().props("flat bordered").classes("min-w-[540px] w-[540px] q-pa-none flex flex-col h-[80vh] max-h-[750px]"):
+                        with ui.column().classes("w-full q-pa-lg q-pb-sm"):
+                            ui.label("Parâmetros Técnicos Avançados por Caixa").classes("text-lg font-bold text-primary")
+                            current_cab_label = ui.label("Configurações para: Satélite").classes("text-sm font-bold text-primary q-mb-xs")
+                            ui.separator().classes("q-my-md")
+                            cab_choice = [("satellite", "Satélite"), ("subwoofer", "Subwoofer"), ("center", "Canal Central"), ("atmos", "Atmos")]
+                            with ui.row().classes("w-full gap-2"):
+                                for key, label in cab_choice:
+                                    ui.button(label, on_click=lambda k=key: render_cab_adv(k)).props("outline size=sm color=primary")
+
+                        container = ui.column().classes("w-full gap-2 q-px-lg flex-1 overflow-y-auto")
+                        adv_widgets: dict[str, dict[str, tuple]] = {}
+                        rendered_key: list[str | None] = [None]
+
+                        def flush_cab(key):
+                            for fname, (w, conv) in adv_widgets.get(key, {}).items():
+                                amap = edited_adv.setdefault(key, {})
+                                val = w.value
+                                if conv is not None:
+                                    try:
+                                        val = conv(val)
+                                    except (TypeError, ValueError):
+                                        continue
+                                amap[fname] = val
+
+                        def render_cab_adv(cab_key):
+                            current_cab_label.set_text(f"Configurações para: {dict(cab_choice).get(cab_key, cab_key.capitalize())}")
+                            if rendered_key[0] is not None and rendered_key[0] != cab_key:
+                                flush_cab(rendered_key[0])
+                            rendered_key[0] = cab_key
+                            container.clear()
+                            adv_map = edited_adv.setdefault(cab_key, {})
+                            wd: dict[str, tuple] = {}
+                            with container:
+                                with ui.row().classes("w-full items-center gap-1"):
+                                    wd["custom_dimensions"] = (ui.checkbox("Habilitar dimensões personalizadas", value=adv_map.get("custom_dimensions", False)), None)
+                                    _info("Usa dimensões próprias em vez das padrões do Aurora (satélite 200×470×235 mm, "
+                                          "etc.). Útil para adaptar a caixa a um espaço/woofer específico.")
+                                with ui.column().classes("w-full gap-0 q-mt-xs"):
+                                    with ui.row().classes("w-full items-center gap-1"):
+                                        ui.label("Largura Externa (mm)").classes("text-sm text-gray-700 dark:text-gray-100")
+                                        _info("Largura externa da caixa em mm (com os painéis).")
+                                    wd["width"] = (ui.input(placeholder="Largura Externa (mm)", value=str(adv_map.get("width", 200))).props("outlined dense").classes("w-full"), float)
+                                with ui.column().classes("w-full gap-0 q-mt-xs"):
+                                    with ui.row().classes("w-full items-center gap-1"):
+                                        ui.label("Altura Externa (mm)").classes("text-sm text-gray-700 dark:text-gray-100")
+                                        _info("Altura externa da caixa em mm (com os painéis).")
+                                    wd["height"] = (ui.input(placeholder="Altura Externa (mm)", value=str(adv_map.get("height", 470))).props("outlined dense").classes("w-full"), float)
+                                with ui.column().classes("w-full gap-0 q-mt-xs"):
+                                    with ui.row().classes("w-full items-center gap-1"):
+                                        ui.label("Profundidade Externa (mm)").classes("text-sm text-gray-700 dark:text-gray-100")
+                                        _info("Profundidade externa da caixa em mm (com os painéis).")
+                                    wd["depth"] = (ui.input(placeholder="Profundidade Externa (mm)", value=str(adv_map.get("depth", 235))).props("outlined dense").classes("w-full"), float)
+                                with ui.column().classes("w-full gap-0 q-mt-xs"):
+                                    with ui.row().classes("w-full items-center gap-1"):
+                                        ui.label("Tipo de Material").classes("text-sm text-gray-700 dark:text-gray-100")
+                                        _info("Material do gabinete. 'MDF Ultra Premium' é o padrão do projeto: mais denso, "
+                                              "menos ressonância de painel.")
+                                    wd["wood_type"] = (ui.select(["MDF Ultra Premium", "Compensado Naval", "HDF", "MDF Standard"],
+                                              value=adv_map.get("wood_type", "MDF Ultra Premium"), ).props("outlined dense").classes("w-full"), None)
+                                with ui.column().classes("w-full gap-0 q-mt-xs"):
+                                    with ui.row().classes("w-full items-center gap-1"):
+                                        ui.label("Espessura da Madeira (mm)").classes("text-sm text-gray-700 dark:text-gray-100")
+                                        _info("Espessura dos painéis em mm (padrão do projeto: 18 mm).")
+                                    wd["wood_thickness"] = (ui.input(placeholder="Espessura da Madeira (mm)", value=str(adv_map.get("wood_thickness", 18))).props("outlined dense").classes("w-full"), float)
+
+                                with ui.row().classes("w-full items-center gap-1"):
+                                    wd["brace_auto"] = (ui.checkbox("Calcular travessas automaticamente (Prescrição por vão livre)",
+                                              value=adv_map.get("brace_auto", False)).props(""), None)
+                                    _info("Calcula automaticamente as travessas internas (placas que reforçam os painéis e "
+                                          "reduzem vibração/ressonância) conforme as dimensões da caixa. Recomendado deixar ativo.")
+                                ui.label("Quando ativo, o tipo/quantidade abaixo é estimado pelas dimensões do perfil (Structural Prescriber); os valores manuais são usados somente se desativar.").classes("text-2xs text-gray-400 italic q-mt-2xs")
+                                with ui.column().classes("w-full gap-0 q-mt-sm"):
+                                    with ui.row().classes("w-full items-center gap-1"):
+                                        ui.label("Tipo de Travessa (Brace)").classes("text-sm text-gray-700 dark:text-gray-100")
+                                        _info("Formato da travessa interna: horizontal (entre topo e base), vertical (paralela à "
+                                              "lateral), 'window' (placa com furo central para o woofer) ou nenhuma.")
+                                    wd["brace_type"] = (ui.select({"horizontal": "Horizontal (Topo/Base)", "vertical": "Vertical (Paralela à lateral)", "window": "Window Brace (Furo central)", "none": "Sem travessa"},
+                                              value=adv_map.get("brace_type", "horizontal"), ).props("outlined dense").classes("w-full"), None)
+                                with ui.column().classes("w-full gap-0 q-mt-xs"):
+                                    with ui.row().classes("w-full items-center gap-1"):
+                                        ui.label("Quantidade Total de Travessas na Caixa").classes("text-sm text-gray-700 dark:text-gray-100")
+                                        _info("Quantidade de travessas no gabinete inteiro. Ex: o subwoofer dual usa 4, sendo "
+                                              "2 por câmara.")
+                                    wd["brace_quantity"] = (ui.input(placeholder="Quantidade Total de Travessas na Caixa", value=str(adv_map.get("brace_quantity", 2))).props("outlined dense type=number step=1 min=0 max=8").classes("w-full"), int)
+                                ui.label("Total para o gabinete inteiro (ex: subwoofer dual usa 4, sendo 2 por câmara)").classes("text-2xs text-gray-400 italic q-mt-2xs")
+
+                                if cab_key == "subwoofer":
+                                    with ui.column().classes("w-full gap-0 q-mt-sm"):
+                                        with ui.row().classes("w-full items-center gap-1"):
+                                            ui.label("Estratégia de Posição da Window Brace").classes("text-sm text-gray-700 dark:text-gray-100")
+                                            _info("Posição da placa da window brace no eixo de profundidade interna. "
+                                                  "'Próxima ao driver' é contínua na rigidez da frente (∝ espessura³): "
+                                                  "frente simples fica em 25%, frente dupla em ~37.5%, intermediários no meio-termo. "
+                                                  "'Central' (50%) maximiza a rigidez global, reduzindo o maior vão. "
+                                                  "'Simétrica' distribui n placas em frações i/(n+1) (ex: 1/3 e 2/3). "
+                                                  "'Personalizada' usa as frações digitadas no campo abaixo. "
+                                                  "Recomendado: 'Simétrica' com 2+ placas; 'Próxima ao driver' com 1 placa.")
+                                        wd["brace_strategy"] = (ui.select(
+                                            {"front": "Próxima ao driver (contínua pela rigidez da frente: 25% → 37.5%)",
+                                             "center": "Central (50%) — rigidez global",
+                                             "symmetric": "Simétrica (i/(n+1))",
+                                             "custom": "Personalizada (frações próprias)"},
+                                            value=adv_map.get("brace_strategy", "front"), ).props("outlined dense").classes("w-full"), None)
+                                    with ui.column().classes("w-full gap-0 q-mt-xs"):
+                                        with ui.row().classes("w-full items-center gap-1"):
+                                            ui.label("Frações Personalizadas (0-1, separadas por vírgula)").classes("text-sm text-gray-700 dark:text-gray-100")
+                                            _info("Lista de frações da profundidade interna (0 = frente, 1 = fundo) usadas "
+                                                  "quando a estratégia é 'Personalizada'. Ex: '0.25, 0.75' coloca duas placas "
+                                                  "a 25% e 75% da profundidade. Deixe vazio para usar as frações padrão.")
+                                        wd["brace_custom_fractions"] = (ui.input(
+                                            placeholder="Ex: 0.25, 0.75",
+                                            value=", ".join(str(x) for x in adv_map.get("brace_custom_fractions", [])),
+                                        ).props("outlined dense").classes("w-full"),
+                                            lambda v: [float(x.strip()) for x in v.split(",") if x.strip()])
+
+                                if cab_key == "center":
+                                    with ui.column().classes("w-full gap-0 q-mt-sm"):
+                                        with ui.row().classes("w-full items-center gap-1"):
+                                            ui.label("Layout do Canal Central").classes("text-sm text-gray-700 dark:text-gray-100")
+                                            _info("'Lado a Lado' evita a interferência fora do eixo típica de centrais "
+                                                  "horizontais; 'MTM' (2 woofers) tem mais potência, mas sofre de lobing vertical.")
+                                        wd["layout"] = (ui.select(["Lado a Lado (1 Woofer + 1 Tweeter)", "MTM Horizontal (2 Woofers + 1 Tweeter)"],
+                                                  value=adv_map.get("layout", "Lado a Lado (1 Woofer + 1 Tweeter)"), ).props("outlined dense").classes("w-full"), None)
+                                elif cab_key == "subwoofer":
+                                    with ui.column().classes("w-full gap-0 q-mt-sm"):
+                                        with ui.row().classes("w-full items-center gap-1"):
+                                            ui.label("Configuração do Subwoofer").classes("text-sm text-gray-700 dark:text-gray-100")
+                                            _info("'Dual' = 2 drivers em 2 câmaras seladas (configuração padrão do Aurora); "
+                                                  "'Simples' = 1 driver em 1 câmara.")
+                                        wd["sub_mode"] = (ui.select(["Dual 10\" (Duas Câmaras / 2 Drivers)", "Simples 10\" (Uma Câmara / 1 Driver)"],
+                                                  value=adv_map.get("sub_mode", "Dual 10\" (Duas Câmaras / 2 Drivers)"), ).props("outlined dense").classes("w-full"), None)
+
+                                with ui.row().classes("w-full items-center gap-1 q-mt-xs"):
+                                    wd["lining_enabled"] = (ui.checkbox("Usar Forro Acústico Interno", value=adv_map.get("lining_enabled", True)), None)
+                                    _info("Adiciona forro acústico (manta) nas paredes internas para amortecer as ondas "
+                                          "estacionárias dentro da caixa. Recomendado manter ativo.")
+                                with ui.column().classes("w-full gap-0 q-mt-xs"):
+                                    with ui.row().classes("w-full items-center gap-1"):
+                                        ui.label("Material do Forro").classes("text-sm text-gray-700 dark:text-gray-100")
+                                        _info("Material do forro acústico. 'Manta de Poliéster 40 mm' é o padrão do projeto.")
+                                    wd["lining_material"] = (ui.select(["Manta de Poliéster 40 mm", "Lã de Rocha 50 mm", "Lã de Vidro", "Espuma Piramidal 35 mm", "Feltro Betumado"],
+                                              value=adv_map.get("lining_material", "Manta de Poliéster 40 mm"), ).props("outlined dense").classes("w-full"), None)
+                                with ui.column().classes("w-full gap-0 q-mt-xs"):
+                                    with ui.row().classes("w-full items-center gap-1"):
+                                        ui.label("Volume Recomendado pelo Fabricante (L - opc.)").classes("text-sm text-gray-700 dark:text-gray-100")
+                                        _info("Volume interno recomendado pelo fabricante do driver (litros). Se preenchido, o "
+                                              "Aurora o usa como referência ao dimensionar a caixa.")
+                                    wd["manufacturer_volume_l"] = (ui.input(placeholder="Volume Recomendado pelo Fabricante (L - opc.)", value=str(adv_map.get("manufacturer_volume_l", 0.0))).props("outlined dense").classes("w-full"), float)
+                            adv_widgets[cab_key] = wd
+
+                        render_cab_adv("satellite")
+
+                        with ui.column().classes("w-full q-pa-lg q-pt-sm"):
+                            def conclude():
+                                for k in list(adv_widgets.keys()):
+                                    flush_cab(k)
+                                edited_data.__setitem__("advanced_engineering", edited_adv)
+                                mark_dirty("engenharia")
+                                d.close()
+                            ui.button("Concluir", on_click=conclude).props("color=primary").classes("w-full")
+                    d.open()
+
+                # ── Aba Engenharia ─────────────────────────────────────────
+                with ui.tab_panel("engenharia").classes("q-pa-none"):
+                    with ui.card().props("flat bordered").classes("w-full q-pa-lg"):
+                        with ui.row().classes("w-full items-center justify-between gap-4"):
+                            with ui.column().classes("gap-1"):
+                                ui.label("Engenharia — Modo Avançado").classes("text-lg font-bold")
+                                with ui.row().classes("items-center gap-1"):
+                                    ui.label("Specs customizadas por caixa: dimensões, materiais, travessas e forro acústico.").classes("text-2xs text-gray-400")
+                                    _info("Ajustes técnicos avançados por tipo de caixa (satélite, subwoofer, central, atmos): "
+                                          "dimensões, material e espessura do painel, travessas internas e forro acústico. "
+                                          "Destinado a usuários avançados — os valores padrão já são calculados "
+                                          "automaticamente pelo Aurora. Ative o checkbox para habilitar.")
+                            with ui.row().classes("items-center gap-4"):
+                                cb_adv[0] = ui.checkbox("Habilitar Modo Avançado (Specs Customizadas)", value=getattr(p, 'use_advanced_specs', False),
+                                                        on_change=lambda e: mark_dirty("engenharia"))
+                                ui.button("Configurar Parâmetros Avançados...", on_click=_open_advanced_dialog, icon="engineering") \
+                                    .props("outline color=primary size=sm")
+
+                # ── Aba Otimização ─────────────────────────────────────────
+                with ui.tab_panel("otimizacao").classes("q-pa-none"):
+                    with ui.row().classes("w-full items-center gap-1"):
+                        ui.label("Goal-Driven Design Loop (Núcleo 3.0)").classes("text-lg font-bold q-mb-sm")
+                        _info("O Aurora pode otimizar as caixas para um objetivo físico. Em 'Frozen' ele apenas avalia a "
+                              "geometria atual; em 'Free' ele varia dimensões/volume até convergir para o alvo "
+                              "(ex: Qtc, volume). Para a maioria dos usuários, 'Frozen' já basta — a geometria "
+                              "padrão do projeto é congelada e validada.")
+                    ui.label("Gates de convergência (verdict + mínimos por disciplina), constraints "
+                             "FIXED/MIN/MAX/RANGE/TARGET, Design Intent e neighborhood search. "
+                             "Em frozen o loop só avalia (preserva a geometria congelada).").classes("text-2xs text-gray-400 italic q-mb-md")
+                    with ui.element('div').classes('grid grid-cols-12 gap-6 w-full'):
+                        with ui.card().props("flat bordered").classes("col-span-12 xl:col-span-5"):
+                            with ui.row().classes("w-full items-center gap-1 q-mb-xs"):
+                                ui.label("Modo do Loop").classes("text-sm font-bold")
+                                _info("'Frozen': o loop só avalia a geometria atual, sem alterá-la (padrão, preserva o "
+                                      "design congelado). 'Free': o Aurora varia dimensões/volume até convergir para o "
+                                      "objetivo físico do projeto.")
+                            design_widgets["mode"] = ui.select(
+                                {"frozen": "Frozen — só avalia (preserva geometria)",
+                                 "free": "Free — otimiza até convergir"},
+                                value=design_map.get("mode", "frozen"), label="Modo",
+                                on_change=lambda e: mark_dirty("otimizacao")).props("outlined dense").classes("w-full")
+                            with ui.row().classes("w-full items-center gap-1"):
+                                design_widgets["driver_auto"] = ui.checkbox(
+                                    "Seleção automática de drivers (driver_auto)",
+                                    value=bool(design_map.get("driver_auto", False)),
+                                    on_change=lambda e: mark_dirty("otimizacao"))
+                                _info("Deixa o Aurora escolher automaticamente o melhor driver do banco de dados para "
+                                      "cada posição, com base nas metas do projeto.")
+                            with ui.row().classes("w-full items-center gap-1"):
+                                design_widgets["allow_constraint_violation"] = ui.checkbox(
+                                    "Permitir violar constraints (default: descarta o candidato)",
+                                    value=bool(design_map.get("allow_constraint_violation", False)),
+                                    on_change=lambda e: mark_dirty("otimizacao"))
+                                _info("Se desmarcado (padrão), candidatos que violem as constraints (aba Constraints) "
+                                      "são descartados. Se marcado, são aceitos com aviso.")
+                            ui.separator().classes("q-my-sm")
+                            with ui.row().classes("w-full items-center gap-1"):
+                                design_widgets["neighborhood_enabled"] = ui.checkbox(
+                                    "Neighborhood search (múltiplas mutações simultâneas)",
+                                    value=bool(design_map.get("neighborhood_enabled", False)),
+                                    on_change=lambda e: mark_dirty("otimizacao"))
+                                _info("Em modo 'Free', testa várias combinações de mudanças por iteração e aceita a "
+                                      "melhor. Convergência mais rápida, porém com mais custo de cálculo. Recomendado "
+                                      "somente para usuários avançados.")
+                            with ui.row().classes("w-full gap-2"):
+                                design_widgets["neighborhood_size"] = ui.input(
+                                    "Vizinhos/iteração", value=str(design_map.get("neighborhood_size", 4))).props(
+                                    "outlined dense type=number min=1").classes("w-full").on("blur", lambda e: mark_dirty("otimizacao"))
+                                design_widgets["mutations_max"] = ui.input(
+                                    "Mutações simultâneas", value=str(design_map.get("mutations_max", 2))).props(
+                                    "outlined dense type=number min=1").classes("w-full").on("blur", lambda e: mark_dirty("otimizacao"))
+
+                        with ui.card().props("flat bordered").classes("col-span-12 xl:col-span-7"):
+                            with ui.row().classes("w-full items-center gap-1 q-mb-xs"):
+                                ui.label("Gates — mínimos por disciplina (vazio = default do goal)").classes("text-sm font-bold")
+                                _info("Mínimos de score que o design deve atingir em cada disciplina (acústica, estrutural, "
+                                      "elétrica, fabricação, custo) para ser aprovado pelo loop. Vazio = usa o padrão "
+                                      "definido pelo objetivo do projeto. Os scores vão de 0 a 100.")
+                            mins_map = dict(design_map.get("min_scores") or {})
+                            with ui.element('div').classes("grid grid-cols-12 gap-4"):
+                                for disc, lab in (("acoustic", "Acústica"), ("structural", "Estrutural"),
+                                                  ("electrical", "Elétrica"), ("manufacturing", "Fabricação"),
+                                                  ("cost", "Custo")):
+                                    v = mins_map.get(disc)
+                                    min_widgets[disc] = ui.input(lab, value=str(v) if v is not None else "").props(
+                                        "outlined dense type=number min=0 max=100").classes("col-span-12 sm:col-span-4").on(
+                                        "blur", lambda e: mark_dirty("otimizacao"))
+                            with ui.row().classes("w-full items-center gap-1"):
+                                design_widgets["disable_gates"] = ui.checkbox(
+                                    "Desativar gates de mínimos (legado: só o verdict decide)",
+                                    value=design_map.get("min_scores") == {},
+                                    on_change=lambda e: mark_dirty("otimizacao"))
+                                _info("Ignora os mínimos por disciplina e aprova/reprova o design apenas pelo veredito "
+                                      "geral do motor acústico. Compatibilidade com versões anteriores — para a maioria "
+                                      "dos casos, mantenha os gates ativos.")
+                    tab_reset["otimizacao"].append(_reset_otimizacao)
+
+                # ── Aba Constraints ────────────────────────────────────────
+                with ui.tab_panel("constraints").classes("q-pa-none"):
+                    with ui.row().classes("w-full items-center gap-1 q-mb-sm"):
+                        ui.label("Constraints por Caixa (AUTO = livre)").classes("text-base font-bold")
+                        _info("Trave dimensões específicas de cada caixa durante a otimização (largura, altura, "
+                              "profundidade, espessura do painel, volume interno ou Qtc). 'AUTO' deixa o Aurora livre; "
+                              "'FIXED' fixa o valor; 'MIN ≥'/'MAX ≤' limitam; 'RANGE' define um intervalo; "
+                              "'TARGET ≈' mira num valor com tolerância. Para quem não quer travar nada, mantenha "
+                              "tudo em AUTO.")
+                    _CONS_VARS = (("width", "Largura (mm)"), ("height", "Altura (mm)"),
+                                  ("depth", "Profundidade (mm)"), ("panel", "Painel (mm)"),
+                                  ("volume", "Volume (L)"), ("qtc", "Qtc"))
+                    _CONS_MODES = {"auto": "AUTO", "fixed": "FIXED", "min": "MIN ≥",
+                                   "max": "MAX ≤", "range": "RANGE", "target": "TARGET ≈"}
+                    cons_map = dict(design_map.get("constraints") or {})
+                    for ckey, clab in (("satellite", "Satélite"), ("subwoofer", "Subwoofer"),
+                                       ("center", "Canal Central"), ("atmos", "Atmos")):
+                        cmap = dict(cons_map.get(ckey) or {})
+                        with ui.expansion(clab).classes("w-full"):
+                            with ui.column().classes("w-full gap-1"):
+                                for var, vlab in _CONS_VARS:
+                                    cur = cmap.get(var) or {}
+                                    mode = cur.get("mode", "auto")
+                                    def _s(v): return str(v) if v is not None else ""
+                                    with ui.row().classes("w-full items-center gap-2"):
+                                        ui.label(vlab).classes("text-xs w-[120px]")
+                                        msel = ui.select(_CONS_MODES, value=mode, label="modo",
+                                                         on_change=lambda e: mark_dirty("constraints")).props(
+                                            "outlined dense").classes("w-[110px]")
+                                        v_inp = ui.input("valor", value=_s(cur.get("value"))).props(
+                                            "outlined dense type=number").classes("w-[80px]").on(
+                                            "blur", lambda e: mark_dirty("constraints"))
+                                        mn_inp = ui.input("min", value=_s(cur.get("min"))).props(
+                                            "outlined dense type=number").classes("w-[70px]").on(
+                                            "blur", lambda e: mark_dirty("constraints"))
+                                        mx_inp = ui.input("max", value=_s(cur.get("max"))).props(
+                                            "outlined dense type=number").classes("w-[70px]").on(
+                                            "blur", lambda e: mark_dirty("constraints"))
+                                        tg_inp = ui.input("alvo", value=_s(cur.get("target"))).props(
+                                            "outlined dense type=number").classes("w-[70px]").on(
+                                            "blur", lambda e: mark_dirty("constraints"))
+                                        tl_inp = ui.input("tol", value=_s(cur.get("tolerance"))).props(
+                                            "outlined dense type=number").classes("w-[60px]").on(
+                                            "blur", lambda e: mark_dirty("constraints"))
+                                        cons_widgets.setdefault(ckey, {})[var] = \
+                                            (msel, v_inp, mn_inp, mx_inp, tg_inp, tl_inp)
+                    ui.label("Interpretação por modo: FIXED usa 'valor'; MIN/MAX/RANGE usam 'min'/'max'; "
+                             "TARGET usa 'alvo' ± 'tol'. Campo fora do modo é ignorado.").classes(
+                        "text-2xs text-gray-400 italic q-mt-sm")
+                    tab_reset["constraints"].append(_reset_constraints)
 
                 def _flush_design():
                     d = edited_data["design"]
@@ -1691,7 +2284,6 @@ def profile_edit(name: str):
                         if per:
                             cons[ckey] = per
                     d["constraints"] = cons
-                _flush_design()
 
 
 @ui.page("/output")
@@ -4355,6 +4947,7 @@ def _sidebar(dark_toggle=None):
             ("/presets", "auto_awesome", "Presets"),
             ("/dossier", "description", "Relatório"),
             ("/drivers", "speaker", "Drivers"),
+            (f"/manual/{MANUAL_STATIC_REL}", "menu_book", "Manual"),
         ]:
             def nav(h=href):
                 ui.run_javascript(f"window.location.href='{h}'")
@@ -4860,6 +5453,17 @@ document.addEventListener('keydown', function(e) {
 """, shared=True)
 
 if __name__ in {"__main__", "__mp_main__"}:
+    from multiprocessing import freeze_support
+    freeze_support()
+
+    is_frozen = getattr(sys, "frozen", False)
+
+    # Se houver argumentos no executável empacotado, desvia para a CLI do aurora.py
+    if is_frozen and len(sys.argv) > 1 and sys.argv[1] not in ["--gui", "-g"] and not sys.argv[1].startswith("--multiprocessing"):
+        from aurora import main as aurora_main
+        sys.argv[0] = "aurora.py"
+        sys.exit(aurora_main())
+
     parser = argparse.ArgumentParser(description="AuroraCAD Web GUI")
     parser.add_argument("--profile", "-p", default="topo_512_test", help="Perfil inicial")
     args, _ = parser.parse_known_args()
@@ -4870,6 +5474,11 @@ if __name__ in {"__main__", "__mp_main__"}:
             current_profile = prof
             current_profile_name = args.profile
     app.on_startup(on_startup)
-    ui.run(title="AuroraCAD", dark=None, port=8085, show=True, storage_secret="aurora_cad_secret")
+
+    # Se estiver rodando como .exe (frozen), executa em modo janela nativa desktop (native=True)
+    if is_frozen:
+        ui.run(title="AuroraCAD", native=True, reload=False, port=8085, storage_secret="aurora_cad_secret")
+    else:
+        ui.run(title="AuroraCAD", dark=None, port=8085, show=True, storage_secret="aurora_cad_secret")
 
 

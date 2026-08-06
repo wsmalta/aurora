@@ -347,14 +347,15 @@ def _draw_subwoofer_braces_2d(view, s, view_type, sub_driver_key):
     b_type = getattr(s, "brace_type", "horizontal")
     qty = getattr(s, "brace_quantity", 4)
     leader_drawn = False
+    depth_dim_drawn = False
 
     for i, p in enumerate(plates):
-        # Y-slice check for A-A view: we cut through the center of the first chamber
-        slice_y = s.driver_centers_x[0] - s.width / 2
-        if not (p.cy - p.dy / 2 - 1.0 <= slice_y <= p.cy + p.dy / 2 + 1.0):
-            continue
-
         if view_type == "aa":
+            # Y-slice check for A-A view: we cut through the center of the first chamber
+            slice_y = s.driver_centers_x[0] - s.width / 2
+            if not (p.cy - p.dy / 2 - 1.0 <= slice_y <= p.cy + p.dy / 2 + 1.0):
+                continue
+
             bx = 10 + s.depth / 2 - (p.cx + p.dx / 2)
             by = 10 + s.height / 2 - (p.cz + p.dz / 2)
             bw = p.dx
@@ -375,6 +376,14 @@ def _draw_subwoofer_braces_2d(view, s, view_type, sub_driver_key):
                         view.text(bx + bw / 2, by + bh / 2 - 42, "Window Brace (paralela ao frontal)", font_size=FONTS.annotation, text_anchor="middle")
                         view.leader(bx + bw / 2, gy + gh / 2, f"Janela {op.sz_a:.0f}x{op.sz_b:.0f} mm (ímã Ø{magnet:.0f}mm)", direction="right")
                         leader_drawn = True
+
+                    if not depth_dim_drawn:
+                        front_inner_x = 10 + s.front
+                        back_inner_x = 10 + s.depth - s.panel
+                        dim_y = 10 + s.panel + 16
+                        view.dim_h(front_inner_x, bx, dim_y, f"frente {bx - front_inner_x:.1f}")
+                        view.dim_h(bx + bw, back_inner_x, dim_y, f"fundo {back_inner_x - (bx + bw):.1f}")
+                        depth_dim_drawn = True
                 elif op.thin_axis == "z":
                     gx = 10 + s.depth / 2 - (p.cx + op.sz_a / 2)
                     gw = op.sz_a
@@ -411,6 +420,14 @@ def _draw_subwoofer_braces_2d(view, s, view_type, sub_driver_key):
                         view.leader(bx + bw, by + bh / 2, f"Window Brace (ímã Ø{magnet:.0f}mm)", direction="right")
                         leader_drawn = True
 
+                    if not depth_dim_drawn:
+                        front_inner_x = 10 + s.front
+                        back_inner_x = 10 + s.depth - s.panel
+                        dim_y = 14 + s.panel + 12
+                        view.dim_h(front_inner_x, bx, dim_y, f"frente {bx - front_inner_x:.1f}")
+                        view.dim_h(bx + bw, back_inner_x, dim_y, f"fundo {back_inner_x - (bx + bw):.1f}")
+                        depth_dim_drawn = True
+
 
 def generate_subwoofer_sections(spec=None, sub_driver_key="BOMBER10-4") -> dict[str, SectionView]:
     from config.master_spec import SubwooferSpec
@@ -445,9 +462,11 @@ def generate_subwoofer_sections(spec=None, sub_driver_key="BOMBER10-4") -> dict[
 
     # Posições das travessas (calculadas cedo para divisão da manta).
     # A SubwooferSpec armazena T1/T2 medidas do topo; _brace_rows converte.
+    # Só travessas horizontais dividem a manta / têm cota de altura (T1/T2);
+    # window e vertical atravessam toda a altura interna.
     b_thick = s.panel
     b_type = getattr(s, "brace_type", "horizontal")
-    if b_type == "none" or (s.brace_quantity or 0) <= 0:
+    if b_type != "horizontal" or (s.brace_quantity or 0) <= 0:
         b_rows = []
     else:
         b_rows = _brace_rows(s, max(1, -(-s.brace_quantity // 2)), int_h, b_thick)

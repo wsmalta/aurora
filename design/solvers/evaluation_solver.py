@@ -62,9 +62,9 @@ class EvaluationSolver(Solver):
         from structural.advisor import analyze_cabinet_structure
 
         profile = profile_of(candidate)
-        amp_w = 220.0
+        amp_w = 150.0
         if profile is not None:
-            amp_w = getattr(getattr(profile, "electronics", None), "amp_power_w", 220.0) or 220.0
+            amp_w = getattr(getattr(profile, "electronics", None), "amp_power_w", 150.0) or 150.0
 
         from config.builders import resolve_topology
 

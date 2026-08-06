@@ -26,6 +26,15 @@ class SystemTopology:
         return sum(p.qty for p in self.positions)
 
     @property
+    def amplified_channels(self) -> int:
+        """Canais amplificados que o sistema exige (frontais + sub + atmos).
+
+        Ex: 2.0 → 2, 2.1 → 3, 5.1 → 6, 7.1 → 8, 7.1.4 → 12.
+        Usado para validar o amplificador escolhido no perfil.
+        """
+        return self.channels + (1 if self.subs > 0 else 0) + self.atmos
+
+    @property
     def label_short(self) -> str:
         if self.atmos:
             return f"{self.channels}.{self.subs}.{self.atmos}"
