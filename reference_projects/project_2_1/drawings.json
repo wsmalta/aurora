@@ -1,0 +1,48 @@
+{
+  "satellite": {
+    "ortho": {
+      "path": 2,
+      "circle": 5,
+      "rect": 3,
+      "line": 47,
+      "text": 21
+    },
+    "sections": {
+      "path": 2,
+      "circle": 5,
+      "rect": 26,
+      "line": 39,
+      "text": 26
+    },
+    "exploded": {
+      "path": 2,
+      "circle": 12,
+      "rect": 7,
+      "line": 14,
+      "text": 31
+    }
+  },
+  "subwoofer": {
+    "ortho": {
+      "path": 2,
+      "circle": 7,
+      "rect": 4,
+      "line": 58,
+      "text": 26
+    },
+    "sections": {
+      "path": 2,
+      "circle": 4,
+      "rect": 32,
+      "line": 108,
+      "text": 40
+    },
+    "exploded": {
+      "path": 2,
+      "circle": 13,
+      "rect": 11,
+      "line": 5,
+      "text": 36
+    }
+  }
+}

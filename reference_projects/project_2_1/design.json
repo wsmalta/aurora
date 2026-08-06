@@ -1,0 +1,93 @@
+{
+  "_purpose": "L2 Reference Design — snapshot completo do candidato 2.1 (perfil default, modo frozen).",
+  "mode": "frozen",
+  "reason": "frozen",
+  "converged": false,
+  "history_count": 1,
+  "scores": {
+    "acoustic": 74.0,
+    "structural": 94.0,
+    "electrical": 70.0,
+    "manufacturing": 50.0,
+    "cost": 70.0
+  },
+  "verdict": "APROVADO",
+  "cabinets": {
+    "satellite": {
+      "dimensions_mm": [
+        200.0,
+        470.0,
+        235.0
+      ],
+      "panel_mm": 18.0,
+      "volume_liters": 12.53,
+      "driver": "Bomber 6\" Upgrade 100W (1.07.022)",
+      "acoustic": {
+        "volume_liters": 12.53,
+        "qtc": 1.302,
+        "fc_hz": 92.4,
+        "f3_hz": 66.5,
+        "is_valid": true
+      },
+      "braces": {
+        "prescribed_brace_type": "horizontal",
+        "prescribed_brace_quantity": 1,
+        "free_span_mm": 434.0,
+        "deflection_mm": null
+      },
+      "treatment": {
+        "lining_material": "Manta de Poliéster 40 mm",
+        "lining_enabled": true,
+        "fill_pct": 0.1,
+        "volume_effective_liters": 13.78
+      },
+      "crossover": {
+        "fc_hz": 2500.0,
+        "impedance_ohm": 2.93,
+        "order": 2,
+        "lp_inductor_mh": 0.132,
+        "lp_capacitor_uf": 15.364,
+        "hp_capacitor_uf": 10.864,
+        "hp_inductor_mh": 0.132
+      }
+    },
+    "subwoofer": {
+      "dimensions_mm": [
+        620.0,
+        420.0,
+        340.0
+      ],
+      "panel_mm": 18.0,
+      "volume_liters": 29.29,
+      "driver": "Bomber 10\" Upgrade PRO 400W (1.04.149)",
+      "acoustic": {
+        "volume_liters": 29.29,
+        "qtc": 1.65,
+        "fc_hz": 50.8,
+        "f3_hz": 35.0,
+        "is_valid": true
+      },
+      "braces": {
+        "prescribed_brace_type": "window",
+        "prescribed_brace_quantity": 2,
+        "free_span_mm": 384.0,
+        "deflection_mm": null
+      },
+      "treatment": {
+        "lining_material": "Manta de Poliéster 40 mm",
+        "lining_enabled": true,
+        "fill_pct": 0.1,
+        "volume_effective_liters": 32.22
+      },
+      "crossover": {
+        "fc_hz": 2500.0,
+        "impedance_ohm": 3.33,
+        "order": 2,
+        "lp_inductor_mh": 0.15,
+        "lp_capacitor_uf": 13.518,
+        "hp_capacitor_uf": 9.559,
+        "hp_inductor_mh": 0.15
+      }
+    }
+  }
+}

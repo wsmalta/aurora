@@ -1,0 +1,61 @@
+{
+  "_purpose": "L3 Reference Requirements — contrato do modo frozen (veredito + ausência de blockers + metas físicas reproduzíveis) e registro transparente dos gates por ListeningGoal.",
+  "goal": "hifi",
+  "mode": "frozen",
+  "contract": {
+    "verdict": "APROVADO",
+    "blockers": [],
+    "warnings": [
+      "Fabricação: Complexidade mecânica elevada (score 50/100, abaixo de 65 — exige maior atenção em cortes, esquadro e usinagem)"
+    ]
+  },
+  "physical": {
+    "satellite": {
+      "volume_liters": 12.53,
+      "qtc": 1.302,
+      "fc_hz": 92.4,
+      "f3_hz": 66.5
+    },
+    "subwoofer": {
+      "volume_liters": 29.29,
+      "qtc": 1.65,
+      "fc_hz": 50.8,
+      "f3_hz": 35.0
+    }
+  },
+  "physical_tolerances": {
+    "volume_liters": 0.01,
+    "qtc": 0.001,
+    "fc_hz": 0.1,
+    "f3_hz": 0.1
+  },
+  "gates": {
+    "min_scores": {
+      "acoustic": 80.0,
+      "cost": 60.0,
+      "electrical": 65.0,
+      "manufacturing": 75.0,
+      "structural": 80.0
+    },
+    "scores": {
+      "acoustic": 74.0,
+      "cost": 70.0,
+      "electrical": 70.0,
+      "manufacturing": 50.0,
+      "structural": 94.0
+    },
+    "passed": {
+      "acoustic": false,
+      "cost": true,
+      "electrical": true,
+      "manufacturing": false,
+      "structural": true
+    },
+    "failures": [
+      "acoustic 74 < 80",
+      "manufacturing 50 < 75"
+    ],
+    "gate2_satisfied": false,
+    "note": "Em modo frozen o gate 2 (mínimos por goal) NÃO é exigido: o contrato é o veredito APROVADO + ausência de blockers. Os gates são registrados aqui apenas como documentação transparente das lacunas de engenharia; permanecem como critério obrigatório somente no modo free (Goal-Driven Design Loop)."
+  }
+}

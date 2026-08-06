@@ -1,0 +1,38 @@
+Lista de Peças - Satélite S-165 (SAT)
+=====================================================================================
+ID   Código   Peça                   Qtde   Dimensões (mm)            Obs                           
+-------------------------------------------------------------------------------------
+(4)  SAT-P01  Frente externa         1      200 x 470 x 18            Rebaixos dos transdutores     
+(4)  SAT-P02  Frente interna         1      200 x 470 x 18            Furos passantes + chanfros    
+(9)  SAT-P03  Fundo                  1      164 x 434 x 18            Furo do borne                 
+(5)  SAT-P04  Lateral esquerda       1      470 x 199 x 18            Painel estrutural             
+(6)  SAT-P05  Lateral direita        1      470 x 199 x 18            Painel estrutural             
+(1)  SAT-P06  Topo                   1      164 x 199 x 18            Entre laterais                
+(8)  SAT-P07  Base                   1      164 x 199 x 18            Entre laterais                
+(7)  SAT-P08  Travessa estrutural    2      181 x 164 x 18            Travessa horizontal           
+-------------------------------------------------------------------------------------
+Area total de MDF: 0.57 m²
+Massa estimada do MDF: 7.8 kg
+Massa total estimada: 11.3 kg
+
+Lista de Peças - Subwoofer Dual 10" (SUB)
+=====================================================================================
+ID   Código   Peça                   Qtde   Dimensões (mm)            Obs                           
+-------------------------------------------------------------------------------------
+(3)  SUB-P01  Frente externa         1      620 x 420 x 18            Rebaixos dos subwoofers       
+(3)  SUB-P02  Frente interna         1      620 x 420 x 18            Cortes passantes + chanfros   
+(10) SUB-P03  Fundo                  1      584 x 384 x 18            Dois furos para bornes        
+(4)  SUB-P04  Lateral esquerda       1      420 x 304 x 18            Painel estrutural             
+(5)  SUB-P05  Lateral direita        1      420 x 304 x 18            Painel estrutural             
+(1)  SUB-P06  Topo                   1      584 x 304 x 18            Entre laterais                
+(9)  SUB-P07  Base                   1      584 x 304 x 18            Entre laterais                
+---  SUB-P08  Travessa estrutural 1  1      286 x 274 x 18            Travessa horizontal com janela
+---  SUB-P09  Travessa estrutural 2  1      286 x 274 x 18            Travessa horizontal com janela
+---  SUB-P10  Travessa estrutural 3  1      286 x 274 x 18            Travessa horizontal com janela
+---  SUB-P11  Travessa estrutural 4  1      286 x 274 x 18            Travessa horizontal com janela
+---  SUB-P12  Divisória A            1      384 x 304 x 18            Metade da divisória dupla     
+---  SUB-P13  Divisória B            1      384 x 304 x 18            Metade da divisória dupla     
+-------------------------------------------------------------------------------------
+Area total de MDF: 1.90 m²
+Massa estimada do MDF: 26.0 kg
+Massa total estimada: 35.5 kg

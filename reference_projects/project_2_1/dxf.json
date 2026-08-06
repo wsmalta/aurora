@@ -1,0 +1,42 @@
+{
+  "satellite": {
+    "LWPOLYLINE": {
+      "BORDER": 1,
+      "CONTORNO": 17
+    },
+    "TEXT": {
+      "TITLE": 2,
+      "TEXT": 10
+    },
+    "LINE": {
+      "HIDDEN_FINE": 5,
+      "DIM": 31,
+      "HIDDEN": 2,
+      "CONTORNO": 8
+    },
+    "CIRCLE": {
+      "CUTOUT": 2,
+      "HIDDEN_FINE": 2
+    }
+  },
+  "subwoofer": {
+    "LWPOLYLINE": {
+      "BORDER": 1,
+      "CONTORNO": 17
+    },
+    "TEXT": {
+      "TITLE": 2,
+      "TEXT": 10
+    },
+    "LINE": {
+      "HIDDEN_FINE": 10,
+      "DIM": 36,
+      "HIDDEN": 2,
+      "CONTORNO": 8
+    },
+    "CIRCLE": {
+      "CUTOUT": 2,
+      "HIDDEN_FINE": 2
+    }
+  }
+}
