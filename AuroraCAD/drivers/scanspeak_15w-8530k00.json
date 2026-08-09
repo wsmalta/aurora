@@ -1,0 +1,22 @@
+{
+  "key": "15W/8530K00",
+  "manufacturer": "Scan-Speak",
+  "model": "Revelator 15W/8530K00",
+  "diameter": "5.5 in",
+  "fs": 30.0,
+  "qts": 0.30,
+  "qes": 0.32,
+  "qms": 4.5,
+  "vas": 28.0,
+  "sd_cm2": 95.0,
+  "xmax": 5.0,
+  "re": 6.0,
+  "le": 0.50,
+  "sensitivity": 86.0,
+  "power_rms": 50,
+  "impedance": 8,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Cast Aluminum",
+  "notes": "Scan-Speak Revelator 15W/8530K00 — midwoofer 5.5\" referência mundial, baixíssima distorção"
+}

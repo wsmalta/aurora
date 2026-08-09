@@ -1,0 +1,22 @@
+{
+  "key": "12W6v3-D4",
+  "manufacturer": "JL Audio",
+  "model": "12W6v3-D4",
+  "diameter": "12 in",
+  "fs": 26.9,
+  "qts": 0.48,
+  "qes": 0.53,
+  "qms": 5.0,
+  "vas": 44.7,
+  "sd_cm2": 488.0,
+  "xmax": 14.5,
+  "re": 3.0,
+  "le": 2.00,
+  "sensitivity": 84.0,
+  "power_rms": 400,
+  "impedance": 4,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Steel",
+  "notes": "JL Audio 12W6v3-D4 — subwoofer 12\" alta excursão, SPL e qualidade"
+}

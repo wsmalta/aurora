@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Manual AuroraCAD — Sistema de Projeto e Documentação Acústica</title>
+<style>
+  :root{
+    --bg:#0e1117; --bg2:#161b24; --bg3:#1c2230; --border:#2a3345; --fg:#e6e9ef;
+    --muted:#9aa4b5; --accent:#4ea1ff; --accent2:#7ee0a3; --warn:#ffd166; --err:#ff6b6b;
+    --teal:#4dd4c8; --purple:#b48cff; --code:#0d1420;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html{scroll-behavior:smooth; scroll-padding-top:80px;}
+  body{background:var(--bg); color:var(--fg); font-family:"Segoe UI",system-ui,-apple-system,sans-serif; line-height:1.6; font-size:15px;}
+  a{color:var(--accent); text-decoration:none;}
+  a:hover{text-decoration:underline;}
+  code{font-family:"Cascadia Code",Consolas,monospace; background:var(--code); border:1px solid var(--border); border-radius:4px; padding:1px 5px; font-size:.88em; color:var(--accent2);}
+  pre{background:var(--code); border:1px solid var(--border); border-radius:8px; padding:14px 16px; overflow-x:auto; margin:10px 0; line-height:1.45;}
+  pre code{background:none; border:none; padding:0; color:var(--fg);}
+  pre .cm{color:#6b7a93;}
+  h1{font-size:2.1em; margin-bottom:6px; letter-spacing:.5px;}
+  h2{font-size:1.5em; margin:36px 0 12px; padding-bottom:8px; border-bottom:2px solid var(--border); color:var(--accent); scroll-margin-top:80px;}
+  h3{font-size:1.15em; margin:26px 0 8px; color:var(--teal);}
+  h4{font-size:1.02em; margin:18px 0 6px; color:var(--fg);}
+  p{margin:8px 0;}
+  ul,ol{margin:8px 0 8px 22px;}
+  li{margin:4px 0;}
+  table{width:100%; border-collapse:collapse; margin:12px 0; font-size:.92em;}
+  th{background:var(--bg3); color:var(--accent); text-align:left; padding:8px 10px; border:1px solid var(--border); font-weight:600;}
+  td{padding:7px 10px; border:1px solid var(--border); vertical-align:top;}
+  tr:nth-child(even) td{background:var(--bg2);}
+  blockquote{border-left:4px solid var(--accent); background:var(--bg2); padding:10px 14px; margin:12px 0; border-radius:0 6px 6px 0; color:var(--muted);}
+  .wrap{display:flex; min-height:100vh;}
+  /* ── Sidebar ─────────────────────────────── */
+  aside{width:270px; min-width:270px; background:var(--bg2); border-right:1px solid var(--border); position:sticky; top:0; height:100vh; overflow-y:auto; padding:18px 0 40px;}
+  aside .brand{padding:0 18px 14px; border-bottom:1px solid var(--border); margin-bottom:12px;}
+  aside .brand h1{font-size:1.25em; color:var(--accent); margin:0;}
+  aside .brand p{font-size:.75em; color:var(--muted); margin:2px 0 0;}
+  aside nav a{display:block; padding:6px 18px; color:var(--muted); font-size:.88em; border-left:3px solid transparent;}
+  aside nav a:hover{color:var(--fg); background:var(--bg3); text-decoration:none;}
+  aside nav a.s1{font-weight:600; color:var(--accent); margin-top:10px;}
+  aside nav a.s1:first-of-type{margin-top:0;}
+  aside nav a.s2{padding-left:30px; font-size:.82em;}
+  main{flex:1; max-width:960px; margin:0 auto; padding:32px 42px 80px; min-width:0;}
+  /* ── Componentes ─────────────────────────── */
+  .hero{background:linear-gradient(135deg,#16202e 0%,#1c2230 60%,#161b24 100%); border:1px solid var(--border); border-radius:12px; padding:28px 30px; margin-bottom:8px;}
+  .hero h1{color:var(--fg);}
+  .hero p{color:var(--muted); max-width:70ch;}
+  .badge{display:inline-block; background:var(--bg3); border:1px solid var(--border); color:var(--teal); border-radius:20px; padding:2px 12px; font-size:.8em; margin:2px 2px 2px 0;}
+  .grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin:14px 0;}
+  .card{background:var(--bg2); border:1px solid var(--border); border-radius:10px; padding:16px 18px;}
+  .card h3{margin:0 0 6px; font-size:1em; color:var(--accent);}
+  .card p{font-size:.88em; color:var(--muted); margin:0;}
+  .card code{font-size:.82em;}
+  .note{border-left:4px solid var(--warn); background:rgba(255,209,102,.07); padding:10px 14px; margin:12px 0; border-radius:0 6px 6px 0; font-size:.92em;}
+  .tip{border-left:4px solid var(--accent2); background:rgba(126,224,163,.07); padding:10px 14px; margin:12px 0; border-radius:0 6px 6px 0; font-size:.92em;}
+  .steps{counter-reset:step; list-style:none; margin-left:0;}
+  .steps li{counter-increment:step; padding-left:42px; position:relative; margin-bottom:14px;}
+  .steps li::before{content:counter(step); position:absolute; left:0; top:0; width:28px; height:28px; background:var(--accent); color:#fff; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:.9em;}
+  kbd{background:var(--bg3); border:1px solid var(--border); border-bottom-width:2px; border-radius:4px; padding:1px 7px; font-family:"Cascadia Code",Consolas,monospace; font-size:.82em;}
+  .toc{background:var(--bg2); border:1px solid var(--border); border-radius:10px; padding:16px 20px; margin:18px 0;}
+  .toc a{display:inline-block; margin:2px 14px 2px 0; font-size:.9em;}
+  footer{margin-top:50px; padding-top:18px; border-top:1px solid var(--border); color:var(--muted); font-size:.8em;}
+  @media (max-width:900px){ aside{display:none;} main{padding:20px 18px 60px;} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ═══════════════ SIDEBAR ═══════════════ -->
+  <aside>
+    <div class="brand">
+      <h1>AuroraCAD</h1>
+      <p>Manual do sistema — Aurora 2.1</p>
+    </div>
+    <nav>
+      <a class="s1" href="#visao">1. Visão Geral</a>
+      <a class="s1" href="#instalacao">2. Instalação</a>
+      <a class="s1" href="#inicio-rapido">3. Início Rápido</a>
+      <a class="s1" href="#gui">4. Interface Web (GUI)</a>
+      <a class="s2" href="#gui-dashboard">Dashboard</a>
+      <a class="s2" href="#gui-gerar">Gerar</a>
+      <a class="s2" href="#gui-configure">Configurar</a>
+      <a class="s2" href="#gui-viewer">Visualizador</a>
+      <a class="s2" href="#gui-perfis">Perfis</a>
+      <a class="s2" href="#gui-presets">Presets</a>
+      <a class="s2" href="#gui-dossier">Dossiê</a>
+      <a class="s2" href="#gui-drivers">Drivers</a>
+      <a class="s2" href="#gui-atalhos">Atalhos</a>
+      <a class="s1" href="#cli">5. Linha de Comando (CLI)</a>
+      <a class="s1" href="#topologias">6. Topologias</a>
+      <a class="s1" href="#drivers-db">7. Banco de Drivers</a>
+      <a class="s1" href="#design-loop">8. Goal-Driven Design Loop</a>
+      <a class="s2" href="#design-loop-filosofia">Filosofia do loop</a>
+      <a class="s2" href="#design-loop-ciclo">O ciclo do loop</a>
+      <a class="s2" href="#design-loop-arquitetura">Pipeline e solvers</a>
+      <a class="s2" href="#design-loop-modos">Modos frozen / free</a>
+      <a class="s2" href="#design-loop-constraints">Constraints</a>
+      <a class="s2" href="#design-loop-3x">Núcleo 3.0</a>
+      <a class="s2" href="#design-loop-decisoes">Decisões e rastreabilidade</a>
+      <a class="s2" href="#design-loop-relatorio">Interpretando o relatório</a>
+      <a class="s1" href="#motor-acustico">9. Motor Acústico</a>
+      <a class="s2" href="#confianca">Determinístico vs estimado</a>
+      <a class="s2" href="#limitacoes">Limitações</a>
+      <a class="s1" href="#plano-corte">10. Plano de Corte</a>
+      <a class="s1" href="#engenharia">11. Engenharia Acústica</a>
+      <a class="s2" href="#eng-filosofia">Filosofia driver → caixa</a>
+      <a class="s2" href="#eng-passos">Passos de projeto</a>
+      <a class="s1" href="#especificacoes">12. Especificações Paramétricas</a>
+      <a class="s1" href="#documentacao">13. Documentação Gerada</a>
+      <a class="s1" href="#testes">14. Testes</a>
+      <a class="s1" href="#filosofia">15. Filosofia de Projeto</a>
+      <a class="s1" href="#roadmap">16. Estado e Roadmap</a>
+    </nav>
+  </aside>
+
+  <!-- ═══════════════ CONTEÚDO ═══════════════ -->
+  <main>
+
+    <div class="hero">
+      <h1>Manual do AuroraCAD</h1>
+      <p>Sistema de <strong>síntese orientada a objetivos</strong>, análise acústica e documentação técnica
+      profissional (SVG, PDF, DXF, STEP, STL) para fabricação de caixas acústicas — do requisito físico ao
+      projeto executivo.
+      Projeto <strong>Aurora 2.1</strong>: sistema Hi-Fi passivo com 2 satélites, 1 subwoofer dual 10" e canal central.</p>
+      <div style="margin-top:12px;">
+        <span class="badge">Python 3.12+</span>
+        <span class="badge">NiceGUI</span>
+        <span class="badge">14 topologias</span>
+        <span class="badge">54 drivers</span>
+        <span class="badge">352 testes</span>
+      </div>
+    </div>
+
+    <!-- ══════════════ 1. VISÃO ══════════════ -->
+    <h2 id="visao">1. Visão Geral</h2>
+    <p>O <strong>AuroraCAD</strong> é a ferramenta computacional do projeto <strong>Aurora 2.1</strong> — um sistema
+    Hi-Fi 2.1 passivo (2 satélites + 1 subwoofer dual 10" + canal central). Ele transforma as especificações
+    do projeto em documentação técnica pronta para fabricação:</p>
+    <blockquote><strong>Filosofia:</strong> o AuroraCAD <em>não desenha caixas</em> — ele
+    <em>sintetiza projetos de engenharia</em>. O desenho técnico é apenas o produto final de um processo
+    composto por: definição de requisitos, seleção de componentes, síntese geométrica, síntese estrutural,
+    síntese elétrica, avaliação multidisciplinar e documentação técnica. Você define <strong>metas físicas</strong>
+    (Qtc, volume, extensão de graves, custo) e restrições; o sistema propõe, avalia e itera até entregar
+    um projeto executivo consistente.</blockquote>
+    <div class="grid">
+      <div class="card"><h3>Desenhos técnicos</h3><p>Vistas ortográficas, cortes A-A/B-B, vista explodida, painel frontal usinado, travamento estrutural.</p></div>
+      <div class="card"><h3>Exportação CAD</h3><p>SVG, PDF (A3 horizontal), DXF e modelos 3D STEP/STL via CadQuery.</p></div>
+      <div class="card"><h3>Análise acústica</h3><p>Cálculo de caixa selada (Qtc, Fc, F3), Thiele-Small, curvas de resposta e veredito de engenharia.</p></div>
+      <div class="card"><h3>Plano de corte</h3><p>Nesting otimizado de MDF (chapa 2750×1850 mm) com arraste interativo, rotação e snap.</p></div>
+      <div class="card"><h3>Design Loop</h3><p>Síntese orientada por objetivo: o Aurora propõe dimensões, volume e drivers para atingir metas físicas.</p></div>
+      <div class="card"><h3>Memorial e BOM</h3><p>Lista de peças, especificação de fabricação, cabeamento e relatório consolidado (Dossier).</p></div>
+    </div>
+
+    <div class="note"><strong>Estrutura de saída:</strong> todos os artefatos são gerados em <code>output/</code>,
+    organizados por volume (satelites/, subwoofer/, general/, memorial/, combinado/, step/, stl/, design/).</div>
+
+    <!-- ══════════════ 2. INSTALAÇÃO ══════════════ -->
+    <h2 id="instalacao">2. Instalação</h2>
+    <h3>2.1 Requisitos</h3>
+    <ul>
+      <li>Python 3.12+ (o projeto é desenvolvido e testado em Python 3.14)</li>
+      <li>Windows / Linux / macOS</li>
+    </ul>
+    <h3>2.2 Ambiente virtual</h3>
+    <pre><code><span class="cm"># Windows (PowerShell)</span>
+cd AuroraCAD
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+
+<span class="cm"># Linux/macOS</span>
+python3 -m venv venv
+source venv/bin/activate</code></pre>
+    <h3>2.3 Dependências</h3>
+    <pre><code>pip install -r requirements.txt
+pip install pytest black   <span class="cm"># desenvolvimento (opcional)</span></code></pre>
+    <p>Bibliotecas principais: <code>nicegui</code> (GUI web), <code>ezdxf</code> (DXF), <code>cadquery</code> (STEP/STL),
+    <code>rectpack</code> (nesting), <code>matplotlib</code> (PDFs e curvas), <code>pydantic</code> (specs).</p>
+    <div class="note">O CadQuery é <strong>opcional</strong>: sem ele a GUI funciona normalmente e os comandos
+    STEP/STL exibem aviso.</div>
+
+    <!-- ══════════════ 3. INÍCIO RÁPIDO ══════════════ -->
+    <h2 id="inicio-rapido">3. Início Rápido</h2>
+    <h3>3.1 Pela interface web (recomendado)</h3>
+    <pre><code>python gui.py
+<span class="cm"># Abre automaticamente http://localhost:8080</span></code></pre>
+    <ol class="steps">
+      <li>Na página <strong>Gerar</strong>, escolha o perfil ativo (default: <code>default</code>).</li>
+      <li>Clique em <strong>Gerar Tudo</strong> para produzir toda a documentação, ou use um gerador individual.</li>
+      <li>Acompanhe o log em tempo real e abra os arquivos pela aba <strong>Saída</strong>.</li>
+    </ol>
+    <h3>3.2 Pela linha de comando</h3>
+    <pre><code>python aurora.py all      <span class="cm"># gera toda a documentação do perfil ativo</span>
+python aurora.py sat      <span class="cm"># satélites</span>
+python aurora.py sub      <span class="cm"># subwoofer</span>
+python aurora.py info     <span class="cm"># resumo técnico no terminal</span></code></pre>
+
+    <!-- ══════════════ 4. GUI ══════════════ -->
+    <h2 id="gui">4. Interface Web (GUI)</h2>
+    <p>A GUI é construída com <strong>NiceGUI</strong> e roda em <code>http://localhost:8080</code>. Todas as
+    funcionalidades do sistema são acessíveis por ela.</p>
+    <table>
+      <tr><th>Rota</th><th>Funcionalidade</th></tr>
+      <tr><td><code>/</code></td><td>Dashboard com perfil ativo, resumo técnico e ações rápidas</td></tr>
+      <tr><td><code>/generate</code></td><td>Gerar documentos (individual ou em lote) + Goal-Driven Design Loop</td></tr>
+      <tr><td><code>/configure</code></td><td>Ajustar estilos de desenho com preview ao vivo (5 abas)</td></tr>
+      <tr><td><code>/viewer</code></td><td>Visualizar SVGs/PNGs com zoom, pan e busca</td></tr>
+      <tr><td><code>/profiles</code></td><td>Gerenciar perfis de projeto (criar, duplicar, renomear, excluir)</td></tr>
+      <tr><td><code>/profile_edit/{nome}</code></td><td>Editar perfil: dimensões, drivers, acabamento, Modo Avançado, Design Loop</td></tr>
+      <tr><td><code>/presets</code></td><td>Aplicar presets predefinidos (Audiophile, Home Theater, etc.)</td></tr>
+      <tr><td><code>/dossier</code></td><td>Relatório Consolidado (Dossier) interativo e exportação PDF</td></tr>
+      <tr><td><code>/drivers</code></td><td>Gerenciar banco de drivers (adicionar, editar, excluir)</td></tr>
+      <tr><td><code>/output</code></td><td>Redireciona para a pasta de saída</td></tr>
+    </table>
+
+    <h3 id="gui-dashboard">4.1 Dashboard (<code>/</code>)</h3>
+    <p>Mostra o perfil ativo, estatísticas e as <strong>Ações Rápidas</strong>: Gerar Tudo, Info Técnica e
+    Assistente de Projeto (wizard guiado de criação). A seção de log exibe em tempo real a saída dos comandos.</p>
+
+    <h3 id="gui-gerar">4.2 Página Gerar (<code>/generate</code>)</h3>
+    <p>O coração do sistema. Organiza os geradores em grupos:</p>
+    <table>
+      <tr><th>Grupo</th><th>Comandos</th></tr>
+      <tr><td>Principal</td><td>Tudo, Info, Validar</td></tr>
+      <tr><td>Satélite / Subwoofer</td><td>Satélites (S-165), Subwoofer (dual 10")</td></tr>
+      <tr><td>Documentação</td><td>Geral (GEN-001…004), Memorial (MEM-001…005)</td></tr>
+      <tr><td>Sistema / Modelos 3D</td><td>Sistema 2.1 combinado, STEP 3D, STL 3D</td></tr>
+      <tr><td>Relatório Técnico / Dossier</td><td>Gerar Dossier PDF, Ver Relatório Online</td></tr>
+      <tr><td>Goal-Driven Design Loop</td><td><strong>Optimizar</strong> (sistema inteiro), <strong>Otimizar por Caixa</strong> (um botão por caixa da topologia), Ver Relatório de Design</td></tr>
+    </table>
+    <p>A aba <strong>Saída</strong> lista os arquivos gerados com download, backup ZIP e limpeza geral.</p>
+
+    <h3 id="gui-configure">4.3 Página Configurar (<code>/configure</code>)</h3>
+    <p>Personaliza os estilos de desenho com <strong>preview ao vivo</strong> e zoom/pan:</p>
+    <ul>
+      <li><strong>Corte</strong> — plano de corte (cores, grade, arraste manual)</li>
+      <li><strong>Vistas</strong> — vistas ortográficas</li>
+      <li><strong>Cortes</strong> — cortes A-A e B-B</li>
+      <li><strong>Explodida</strong> — vista explodida</li>
+      <li><strong>Técnico</strong> — carimbo, notas, tolerâncias</li>
+    </ul>
+    <p>Cada aba permite trocar cores com color picker e editar textos de anotação. Alterações são salvas no perfil.</p>
+
+    <h3 id="gui-viewer">4.4 Visualizador (<code>/viewer</code>)</h3>
+    <p>Navega pelos SVGs/PNGs gerados com zoom, pan, busca por nome e ordenação (nome/extensão/tipo).</p>
+
+    <h3 id="gui-perfis">4.5 Perfis (<code>/profiles</code>)</h3>
+    <p>Perfis são projetos completos salvos como JSON em <code>config/profiles/</code>. A página de edição
+    (<code>/profile_edit/{nome}</code>) inclui:</p>
+    <ul>
+      <li><strong>Básico</strong> — nome, topologia, objetivo, acabamento, impressões</li>
+      <li><strong>Modo Avançado</strong> — por caixa: dimensões customizadas, drivers, espessura de painel, tipo/quantidade de travessas, volume do fabricante</li>
+      <li><strong>Goal-Driven Design Loop (Núcleo 3.0)</strong> — modo do loop, gates, driver_auto, neighborhood search e editor de constraints por caixa</li>
+      <li><strong>Eletrônica / Crossover / Ambiente</strong> — potência do amplificador, crossover, posicionamento</li>
+    </ul>
+
+    <h3 id="gui-presets">4.6 Presets (<code>/presets</code>)</h3>
+    <p>Modelos de partida predefinidos que configuram objetivo, assinatura sonora, acabamento e tags:</p>
+    <table>
+      <tr><th>Preset</th><th>Objetivo</th><th>Uso</th></tr>
+      <tr><td>Audiophile</td><td>hifi</td><td>Audição crítica de referência</td></tr>
+      <tr><td>Home Theater</td><td>home_theater</td><td>Filmes e séries envolventes</td></tr>
+      <tr><td>Bookshelf</td><td>hifi</td><td>Compactas para estante/mesa</td></tr>
+      <tr><td>Studio</td><td>studio</td><td>Monitor de referência</td></tr>
+      <tr><td>Party</td><td>party</td><td>Alto SPL para festas</td></tr>
+      <tr><td>Outdoor</td><td>outdoor</td><td>Áreas externas resistentes</td></tr>
+    </table>
+
+    <h3 id="gui-dossier">4.7 Dossiê (<code>/dossier</code>)</h3>
+    <p>Relatório técnico consolidado com numeração sequencial de 1 a 12: especificações, acústica por posição,
+    BOM, plano de corte, manta, cabeamento e veredito de engenharia. Exportável em PDF.</p>
+
+    <h3 id="gui-drivers">4.8 Banco de Drivers (<code>/drivers</code>)</h3>
+    <p>CRUD de transdutores com parâmetros Thiele-Small (Fs, Vas, Qts, Xmax, Re, potência RMS, impedância).
+    Os drivers ficam em <code>acoustic/driver_db.py</code> e diretório <code>drivers/</code>.</p>
+
+    <h3 id="gui-atalhos">4.9 Atalhos de teclado</h3>
+    <table>
+      <tr><th>Atalho</th><th>Ação</th></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>Executar gerador</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>0</kbd></td><td>Resetar zoom</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>F</kbd></td><td>Focar busca</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Salvar</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>Clique</kbd></td><td>Rotacionar painel 90° no plano de corte</td></tr>
+    </table>
+
+    <!-- ══════════════ 5. CLI ══════════════ -->
+    <h2 id="cli">5. Linha de Comando (CLI)</h2>
+    <p>O executável <code>aurora.py</code> permite gerar documentação sem abrir a GUI. Uso geral:</p>
+    <pre><code>python aurora.py &lt;comando&gt; [--profile &lt;nome&gt;]</code></pre>
+    <p><code>--profile</code> seleciona o perfil (em <code>config/profiles/</code>) ou um caminho de arquivo JSON.
+    Sem ele, usa o perfil <code>default</code>.</p>
+    <table>
+      <tr><th>Comando</th><th>O que gera</th></tr>
+      <tr><td><code>all</code></td><td>Toda a documentação (satélites, subwoofer, central, atmos, GEN, MEM, sistema, STEP)</td></tr>
+      <tr><td><code>sat</code></td><td>Documentos do satélite S-165 (SAT-001…009)</td></tr>
+      <tr><td><code>sub</code></td><td>Documentos do subwoofer dual 10" (SUB-001…007)</td></tr>
+      <tr><td><code>cen</code></td><td>Documentos do canal central C-100</td></tr>
+      <tr><td><code>atm</code></td><td>Documentos do Atmos A-100</td></tr>
+      <tr><td><code>gen</code></td><td>Documentos gerais (GEN-001…004)</td></tr>
+      <tr><td><code>mem</code></td><td>Memorial (MEM-001…005)</td></tr>
+      <tr><td><code>sistema</code></td><td>Sistema combinado (planta de corte única + STEP + relatório)</td></tr>
+      <tr><td><code>topo</code></td><td>Documentação por topologia (agrupa posições por tipo de caixa/driver)</td></tr>
+      <tr><td><code>info</code></td><td>Resumo técnico no terminal (dimensões, volumes, pesos, curvas)</td></tr>
+      <tr><td><code>step</code></td><td>Exporta modelos 3D em STEP</td></tr>
+      <tr><td><code>stl</code></td><td>Exporta modelos 3D em STL</td></tr>
+      <tr><td><code>validate</code></td><td>Valida specs contra limites de fabricação e acústica</td></tr>
+      <tr><td><code>dossier</code></td><td>Gera o Relatório Consolidado em PDF</td></tr>
+      <tr><td><code>optimize</code></td><td>Roda o Goal-Driven Design Loop (aceita <code>&lt;cab_type&gt;</code> opcional)</td></tr>
+      <tr><td><code>config</code></td><td>Comandos de perfil legados</td></tr>
+      <tr><td><code>profile</code></td><td>Gerenciamento completo de perfis (init/list/show/new/edit/delete/duplicate/export/import/preset)</td></tr>
+    </table>
+    <h3>Exemplos</h3>
+    <pre><code>python aurora.py optimize satellite --profile default
+python aurora.py all --profile "Hight End"
+python aurora.py topo --profile topo_512_test   <span class="cm"># topologia 7.1.4</span></code></pre>
+
+    <!-- ══════════════ 6. TOPOLOGIAS ══════════════ -->
+    <h2 id="topologias">6. Topologias</h2>
+    <p>O sistema suporta <strong>14 topologias</strong>, de estéreo a Atmos imersivo. A topologia define quantas e
+    quais caixas o pipeline gera (documentação por posição), sempre respeitando a filosofia de timbre matching.</p>
+    <table>
+      <tr><th>Topologia</th><th>Label</th><th>Descrição</th></tr>
+      <tr><td><code>2.0</code></td><td>2.0 — Estéreo</td><td>Apenas frontais</td></tr>
+      <tr><td><code>2.1</code></td><td>2.1 — Home Theater Básico</td><td>Frontais + sub (padrão do projeto)</td></tr>
+      <tr><td><code>2.2</code></td><td>2.2 — Estéreo + Sub Duplo</td><td>Frontais + 2 subs</td></tr>
+      <tr><td><code>3.0</code></td><td>3.0 — Estéreo + Central</td><td>Frontais + canal central</td></tr>
+      <tr><td><code>3.1</code></td><td>3.1 — Central + Sub</td><td>Frontais + central + sub</td></tr>
+      <tr><td><code>4.1</code></td><td>4.1 — Surround</td><td>+ surrounds</td></tr>
+      <tr><td><code>5.1</code></td><td>5.1 — Home Theater Completo</td><td>+ canal central e sub</td></tr>
+      <tr><td><code>5.1.2</code></td><td>5.1.2 — Dolby Atmos</td><td>+ 2 atmos frontais</td></tr>
+      <tr><td><code>5.1.4</code></td><td>5.1.4 — Atmos Completo</td><td>+ 4 atmos</td></tr>
+      <tr><td><code>6.0</code></td><td>6.0 — Sem Sub</td><td>6 canais sem subwoofer</td></tr>
+      <tr><td><code>6.1</code></td><td>6.1 — com Surround Traseiro</td><td>+ surround traseiro</td></tr>
+      <tr><td><code>7.1</code></td><td>7.1 — Sem Atmos</td><td>7.1 clássico</td></tr>
+      <tr><td><code>7.1.2</code></td><td>7.1.2 — Atmos Básico</td><td>7.1 + 2 atmos</td></tr>
+      <tr><td><code>7.1.4</code></td><td>7.1.4 — Imersivo Full</td><td>7.1 + 4 atmos</td></tr>
+    </table>
+    <div class="tip">A topologia pode ser escolhida no Assistente de Projeto, no seletor da página Configure
+    (barra de status) e na edição de perfil. O Dossier e o pipeline <code>topo</code> refletem automaticamente a topologia ativa.</div>
+
+    <!-- ══════════════ 7. DRIVERS ══════════════ -->
+    <h2 id="drivers-db">7. Banco de Drivers</h2>
+    <p>O banco possui <strong>54 drivers</strong> com parâmetros Thiele-Small completos (arquivos JSON em
+    <code>drivers/</code>, editáveis pela GUI em <code>/drivers</code>). Os principais drivers do
+    projeto Aurora (timbre matching) são:</p>
+    <table>
+      <tr><th>Driver</th><th>Fabricante / Modelo</th><th>Fs (Hz)</th><th>Vas (L)</th><th>Qts</th><th>Xmax (mm)</th><th>Re (Ω)</th><th>Potência (W)</th><th>Função</th></tr>
+      <tr><td>BOMBER6-100-4</td><td>Bomber 6" Upgrade 100W</td><td>75,9</td><td>6,0</td><td>1,07</td><td>2,0</td><td>2,93</td><td>100</td><td>Midwoofer satélite/central</td></tr>
+      <tr><td>BOMBER6-60-4</td><td>Bomber 6" Upgrade 60W</td><td>74,5</td><td>9,6</td><td>1,54</td><td>0,35</td><td>3,69</td><td>60</td><td>Midwoofer alternativo</td></tr>
+      <tr><td>BOMBER4-30-4</td><td>Bomber 4" Upgrade 30W</td><td>75,0</td><td>3,5</td><td>0,65</td><td>2,5</td><td>3,60</td><td>30</td><td>MTM opcional central</td></tr>
+      <tr><td>DC28F-8</td><td>Dayton Audio DC28F-8</td><td>650</td><td>0,2</td><td>1,00</td><td>1,0</td><td>6,00</td><td>10</td><td>Tweeter (satélite/central)</td></tr>
+      <tr><td>BOMBER10-4</td><td>Bomber 10" Upgrade PRO 400W</td><td>28,0</td><td>67,0</td><td>0,91</td><td>9,5</td><td>3,33</td><td>400</td><td>Subwoofer dual 10"</td></tr>
+      <tr><td>DCS255-4</td><td>Dayton Audio DCS255-4</td><td>28,0</td><td>86,0</td><td>0,45</td><td>9,5</td><td>3,20</td><td>350</td><td>Sub alternativo</td></tr>
+      <tr><td>RS180-8</td><td>Dayton Audio RS180-8</td><td>35,7</td><td>24,3</td><td>0,31</td><td>5,5</td><td>6,20</td><td>60</td><td>Woofer 7"</td></tr>
+      <tr><td>UM12-22</td><td>Dayton Audio Ultimax UM12-22</td><td>20,0</td><td>82,0</td><td>0,53</td><td>15,0</td><td>3,00</td><td>400</td><td>Sub 12"</td></tr>
+    </table>
+    <p>Também inclui linhas de referência (ScanSpeak, SB Acoustics, FaitalPro, Sica, Focal, Tang Band, Eminence, etc.).</p>
+    <p>O motor de recomendação <code>recommend_best_drivers</code> ranqueia o banco para um dado volume + objetivo
+    (usado pelo <strong>driver_auto</strong> do Design Loop e por sugestões no Assistente de Projeto).</p>
+
+    <!-- ══════════════ 8. DESIGN LOOP ══════════════ -->
+    <h2 id="design-loop">8. Goal-Driven Design Loop</h2>
+    <p>O <strong>Goal-Driven Design Loop</strong> é o motor de síntese do Aurora: em vez de você digitar milímetros,
+    você define <strong>metas físicas e restrições</strong> e o sistema sintetiza candidatos, avalia e itera até
+    convergir (ou explicar por que não é possível).</p>
+    <blockquote>Filosofia: o Optimization decide <em>o que melhorar</em> (meta física, nunca milímetro),
+    o Synthesis constrói <em>como</em>, a Evaluation julga <em>quão bom</em>, e os gates decidem
+    <em>se convergiu</em>.</blockquote>
+
+    <h3 id="design-loop-filosofia">8.0 Filosofia: a melhor caixa PARA o objetivo</h3>
+    <p>O AuroraCAD <strong>não tenta produzir "a melhor caixa"</strong> — ele tenta produzir
+    <strong>"a melhor caixa para o objetivo escolhido"</strong>. O mesmo banco de drivers, as mesmas metas
+    físicas e o mesmo loop convergem para projetos diferentes conforme o <code>goal</code> do perfil:</p>
+    <table>
+      <tr><th></th><th>Hi-Fi (<code>hifi</code>)</th><th>Home Theater (<code>home_theater</code>)</th></tr>
+      <tr><td>Qtc alvo (pico da curva)</td><td>≈0.7</td><td>≈0.9</td></tr>
+      <tr><td>Prioriza</td><td>transiente rápido, resposta plana, baixa coloração</td><td>SPL, impacto, extensão de graves</td></tr>
+      <tr><td>Curva de aceitação</td><td>penaliza Qtc alto (cai depois de 0.7)</td><td>aceita Qtc maior (sustenta até ≈2.1)</td></tr>
+      <tr><td>Resultado típico</td><td>caixa maior, "sob controle"</td><td>caixa menor/compacta, mais "impacto"</td></tr>
+    </table>
+    <p>É isso que a <strong>curva Qtc por goal</strong> (seção 9.1) codifica: um mesmo Qtc = 1.3 pode ser
+    "excelente" para home theater e "ruim" para studio. O loop otimiza <em>contra a curva do goal ativo</em>,
+    não contra um valor absoluto universal.</p>
+
+    <h3 id="design-loop-ciclo">8.1 O ciclo do loop</h3>
+    <p>Cada iteração: sintetiza um candidato completo → avalia → verifica os gates → decide a próxima meta
+    física. O ciclo encerra quando os gates passam ou quando não há mais ação útil:</p>
+    <pre><code>Perfil ──► DesignIntent ──► SynthesisRequest ──► [Síntese — pipeline de solvers]
+                                                        │
+                                                        ▼
+                                                Fast Evaluation (scores + verdict)
+                                                        │
+                            ┌───────────────────────────┘
+                            ▼
+                      Gates convergiram? ──── SIM ──► APROVADO → gera artefatos
+                            │
+                            NÃO
+                            ▼
+                Optimization decide UMA meta física
+                (volume, Qtc, travessa, painel, driver, manta)
+                            │
+                            ▼
+                TargetBuilder converte a meta em novo SynthesisRequest ──► volta ao topo</code></pre>
+    <div class="note">Durante o loop <strong>nada é desenhado</strong> (Fast Evaluation): apenas após a
+    convergência a documentação (SVG, PDF, DXF, STEP, STL) é gerada <strong>uma única vez</strong>.</div>
+
+    <h3 id="design-loop-arquitetura">8.2 Arquitetura: pipeline por solver e camadas</h3>
+    <p>A síntese é uma <strong>única passada determinística</strong> por 8 solvers em ordem fixa
+    (<code>design/solvers/_pipeline.py</code>); cada solver lê o que os anteriores produziram:</p>
+    <pre><code>DriverSolver → VolumeSolver → GeometrySolver → StructuralSolver
+           → TreatmentSolver → CrossoverSolver → EvaluationSolver → ValidationSolver</code></pre>
+    <table>
+      <tr><th>Solver</th><th>Responsabilidade</th><th>Recebe</th><th>Produz</th><th>Não faz</th></tr>
+      <tr><td>DriverSolver</td><td>Resolve o driver de cada posição (override manual → <code>driver_auto</code> → fallback da topologia)</td><td>request + perfil</td><td><code>candidate.drivers</code></td><td>geometria</td></tr>
+      <tr><td>VolumeSolver</td><td>Alvo acústico por gabinete (volume/Qtc/Fc/F3; meta explícita, constraint ou prescrição)</td><td>DriverTS + volume alvo</td><td>Vb, Qtc, Fc, F3</td><td>dimensões</td></tr>
+      <tr><td>GeometrySolver</td><td>Converte físico→geometria (mm), respeitando constraints por eixo e a invariante de frente dupla</td><td>volume alvo + painel</td><td>width, height, depth, panel</td><td>acústica, crossover</td></tr>
+      <tr><td>StructuralSolver</td><td>Prescreve travessas (Structural Prescriber) ou aplica override; resync do volume ocupado</td><td>spec</td><td>brace_type/quantity</td><td>—</td></tr>
+      <tr><td>TreatmentSolver</td><td>Manta/fibra e volume efetivo</td><td>material do perfil + Vb</td><td>fill_pct, Vef</td><td>—</td></tr>
+      <tr><td>CrossoverSolver</td><td>Rede passiva woofer↔tweeter (2ª ordem) e ativa satélite↔sub</td><td>perfil.crossover + impedância</td><td>L, C, Fc</td><td>substituir o projetista</td></tr>
+      <tr><td>EvaluationSolver</td><td>EngineeringVerdict por candidato (scores por disciplina + CCI)</td><td>tudo acima</td><td>overall + verdict</td><td>desenhos/PDF/DXF</td></tr>
+      <tr><td>ValidationSolver</td><td>Checagens geométricas e de fabricação</td><td>specs</td><td>violations</td><td>—</td></tr>
+    </table>
+    <p><strong>Camadas de responsabilidade</strong> (separação clara entre decidir, construir e julgar):</p>
+    <table>
+      <tr><th>Camada</th><th>Responsabilidade</th><th>Código</th></tr>
+      <tr><td>Synthesis</td><td>Constrói candidatos completos a partir de um <code>SynthesisRequest</code></td><td><code>design/synthesis_engine.py</code> + <code>design/solvers/</code></td></tr>
+      <tr><td>Evaluation</td><td>Julga "quão bom" é o candidato (scores + verdict)</td><td><code>acoustic/evaluation.py</code> + <code>acoustic/report_builder.py</code></td></tr>
+      <tr><td>Optimization</td><td>Decide "o que melhorar" — <strong>meta física, nunca milímetro</strong></td><td><code>design/optimization.py</code> + <code>design/target_builder.py</code></td></tr>
+      <tr><td>Rendering</td><td>Gera os artefatos de fabricação (após convergência)</td><td><code>drawings/</code> + <code>exporters/</code></td></tr>
+      <tr><td>Reports</td><td>Consolida a trilha de síntese e o histórico do loop</td><td><code>design/report.py</code> + <code>report/dossier.py</code></td></tr>
+    </table>
+    <div class="tip">O <strong>Design Intent</strong> é o contrato GUI→loop: agrega apenas o que o motor consome
+    (objetivo, prioridades, constraints por caixa e política de driver) e serializa em
+    <code>DesignConstraints</code> + <code>VariableState</code>. A GUI pode passar overrides explícitos sem
+    tocar no perfil — é a fonte das constraints que o motor respeita.</div>
+
+    <h3 id="design-loop-modos">8.3 Modos do loop</h3>
+    <table>
+      <tr><th>Modo</th><th>Comportamento</th><th>Uso típico</th></tr>
+      <tr><td><code>frozen</code> (default)</td><td>Só avalia — 1 iteração, nada muda</td><td>Perfil padrão já aprovado (preserva geometria congelada)</td></tr>
+      <tr><td><code>free</code></td><td>Hill climbing — sintetiza → avalia → decide → muta → aceita/reverte pela melhoria real do score</td><td>Otimização de novas geometrias</td></tr>
+    </table>
+    <p>Parâmetros de convergência (em <code>profile.design</code>): <code>max_iterations</code> (padrão 20 —
+    teto de iterações), <code>stall_limit</code> (padrão 5 — iterações sem melhoria real do score para declarar
+    <em>stall</em>) e <code>min_scores</code> (override dos mínimos por disciplina). Motivos de término:
+    <code>converged</code>, <code>stall</code>, <code>no_actions</code>, <code>locked</code>,
+    <code>max_iterations</code> ou <code>infeasible</code>.</p>
+
+    <h3 id="design-loop-constraints">8.4 Constraints (AUTO/FIXED/MIN/MAX/RANGE/TARGET/LOCKED)</h3>
+    <p>Por caixa, cada variável pode ser restringida pelo editor da GUI ou pelo perfil:</p>
+    <table>
+      <tr><th>Modo</th><th>Semântica</th></tr>
+      <tr><td><code>auto</code></td><td>Livre (o otimizador decide)</td></tr>
+      <tr><td><code>fixed</code></td><td>Valor travado em <code>value</code> (nunca muda)</td></tr>
+      <tr><td><code>min</code></td><td>Valor ≥ <code>min</code></td></tr>
+      <tr><td><code>max</code></td><td>Valor ≤ <code>max</code></td></tr>
+      <tr><td><code>range</code></td><td>Intervalo <code>[min, max]</code></td></tr>
+      <tr><td><code>target</code></td><td>Meta <code>target</code> com tolerância <code>±tolerance</code></td></tr>
+      <tr><td><code>locked</code></td><td>Imutável, sem valor explícito (freeze global do perfil)</td></tr>
+    </table>
+    <table>
+      <tr><th>Variável</th><th>Unidade</th><th>Significado</th></tr>
+      <tr><td><code>width</code>, <code>height</code>, <code>depth</code></td><td>mm</td><td>Dimensões externas</td></tr>
+      <tr><td><code>panel</code></td><td>mm</td><td>Espessura do painel</td></tr>
+      <tr><td><code>volume</code></td><td>L</td><td>Volume líquido</td></tr>
+      <tr><td><code>qtc</code></td><td>—</td><td>Fator de qualidade do sistema</td></tr>
+      <tr><td><code>weight</code> / <code>cost</code></td><td>kg / R$</td><td>Massa e custo</td></tr>
+      <tr><td><code>brace</code> / <code>driver</code></td><td>—</td><td>Esquema de travessas / modelo de driver</td></tr>
+    </table>
+    <p>Constraints <code>fixed</code>/<code>locked</code> bloqueiam a variável (nunca muda); candidatos que violam
+    qualquer constraint são descartados por padrão (ou aceitos se <code>allow_constraint_violation=true</code>);
+    e uma meta física impossível sob as constraints responde <code>infeasible</code> com os motivos.</p>
+
+    <h3 id="design-loop-3x">8.5 Núcleo 3.0 (completo)</h3>
+    <ul>
+      <li><strong>Gates reais de convergência</strong> — para declarar convergência o loop exige o
+      EngineeringVerdict <code>APROVADO</code> <em>e</em> todas as disciplinas acima dos mínimos do objetivo:</li>
+    </ul>
+    <table>
+      <tr><th>Goal</th><th>acoustic</th><th>structural</th><th>electrical</th><th>manufacturing</th><th>cost</th></tr>
+      <tr><td>hifi / general / custom</td><td>80</td><td>80</td><td>65</td><td>75</td><td>60</td></tr>
+      <tr><td>home_theater</td><td>78</td><td>80</td><td>65</td><td>75</td><td>55</td></tr>
+      <tr><td>movies</td><td>76</td><td>80</td><td>65</td><td>75</td><td>55</td></tr>
+      <tr><td>studio</td><td>85</td><td>78</td><td>65</td><td>70</td><td>60</td></tr>
+      <tr><td>party / outdoor</td><td>72</td><td>80</td><td>65</td><td>75</td><td>60</td></tr>
+      <tr><td>electronic_music / rock</td><td>76</td><td>80</td><td>65</td><td>75</td><td>60</td></tr>
+    </table>
+    <ul>
+      <li><strong>Design Intent</strong> — contrato GUI→loop (objetivo, prioridades, constraints e política de
+      driver), derivado do perfil por função pura (<code>build_design_intent</code>) e aplicado ao
+      <code>SynthesisRequest</code>. É a fonte das constraints que o motor respeita, inclusive quando a GUI passa
+      overrides explícitos sem tocar no perfil.</li>
+      <li><strong>driver_auto</strong> — quando o gate acústico falha e a variável <code>driver</code> é mutável,
+      o loop troca o driver por uma escada determinística construída a partir de
+      <code>recommend_best_drivers</code> (ranking por volume + objetivo), sem repetir modelos já tentados.</li>
+      <li><strong>Neighborhood search</strong> — com <code>neighborhood_enabled</code> (default off), cada
+      iteração avalia até <code>neighborhood_size</code> vizinhos (padrão 4): o passo base <em>single</em>,
+      variações de intensidade (scale 2×), cada eixo livre de volume (depth/height/width) e combinações de
+      múltiplas mutações simultâneas (até <code>mutations_max</code>), aceitando o melhor sem violar constraints.</li>
+      <li><strong>Inversão plena Qtc → volume → geometria</strong> — uma constraint <code>qtc</code> TARGET
+      (ou o pico da curva Qtc do goal, ex.: hifi ≈0.7, home_theater ≈0.9) dirige o volume pela inversão da
+      caixa selada: <code>α = (Qtc/Qts)² − 1</code> e <code>Vb = Vas/α</code>. O alvo é inalcançável
+      (<code>None</code>) quando <code>Qtc ≤ Qts</code> do driver — nesse caso a ação vira no-op e o loop
+      responde com motivos.</li>
+    </ul>
+    <div class="tip">No <code>/generate</code>, a seção <strong>Goal-Driven Design Loop</strong> tem botões
+    <em>Optimizar</em> (sistema inteiro) e <em>Otimizar por Caixa</em> (um por topologia). O relatório fica em
+    <code>output/design/optimization_report.txt</code> e mostra, por iteração, os scores por disciplina, o
+    veredito, a ação aplicada e o efeito medido (ΔQtc, ΔVb, Δdisciplinas) — transparência total do loop.</div>
+
+    <h3 id="design-loop-decisoes">8.6 Como o Aurora toma decisões (e por quê)</h3>
+    <p>Cada iteração registra no relatório a <strong>ação aplicada</strong>, o <strong>efeito medido</strong>
+    (ΔQtc, ΔVb, Δpor-disciplina) e a trilha <code>deriving</code> de cada solver. A lógica de decisão
+    (<code>design/optimization.py::_decide_actions</code>) é priorizada:</p>
+    <ol>
+      <li>Disciplinas <strong>abaixo do mínimo do gate</strong>, ordenadas pela prioridade do goal (Design Intent).</li>
+      <li>Com acústica reprovada e <code>driver_auto</code> ativo → tenta <strong>trocar o driver</strong>
+      (escada determinística de <code>recommend_best_drivers</code>) antes de crescer o volume — a troca de
+      driver é a maior alavancagem no Qtc.</li>
+      <li>Constraint <code>qtc</code> TARGET fora da tolerância → emite <code>qtc_target</code> (o Qtc alvo
+      dirige o volume pela inversão; isso <strong>suprime</strong> <code>volume_target</code> para não competir).</li>
+      <li><strong>Blockers</strong> reais do EngineeringVerdict.</li>
+      <li>Fallback: disciplina de <strong>menor score</strong> (tendência suave).</li>
+    </ol>
+    <p><strong>Exemplo de decisão rastreável:</strong> <em>"por que o Aurora aumentou a profundidade?"</em>
+    → a largura estava <code>FIXED</code> (constraint) e a altura também; a profundidade era a única variável
+    livre (<code>AUTO</code>); o gate acústico estava abaixo do mínimo; a ação emitida foi
+    <code>volume_target</code> (volume +8%); o <code>TargetBuilder</code> escolheu <code>depth</code> como eixo
+    preferido (depth &gt; height &gt; width, sempre respeitando <code>can_mutate</code> e constraints); o
+    <code>GeometrySolver</code> converteu o volume alvo em profundidade maior. Essa cadeia inteira aparece
+    no relatório, iteração a iteração.</p>
+
+    <h3 id="design-loop-relatorio">8.7 Como interpretar o relatório</h3>
+    <p>O relatório do loop mostra scores, veredito, ação e efeito por iteração. Guia rápido de leitura:</p>
+    <table>
+      <tr><th>Você vê</th><th>O que significa</th><th>Não é erro se...</th></tr>
+      <tr><td>Qtc alto (ex.: 1.3–1.7)</td><td>A caixa é pequena para o driver (α alto)</td><td>...o goal privilegia impacto (<code>home_theater</code>, <code>party</code>) — a curva do goal aceita Qtc maior</td></tr>
+      <tr><td>Qtc baixo (ex.: 0.5)</td><td>A caixa é grande para o driver</td><td>...o goal é <code>studio</code>/<code>hifi</code> (resposta plana, transiente rápido)</td></tr>
+      <tr><td><code>converged</code></td><td>Verdict APROVADO <em>e</em> todas as disciplinas ≥ mínimos do goal</td><td>—</td></tr>
+      <tr><td><code>stall</code> / <code>no_actions</code> / <code>max_iterations</code></td><td>Não convergiu; nenhuma ação melhora o score (ou o teto de iterações foi atingido)</td><td>O <strong>best-so-far</strong> é entregue mesmo assim; leia os <em>motivos</em> listados</td></tr>
+      <tr><td><code>infeasible</code></td><td>A meta é impossível sob as constraints atuais</td><td>Os motivos são listados (ex.: Qtc alvo ≤ Qts do driver)</td></tr>
+      <tr><td>ΔQtc / ΔVb / Δdisciplinas</td><td>Efeito medido da ação aplicada na iteração</td><td>É a prova de que o loop mede o resultado, não chuta</td></tr>
+    </table>
+    <p><strong>Nenhum score isolado aprova um projeto.</strong> A aprovação é decidida pelos gates (seção 8.5):
+    verdict APROVADO <em>e</em> todas as disciplinas acima dos mínimos do goal. O <strong>Overall</strong> é
+    apenas um resumo ponderado — uma disciplina crítica (acoustic/structural/electrical) abaixo do limiar de
+    bloqueio gera <code>REQUER REVISÃO</code> mesmo com Overall alto.</p>
+
+    <!-- ══════════════ 9. MOTOR ACÚSTICO ══════════════ -->
+    <h2 id="motor-acustico">9. Motor Acústico</h2>
+    <p>Camadas de análise em <code>acoustic/</code>:</p>
+    <div class="grid">
+      <div class="card"><h3>calculator.py</h3><p>Caixa selada: Qtc, Fc, F3, alinhamento (Butterworth 0.707), resposta de 2ª ordem.</p></div>
+      <div class="card"><h3>evaluation.py</h3><p>Scores por disciplina: resposta, extensão (F3/Fs), transiente, SPL e Qtc; curvas por objetivo; recomendação de drivers.</p></div>
+      <div class="card"><h3>report_builder.py</h3><p>Veredito de engenharia (APROVADO/REQUER REVISÃO), disciplinas com id estável, confiança por parâmetro, comparativo com o fabricante.</p></div>
+      <div class="card"><h3>crossover.py</h3><p>Crossover passivo woofer↔tweeter (2ª ordem Butterworth) e ativo satélite↔sub, com snapping da série E.</p></div>
+      <div class="card"><h3>calculations.py</h3><p>Funções puras: sealed_box, volume_for_qtc (inversão), damping metrics, resposta em frequência.</p></div>
+      <div class="card"><h3>driver_db.py</h3><p>Persistência do banco de drivers em JSON.</p></div>
+    </div>
+    <p><strong>Objetivos (goals):</strong> hifi, home_theater, movies, studio, party, outdoor, electronic_music, rock, general, custom.
+    Cada goal define pesos e a curva Qtc alvo (ex.: hifi ≈0.7, home_theater ≈0.9).</p>
+
+    <h3>9.1 Scores por disciplina</h3>
+    <p>A avaliação não é binária: cada caixa recebe scores 0–100 por critério acústico, combinados pelos pesos do
+    goal em um <code>overall</code> ponderado e um <code>EngineeringVerdict</code> (APROVADO / REQUER REVISÃO):</p>
+    <table>
+      <tr><th>Score</th><th>O que mede</th></tr>
+      <tr><td>Response</td><td>Erro RMS da curva teórica vs. resposta alvo (100 − k·erro_RMS)</td></tr>
+      <tr><td>Extension</td><td>Extensão de graves: 100 se F3 ≤ 30 Hz, decaimento contínuo</td></tr>
+      <tr><td>Transient</td><td>Transitório do sistema de 2ª ordem (overshoot, tempo de acomodação, ζ = 1/(2·Qtc))</td></tr>
+      <tr><td>SPL</td><td>SPL máximo = min(ThermalSPL, ExcursionSPL) — o gargalo vence</td></tr>
+      <tr><td>Qtc</td><td>Penalização leve por curva contínua — indicador, não driver</td></tr>
+    </table>
+    <table>
+      <tr><th>Goal</th><th>Response</th><th>Extension</th><th>SPL</th><th>Transient</th><th>Qtc</th><th>Qtc alvo</th></tr>
+      <tr><td>hifi</td><td>0.40</td><td>0.15</td><td>0.10</td><td>0.20</td><td>0.15</td><td>≈0.7</td></tr>
+      <tr><td>studio</td><td>0.45</td><td>0.10</td><td>0.05</td><td>0.25</td><td>0.15</td><td>≈0.6</td></tr>
+      <tr><td>home_theater</td><td>0.25</td><td>0.30</td><td>0.25</td><td>0.10</td><td>0.10</td><td>≈0.9</td></tr>
+      <tr><td>movies</td><td>0.25</td><td>0.30</td><td>0.30</td><td>0.10</td><td>0.05</td><td>≈0.9</td></tr>
+      <tr><td>party / outdoor</td><td>0.20</td><td>0.20</td><td>0.40</td><td>0.10</td><td>0.10</td><td>≈0.8–0.9</td></tr>
+      <tr><td>general / custom</td><td>0.35–0.40</td><td>0.20–0.25</td><td>0.20</td><td>0.10</td><td>0.10</td><td>≈0.85</td></tr>
+    </table>
+    <p>Os pesos vêm de <code>acoustic/goal_profiles.yaml</code> (normalizados para soma 1.0) e são ajustáveis por
+    perfil.</p>
+    <div class="note"><strong>Nenhum score isolado aprova o projeto.</strong> A aprovação é decidida pelos
+    <strong>gates</strong> do loop (seção 8.5): verdict APROVADO <em>e</em> todas as disciplinas acima dos
+    mínimos por goal. O <strong>Overall</strong> (ponderado, 0–100) é apenas um resumo — e o CCI
+    (Cabinet Compatibility Index) é um índice de adequação driver↔caixa em estrelas, não um veredito final.</div>
+
+    <h3>9.2 Física e resposta</h3>
+    <ul>
+      <li>Caixa selada (<code>calculations.py</code>): <code>α = Vas/Vb</code>, <code>Fc = Fs·√(1+α)</code>,
+      <code>Qtc = Qts·√(1+α)</code> e F3 pela solução de |H(f)|² = 0.5 do passa-alta de 2ª ordem.</li>
+      <li>Inversão: <code>volume_for_qtc</code> deriva o volume líquido a partir de um Qtc alvo.</li>
+      <li>Manta/fibra: volume efetivo ≈ <code>Vb × (1 + fill)</code> — leve 5%, média 10%, alta 15%, muito alta 20%.</li>
+      <li>SPL: térmico via sensibilidade e potência; por excursão via Sd, Xmax e frequência (pistão no baffle).</li>
+      <li>F3 global do sistema: combina o F3 do subwoofer com o dos satélites na frequência do crossover.</li>
+    </ul>
+
+    <h3>9.3 Crossover</h3>
+    <p>O crossover é um sistema de primeira classe (<code>acoustic/crossover.py</code>): sintetiza a rede passiva
+    contra uma <code>TargetResponse</code> explícita (frequência 2500 Hz, 2ª ordem Butterworth — reproduz os valores
+    históricos do Aurora por trava de regressão), com snap para as séries comerciais E12/E24 e BOM legal projetado.
+    Topologias suportadas: Butterworth, Linkwitz-Riley e Bessel. A rede ativa satélite↔sub é calculada e verificada,
+    seguindo a filosofia "o aplicativo analisa a eletrônica, não substitui o projetista".</p>
+
+    <h3 id="confianca">9.4 O que é determinístico e o que é estimado</h3>
+    <p>Cada dado emitido pelo motor carrega um <strong>nível de confiança</strong>
+    (<code>acoustic/evaluation.py::ConfidenceLevel</code>):</p>
+    <table>
+      <tr><th>Nível</th><th>Significado</th></tr>
+      <tr><td><strong>EXACT</strong> (5★)</td><td>Fórmula fechada — Qtc, Fc, F3 e volume da caixa selada</td></tr>
+      <tr><td><strong>CALCULATED</strong> (4★)</td><td>Modelo simples condicionado — curva de resposta de 2ª ordem</td></tr>
+      <tr><td><strong>ESTIMATED</strong> (3★)</td><td>Heurística razoável — SPL máximo, massa/peso</td></tr>
+      <tr><td><strong>HEURISTIC</strong> (2★)</td><td>Aproximação de literatura — efeito da fibra/manta no volume</td></tr>
+      <tr><td><strong>GUESS</strong> (1★)</td><td>Suposição de engenharia — resposta em sala</td></tr>
+    </table>
+    <p>Confiança por parâmetro (<code>report_builder.FieldConfidence</code>):</p>
+    <ul>
+      <li><strong>EXACT</strong> — Qtc, Fc, volume líquido (caixa selada).</li>
+      <li><strong>CALCULATED</strong> — resposta em frequência.</li>
+      <li><strong>ESTIMATED</strong> — SPL máximo.</li>
+      <li><strong>HEURISTIC</strong> — volume efetivo com fibra (leve 5%, média 10%, alta 15%, muito alta 20% — aproximação, não lei física).</li>
+      <li><strong>GUESS</strong> — resposta em sala.</li>
+    </ul>
+    <p>Outros pontos deliberadamente <strong>heurísticos</strong>: a <strong>curva Qtc ideal por goal</strong>
+    (pontos fixos por objetivo, ajustáveis em <code>goal_profiles.yaml</code>) e a <strong>prescrição de
+    travessas</strong> (limiares de vão livre 250/450/700 mm em <code>structural/advisor.py</code> — regra de
+    engenharia por vão livre, não análise modal). Scores de disciplinas como Fabricação e Custo também são
+    índices de adequação, não medidas físicas.</p>
+
+    <h3 id="limitacoes">9.5 Limitações do motor (o que NÃO é simulado)</h3>
+    <div class="note">O Aurora é uma ferramenta de <strong>projeto e documentação</strong> baseada em modelos
+    analíticos/paramétricos. Para ser honesto sobre o escopo, o que <strong>não</strong> está coberto:</div>
+    <table>
+      <tr><th>Fenômeno</th><th>Status</th><th>Modelo alternativo sugerido</th></tr>
+      <tr><td>Difração de borda (baffle step)</td><td>Não simulado</td><td>medição com REW; simulação 3D (VituixCAD, Baffle Diffraction Tool)</td></tr>
+      <tr><td>Resposta polar / dispersão fora do eixo</td><td>Não simulado</td><td>curvas do fabricante; medição fora do eixo</td></tr>
+      <tr><td>Interação com a sala (modos de sala, ganho de parede)</td><td>Apenas nota qualitativa (Confidence GUESS)</td><td>medição em sala real</td></tr>
+      <tr><td>Não-linearidades do driver (compressão térmica, BL(x), Le(x))</td><td>Não simulado</td><td>dados de distorção do fabricante</td></tr>
+      <tr><td>Modos internos de cavidade / ressonâncias de painel</td><td>Mitigado por heurísticas (travessas, frente dupla), não modelado</td><td>análise modal (FEM); tap-test na bancada</td></tr>
+      <tr><td>Vibração do móvel/suporte</td><td>Não simulado</td><td>isolamento mecânico; medição</td></tr>
+      <tr><td>Prediction error vs. medição real (REW/ARTA)</td><td>Planejado (seção 16)</td><td>importar a medição e comparar com a teoria</td></tr>
+    </table>
+    <p>Por isso o <strong>veredito</strong> é sempre "de engenharia": ele valida a consistência interna do
+    projeto (scores, gates, restrições), <strong>não</strong> a resposta final em sala. A filosofia do projeto
+    é: "o aplicativo analisa e documenta; o ouvido e a medição decidem".</p>
+
+    <!-- ══════════════ 10. PLANO DE CORTE ══════════════ -->
+    <h2 id="plano-corte">10. Plano de Corte (Nesting)</h2>
+    <p>Em <code>cut_plan/optimizer.py</code>, usando a biblioteca <code>rectpack</code>:</p>
+    <ul>
+      <li><strong>Auto-otimização</strong> — organiza automaticamente os painéis de MDF na chapa padrão 2750×1850 mm.</li>
+      <li><strong>Modo manual</strong> — painéis arrastáveis com validação de overlap (colisão reverte o reposicionamento).</li>
+      <li><strong>Rotação</strong> — <kbd>Ctrl</kbd>+<kbd>Clique</kbd> rotaciona 90°.</li>
+      <li><strong>Snap magnético</strong> — alinhamento preciso entre painéis.</li>
+      <li><strong>Relatório de aproveitamento</strong> — área usada × área da chapa (o sistema 2.1 usa ≈21% de uma chapa; 1 chapa é suficiente).</li>
+    </ul>
+
+    <!-- ══════════════ 11. ENGENHARIA ══════════════ -->
+    <h2 id="engenharia">11. Engenharia Acústica</h2>
+    <div class="note">Resumo do manual de engenharia do projeto (<code>MANUAL_PROJETO_CAIXAS_ACUSTICAS.md</code>).</div>
+
+    <h3 id="eng-filosofia">11.1 Filosofia: do driver para a caixa</h3>
+    <p>A premissa fundamental do AuroraCAD é que <strong>o alto-falante dita as regras</strong>. Adaptar drivers a uma
+    caixa de tamanho arbitrário gera compromissos acústicos inaceitáveis. A ordem lógica do projeto:</p>
+    <ol class="steps">
+      <li><strong>Seleção dos transdutores</strong> com base nos parâmetros Thiele-Small.</li>
+      <li><strong>Definição da topologia</strong> do sistema (2.0, 2.1, 5.1, …).</li>
+      <li><strong>Cálculo do volume ideal de câmara</strong> para otimizar Qtc e a extensão de graves (F3).</li>
+      <li><strong>Dimensionamento mecânico e estrutural</strong> (painéis, travessas, reforços).</li>
+      <li><strong>Documentação técnica automatizada</strong> (vistas, cortes, usinagem, BOM, nesting).</li>
+    </ol>
+
+    <h3 id="eng-passos">11.2 Passos de projeto</h3>
+    <h4>Passo 1 — Escolha dos drivers e coleta de parâmetros</h4>
+    <p>Defina o objetivo do sistema, selecione os modelos no banco de dados e colete: Fs, Vas, Qts, Xmax, Re,
+    potência RMS e impedância.</p>
+    <h4>Passo 2 — Tipo de caixa e volume líquido (Vb)</h4>
+    <p>Caixas seladas (padrão Aurora): o volume Vb que resulte em Qtc alvo entre 0.70 e 0.80 — compromisso entre
+    transiente e extensão de graves. O Aurora calcula automaticamente F3 e a curva de resposta.</p>
+    <h4>Passo 3 — Dimensionamento estrutural e materiais</h4>
+    <ul>
+      <li>MDF Ultra Premium (760 kg/m³, 18 mm).</li>
+      <li>Frente e divisórias com chapas coladas 2×18 = 36 mm (elimina ressonâncias do baffle).</li>
+      <li>Travessas internas com janelas, posicionadas em 1/3 e 2/3 da altura.</li>
+    </ul>
+    <h4>Passo 4 — Usinagem do painel frontal</h4>
+    <ul>
+      <li>Furos passantes para os transdutores.</li>
+      <li>Rebaixos de 5–7 mm para embutir o chassi (faceamento perfeito).</li>
+      <li>Chanfros traseiros de 45° para aliviar a compressão no dorso do cone.</li>
+      <li>Furação PCD com porcas-garra M4 (tweeter) / M5 (woofer).</li>
+    </ul>
+    <h4>Passo 5 — Documentação executiva e otimização de corte</h4>
+    <p>Pranchas A3 horizontal, lista de peças (BOM) e plano de corte otimizado com arraste interativo.</p>
+    <h4>Passo 6 — Montagem, acabamento e testes</h4>
+    <ol>
+      <li>Pré-montagem a seco e conferência de esquadro.</li>
+      <li>Colagem estrutural com PVA D3 Premium.</li>
+      <li>Instalação das travessas.</li>
+      <li>Colagem e usinagem da frente dupla.</li>
+      <li>Lixamento 120 → 180 → 220 → 320 + selador PU.</li>
+      <li>Pintura PU preto acetinado.</li>
+      <li>Cabeamento OFC, bornes e crossover.</li>
+      <li>Drivers com torque em cruz + teste de estanqueidade e varredura 50 Hz–20 kHz.</li>
+    </ol>
+
+    <!-- ══════════════ 12. ESPECIFICAÇÕES PARAMÉTRICAS ══════════════ -->
+    <h2 id="especificacoes">12. Especificações Paramétricas</h2>
+    <p>O AuroraCAD é uma ferramenta <strong>paramétrica</strong>: cada caixa é definida pelos dados do
+    perfil ativo (JSON em <code>config/profiles/</code>) — dimensões, drivers, espessuras, travessas, acabamento
+    e metas acústicas. Não existem caixas "fixas" no manual: a mesma aplicação gera um satélite compacto, um
+    subwoofer dual 10" ou um Atmos, conforme o perfil e a topologia escolhidos.</p>
+    <ul>
+      <li>O que cada caixa do perfil ativo especifica (dimensões, volumes, drivers, Qtc) é consultável em tempo
+      real pelo comando <code>aurora.py info</code>, pelo <strong>Dashboard</strong> da GUI e pelo
+      <strong>Dossier</strong> gerado.</li>
+      <li>Valores podem ser alterados pela edição de perfil (<code>/profile_edit/{nome}</code>) ou sintetizados
+      pelo <strong>Goal-Driven Design Loop</strong> a partir de metas físicas e constraints.</li>
+      <li>Para as dimensões congeladas e especificações do <em>projeto de referência</em> Aurora 2.1
+      (satélite S-165, subwoofer dual 10", central C-100, Atmos A-100), consulte
+      <code>ESPECIFICACOES_PROJETO_AURORA.md</code> — que é o documento de especificação do projeto, não o
+      manual da aplicação.</li>
+    </ul>
+    <div class="tip">A especificação de fabricação do perfil ativo também é exportada nas pranchas
+    GEN-001…004 (matriz de dimensões, especificação de fabricação, BOM geral e revisões).</div>
+
+    <!-- ══════════════ 13. DOCUMENTAÇÃO ══════════════ -->
+    <h2 id="documentacao">13. Documentação Gerada</h2>
+    <table>
+      <tr><th>Código</th><th>Volume</th><th>Documento</th></tr>
+      <tr><td>SAT-001…009</td><td>Satélites</td><td>Capa, vistas, cortes A-A/B-B, painel frontal, travamento, explodida, BOM, plano de corte, manual de montagem</td></tr>
+      <tr><td>SUB-001…007</td><td>Subwoofer</td><td>Especificação, vistas, cortes, painel frontal, travamento, explodida, BOM</td></tr>
+      <tr><td>CEN-001…008</td><td>Canal Central</td><td>Documentos completos do C-100</td></tr>
+      <tr><td>ATM-001…008</td><td>Atmos</td><td>Documentos completos do A-100</td></tr>
+      <tr><td>GEN-001…004</td><td>Geral</td><td>Matriz de dimensões, especificação de fabricação, BOM geral, índice de revisões</td></tr>
+      <tr><td>MEM-001…005</td><td>Memorial</td><td>Especificações, materiais, cabeamento, posicionamento, checklist</td></tr>
+      <tr><td>SISTEMA-001…006</td><td>Sistema</td><td>Plano combinado, STEP, relatórios unificados</td></tr>
+      <tr><td>Dossier</td><td>Consolidado</td><td>Relatório PDF numerado 1–12</td></tr>
+    </table>
+
+    <!-- ══════════════ 14. TESTES ══════════════ -->
+    <h2 id="testes">14. Testes</h2>
+    <p>A suíte possui <strong>352 testes automatizados</strong> cobrindo acústica, desenhos, exporters, plano de corte,
+    topologias, travessas, design loop (Fases A/B, 3.1, 3.2, 3.3 e 3.x) e goldens de regressão.</p>
+    <pre><code>python -m pytest tests -q      <span class="cm"># roda a suíte completa</span>
+python -m pytest tests/test_design_qtc_target.py -q   <span class="cm"># apenas um módulo</span></code></pre>
+    <p>Áreas cobertas por módulo:</p>
+    <ul>
+      <li><strong>Acústica</strong> — caixa selada, Qtc/Fc/F3, inversão Qtc→volume, SPL, crossover, manta, F3 global.</li>
+      <li><strong>Desenhos e exporters</strong> — ortográficas, cortes A-A/B-B, explodida, painel frontal, travamento,
+      carimbo, SVG/PDF/DXF, BOM e plano de corte.</li>
+      <li><strong>Design Loop</strong> — gates de convergência, constraints (inclusive casos <code>infeasible</code>),
+      Design Intent, driver_auto, neighborhood search e objetivo Qtc dirigindo o volume.</li>
+      <li><strong>Topologias e travessas</strong> — 14 topologias, pipeline topologia-aware e tipos de brace.</li>
+    </ul>
+    <p>Há <strong>golden references</strong> imutáveis em <code>reference_projects/</code> (design loop, caixas seladas
+    Butterworth/Qtc 0.9/Qtc 1.2) que travam o comportamento para regressão.</p>
+
+    <!-- ══════════════ 15. FILOSOFIA ══════════════ -->
+    <h2 id="filosofia">15. Filosofia de Projeto</h2>
+    <h3>15.1 Modularidade e timbre matching</h3>
+    <p>O Aurora usa <strong>exatamente os mesmos drivers</strong> em todos os canais (exceto subwoofer): o midwoofer
+    BOMBER6-100-4 e o tweeter DC28F-8 equipam satélite, central, surround e atmos. Isso garante resposta,
+    sensibilidade e dispersão uniformes — sons que transitam entre caixas não sofrem descontinuidade de timbre.</p>
+    <h3>15.2 Desvio do padrão comercial</h3>
+    <p>A central C-100 usa arranjo <strong>lado a lado</strong> (woofer à esquerda, tweeter à direita) em vez do MTM
+    horizontal típico, eliminando o lobing vertical e a interferência fora do eixo.</p>
+    <h3>15.3 Crossover como sistema de primeira classe</h3>
+    <p>O Aurora <strong>analisa, não projeta</strong>: o crossover passivo 2500 Hz (woofer↔tweeter) e o ativo
+    satélite↔sub são calculados e verificados, com a filosofia "o aplicativo analisa a eletrônica, não substitui
+    o projetista".</p>
+
+    <!-- ══════════════ 16. ESTADO E ROADMAP ══════════════ -->
+    <h2 id="roadmap">16. Estado e Roadmap</h2>
+    <p>Maturidade das funcionalidades no momento da escrita (última atualização: 2026-08-05).</p>
+    <table>
+      <tr><th>Funcionalidade</th><th>Status</th></tr>
+      <tr><td>Síntese determinística (pipeline de 8 solvers)</td><td>✅ Implementado</td></tr>
+      <tr><td>Goal-Driven Design Loop (Fases A/B, 3.1, 3.2, 3.3)</td><td>✅ Implementado</td></tr>
+      <tr><td>Núcleo 3.0 — gates de convergência + constraints (FIXED/MIN/MAX/RANGE/TARGET/LOCKED)</td><td>✅ Implementado</td></tr>
+      <tr><td>Design Intent (contrato GUI→loop)</td><td>✅ Implementado</td></tr>
+      <tr><td>Seleção automática de drivers (driver_auto)</td><td>✅ Implementado</td></tr>
+      <tr><td>Neighborhood search (múltiplas mutações simultâneas)</td><td>✅ Implementado (default off)</td></tr>
+      <tr><td>Inversão plena Qtc → volume → geometria</td><td>✅ Implementado</td></tr>
+      <tr><td>Avaliação multidisciplinar (acoustic/structural/electrical/manufacturing/cost + CCI)</td><td>✅ Implementado</td></tr>
+      <tr><td>Motor acústico (scores por objetivo, veredito, confiança)</td><td>✅ Implementado</td></tr>
+      <tr><td>Prescrição estrutural automática (travessas)</td><td>✅ Implementado (brace_auto + override)</td></tr>
+      <tr><td>Crossover como sistema de primeira classe</td><td>✅ Implementado</td></tr>
+      <tr><td>Desenhos técnicos + exportação SVG/PDF/DXF</td><td>✅ Implementado</td></tr>
+      <tr><td>Modelos 3D STEP/STL (CadQuery)</td><td>✅ Implementado</td></tr>
+      <tr><td>Plano de corte otimizado (nesting rectpack)</td><td>✅ Implementado</td></tr>
+      <tr><td>14 topologias + pipeline topologia-aware</td><td>✅ Implementado</td></tr>
+      <tr><td>Suíte de testes automatizados</td><td>✅ 352/352 passando</td></tr>
+      <tr><td>Prediction error vs. medição real (REW/ARTA)</td><td>🚧 Planejado</td></tr>
+      <tr><td>Biblioteca comercial de componentes (expansão do banco de drivers)</td><td>🚧 Planejado</td></tr>
+      <tr><td>Otimização multiobjetivo (trade-off entre metas conflitantes)</td><td>🔜 Futuro</td></tr>
+      <tr><td>Modelagem acústica avançada (difração, polar, modos, não-linearidades)</td><td>🔜 Futuro (fora do escopo atual)</td></tr>
+    </table>
+    <div class="note">Documento vivo: o estado reflete <code>PROGRESSO.md</code> na data de geração. O roadmap
+    é orientativo e não fecha escopo.</div>
+
+    <footer>
+      <p>Manual do AuroraCAD — Projeto Aurora 2.1 · Documento vivo, gerado em <time>2026-08-05</time>.
+      Detalhes técnicos completos em <code>ESPECIFICACOES_PROJETO_AURORA.md</code> e
+      <code>PLANO_GOAL_DESIGN_LOOP.md</code>.</p>
+    </footer>
+
+  </main>
+</div>
+</body>
+</html>

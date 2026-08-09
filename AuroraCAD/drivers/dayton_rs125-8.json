@@ -1,0 +1,22 @@
+{
+  "key": "RS125-8",
+  "manufacturer": "Dayton Audio",
+  "model": "RS125-8",
+  "diameter": "5 in",
+  "fs": 68.5,
+  "qts": 0.45,
+  "qes": 0.50,
+  "qms": 4.5,
+  "vas": 2.8,
+  "sd_cm2": 50.3,
+  "xmax": 4.0,
+  "re": 6.0,
+  "le": 0.40,
+  "sensitivity": 86.0,
+  "power_rms": 40,
+  "impedance": 8,
+  "cone_material": "Polypropylene",
+  "surround_material": "Rubber",
+  "frame_material": "Steel",
+  "notes": "Dayton Audio RS125-8 — midwoofer 5\" referência, baixa distorção"
+}

@@ -1,0 +1,22 @@
+{
+  "key": "8W3v3-4",
+  "manufacturer": "JL Audio",
+  "model": "8W3v3-4",
+  "diameter": "8 in",
+  "fs": 35.1,
+  "qts": 0.46,
+  "qes": 0.51,
+  "qms": 5.0,
+  "vas": 15.3,
+  "sd_cm2": 210.0,
+  "xmax": 10.0,
+  "re": 3.0,
+  "le": 1.20,
+  "sensitivity": 83.0,
+  "power_rms": 200,
+  "impedance": 4,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Steel",
+  "notes": "JL Audio 8W3v3-4 — subwoofer 8\" compacto, excelente qualidade de graves"
+}

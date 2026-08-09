@@ -1,0 +1,16 @@
+{
+  "_project": "Golden reference / calibração imutável (AJUSTE v4)",
+  "_purpose": "Caixa selada compacta, Qtc elevado (alvo ~1.5). Calibração para o componente transiente/Qtc.",
+  "driver": "BOMBER6-100-4",
+  "vb_liters": 6.0,
+  "goal": "hifi",
+  "cab_type": "satellite",
+  "expected": {
+    "qtc": 1.514,
+    "fc_hz": 107.4,
+    "f3_hz": 75.0,
+    "application_score": 72,
+    "overall": 69,
+    "verdict": "APROVADO"
+  }
+}

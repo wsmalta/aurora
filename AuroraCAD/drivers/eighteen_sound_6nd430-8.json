@@ -1,0 +1,22 @@
+{
+  "key": "6ND430-8",
+  "manufacturer": "Eighteen Sound",
+  "model": "6ND430 8Ω",
+  "diameter": "6.5 in",
+  "fs": 62.0,
+  "qts": 0.28,
+  "qes": 0.30,
+  "qms": 4.0,
+  "vas": 10.5,
+  "sd_cm2": 138.0,
+  "xmax": 4.0,
+  "re": 6.0,
+  "le": 0.50,
+  "sensitivity": 89.0,
+  "power_rms": 80,
+  "impedance": 8,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Aluminum",
+  "notes": "Eighteen Sound 6ND430 — woofer 6.5\" profissional, alta sensibilidade, construção robusta"
+}

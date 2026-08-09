@@ -1,0 +1,22 @@
+{
+  "key": "6ND410",
+  "manufacturer": "Eighteen Sound",
+  "model": "6ND410 8Ω",
+  "diameter": "6.5 in",
+  "fs": 120.0,
+  "qts": 0.27,
+  "qes": 0.29,
+  "qms": 4.0,
+  "vas": 3.0,
+  "sd_cm2": 143.0,
+  "xmax": 2.5,
+  "re": 6.0,
+  "le": 0.30,
+  "sensitivity": 90.0,
+  "power_rms": 80,
+  "impedance": 8,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Aluminum",
+  "notes": "Eighteen Sound 6ND410 — midrange 6.5\" profissional, altíssima sensibilidade e potência"
+}

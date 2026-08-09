@@ -1,0 +1,22 @@
+{
+  "key": "P10X-S4",
+  "manufacturer": "Bravox",
+  "model": "Premium Plus P10X-S4",
+  "diameter": "10 in",
+  "fs": 45.0,
+  "qts": 1.07,
+  "qes": 1.24,
+  "qms": 8.0,
+  "vas": 26.0,
+  "sd_cm2": 330.0,
+  "xmax": 8.0,
+  "re": 3.0,
+  "le": 2.00,
+  "sensitivity": 84.0,
+  "power_rms": 300,
+  "impedance": 4,
+  "cone_material": "Cellulose",
+  "surround_material": "Rubber",
+  "frame_material": "Steel",
+  "notes": "Bravox Premium Plus P10X-S4 — subwoofer 10\" Qts alto, ideal para caixa selada pequena"
+}

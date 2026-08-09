@@ -1,0 +1,22 @@
+{
+  "key": "SW223BD01",
+  "manufacturer": "Wavecor",
+  "model": "SW223BD01",
+  "diameter": "8.5 in",
+  "fs": 29.0,
+  "qts": 0.33,
+  "qes": 0.35,
+  "qms": 5.0,
+  "vas": 27.5,
+  "sd_cm2": 211.0,
+  "xmax": 8.0,
+  "re": 3.0,
+  "le": 1.50,
+  "sensitivity": 86.0,
+  "power_rms": 200,
+  "impedance": 4,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Aluminum",
+  "notes": "Wavecor SW223BD01 — subwoofer 8.5\" cone papel, baixo Qts para caixa selada"
+}

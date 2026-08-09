@@ -1,0 +1,22 @@
+{
+  "key": "10W1v3-4",
+  "manufacturer": "JL Audio",
+  "model": "10W1v3-4",
+  "diameter": "10 in",
+  "fs": 26.1,
+  "qts": 0.44,
+  "qes": 0.48,
+  "qms": 5.0,
+  "vas": 43.4,
+  "sd_cm2": 345.0,
+  "xmax": 11.0,
+  "re": 3.0,
+  "le": 1.50,
+  "sensitivity": 84.0,
+  "power_rms": 300,
+  "impedance": 4,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Steel",
+  "notes": "JL Audio 10W1v3-4 — subwoofer 10\" confiável, boa resposta em sub-graves"
+}

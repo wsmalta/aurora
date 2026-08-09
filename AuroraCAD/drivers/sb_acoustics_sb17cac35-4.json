@@ -1,0 +1,22 @@
+{
+  "key": "SB17CAC35-4",
+  "manufacturer": "SB Acoustics",
+  "model": "SB17CAC35-4 Ceramic",
+  "diameter": "6.5 in",
+  "fs": 31.5,
+  "qts": 0.31,
+  "qes": 0.33,
+  "qms": 4.5,
+  "vas": 36.0,
+  "sd_cm2": 118.0,
+  "xmax": 5.5,
+  "re": 3.0,
+  "le": 0.50,
+  "sensitivity": 86.0,
+  "power_rms": 50,
+  "impedance": 4,
+  "cone_material": "Ceramic",
+  "surround_material": "Rubber",
+  "frame_material": "Cast Aluminum",
+  "notes": "SB Acoustics SB17CAC35-4 — woofer 6.5\" cone cerâmica, altíssima rigidez e baixa distorção"
+}

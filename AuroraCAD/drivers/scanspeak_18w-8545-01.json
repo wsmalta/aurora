@@ -1,0 +1,22 @@
+{
+  "key": "18W/8545-01",
+  "manufacturer": "Scan-Speak",
+  "model": "Classic 18W/8545-01",
+  "diameter": "7 in",
+  "fs": 25.0,
+  "qts": 0.27,
+  "qes": 0.29,
+  "qms": 4.0,
+  "vas": 48.0,
+  "sd_cm2": 145.0,
+  "xmax": 5.5,
+  "re": 6.0,
+  "le": 0.60,
+  "sensitivity": 87.0,
+  "power_rms": 60,
+  "impedance": 8,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Cast Aluminum",
+  "notes": "Scan-Speak Classic 18W/8545-01 — woofer 7\" referência dinamarquês, baixíssimo Qts"
+}

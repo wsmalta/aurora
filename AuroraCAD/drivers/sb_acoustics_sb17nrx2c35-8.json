@@ -1,0 +1,22 @@
+{
+  "key": "SB17NRX2C35-8",
+  "manufacturer": "SB Acoustics",
+  "model": "SB17NRX2C35-8",
+  "diameter": "6.5 in",
+  "fs": 36.5,
+  "qts": 0.42,
+  "qes": 0.46,
+  "qms": 4.8,
+  "vas": 27.0,
+  "sd_cm2": 118.0,
+  "xmax": 5.0,
+  "re": 6.0,
+  "le": 0.60,
+  "sensitivity": 87.0,
+  "power_rms": 50,
+  "impedance": 8,
+  "cone_material": "Paper",
+  "surround_material": "Rubber",
+  "frame_material": "Aluminum",
+  "notes": "SB Acoustics SB17NRX2C35-8 — woofer 6.5\" papel, resposta linear"
+}
