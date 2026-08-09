@@ -1,0 +1,30 @@
+# Repo aninhado (versionado separadamente)
+AuroraCAD/
+
+# Artefatos de build / empacotamento
+build/
+dist/
+*.spec
+build_exe.bat
+build_exe.ps1
+executar.bat
+aurora_gui.bat*
+
+# Backups e arquivos grandes
+archive/
+backup_output/
+*.zip
+*.pdf
+src_bkp/
+
+# Ferramentas / caches
+.opencode/
+.antigravitycli/
+.pytest_cache/
+__pycache__/
+*.pyc
+
+# Arquivos soltos auxiliares
+conversa com o chatgpt.md
+lista.txt
+test_write.txt
