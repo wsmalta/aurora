@@ -11,8 +11,8 @@
     "LINE": {
       "HIDDEN_FINE": 5,
       "DIM": 31,
-      "HIDDEN": 2,
-      "CONTORNO": 8
+      "CONTORNO": 16,
+      "HIDDEN": 3
     },
     "CIRCLE": {
       "CUTOUT": 2,
@@ -31,8 +31,8 @@
     "LINE": {
       "HIDDEN_FINE": 10,
       "DIM": 36,
-      "HIDDEN": 2,
-      "CONTORNO": 8
+      "CONTORNO": 16,
+      "HIDDEN": 3
     },
     "CIRCLE": {
       "CUTOUT": 2,

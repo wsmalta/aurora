@@ -216,10 +216,14 @@ def generate_satellite_orthographic(spec=None, sat_driver_key="BOMBER6-100-4") -
         stroke_dasharray="4,2",
     )
 
-    front.dim_h(p, s.width + p, s.height + p, f"{s.width:.0f}", offset=16)
+    front.dim_h(p, s.width + p, s.height + p, f"{s.width:.0f}", offset=26)
     front.dim_v(p, p, s.height + p, f"{s.height:.0f}", offset=16)
     front.dim_v(s.width + p + 22, p, s.tweeter_center_y + p, f"Y tweeter {s.tweeter_center_y:.0f}", offset=14)
     front.dim_v(s.width + p + 22, s.tweeter_center_y + p, s.woofer_center_y + p, f"Y woofer {s.woofer_center_y:.0f}", offset=14)
+    front.leader(cx + p, s.tweeter_center_y + p, f'Furo tweeter \u00d8{s.tweeter_cutout:.0f}')
+    front.leader(cx + p + 18, s.tweeter_center_y + p - 10, f'Rebaixo \u00d8{s.tweeter_recess_diameter:.0f} ({s.tweeter_recess_depth:.0f} mm)', direction="right")
+    front.leader(cx + p, s.woofer_center_y + p, f'Furo woofer \u00d8{s.woofer_cutout:.0f}')
+    front.leader(cx + p + 18, s.woofer_center_y + p - 10, f'Rebaixo \u00d8{s.woofer_recess_diameter:.0f} ({s.woofer_recess_depth:.0f} mm)', direction="right")
     if s.corner_radius > 0:
         front.dim_r(p + 2, p + s.corner_radius + 2, s.corner_radius, f"R{s.corner_radius:.0f}")
     front.note(
@@ -239,7 +243,7 @@ def generate_satellite_orthographic(spec=None, sat_driver_key="BOMBER6-100-4") -
     # Corte B-B: linha horizontal no 1/3 inferior (atravessa a travessa inferior)
     bb_y = s.height - int(s.internal_height / 3)
     front.cutting_plane_line(p, bb_y + p, s.width + p, bb_y + p, "B", "B")
-    front.note(5, s.height + p + 34, "Corte A-A / B-B: ver SAT-003", font_size=FONTS.note, fill="#666")
+    front.note(5, s.height + p + 34, "Cortes A-A, B-B e C-C: ver SAT-003", font_size=FONTS.note, fill="#666")
     front.note(5, s.height + p + 52, "Usinagem frente: ver SAT-004", font_size=FONTS.note, fill="#666")
     front.note(5, s.height + p + 70, "Travessa: ver SAT-005", font_size=FONTS.note, fill="#666")
     front.note(5, s.height + p + 88, f"MDF {s.panel:.0f} mm | frente dupla {s.front:.0f} mm | raio {s.corner_radius:.0f} mm", font_size=FONTS.note, fill="#666")
@@ -248,14 +252,23 @@ def generate_satellite_orthographic(spec=None, sat_driver_key="BOMBER6-100-4") -
     top.rect(p, p, s.depth, s.width, fill="#fafafa", stroke="#000", stroke_width=1.0)
     top.centerline(s.depth / 2 + p, p, s.depth / 2 + p, s.width + p)
     top.dim_h(p, s.depth + p, s.width + p, f"{s.depth:.0f}", offset=14)
-    top.note(p + 2, p - 4, "Frente", font_size=FONTS.note, fill="#666", font_style="italic")
+    # Corte C-C: plano frontal paralelo à frente, na espessura da frente (plano dos transdutores)
+    top.cutting_plane_line(p + s.front, p, p + s.front, s.width + p, "C", "C", arrow_side_a="right", arrow_side_b="right")
+    top.note(p + s.front + 8, p - 4, "Frente", font_size=FONTS.note, fill="#666", font_style="italic")
 
     side = OrthoView("Vista Lateral Esquerda", s.depth + 40, s.height + 40)
     side.rect(p, p, s.depth, s.height, fill="#fafafa", stroke="#000", stroke_width=1.0)
     side.centerline(s.depth / 2 + p, p, s.depth / 2 + p, s.height + p)
     side.dim_v(p, p, s.height + p, f"{s.height:.0f}", offset=14)
 
-    return {"front": front, "top": top, "side": side}
+    rear = OrthoView("Vista Traseira", s.width + 40, s.height + 40)
+    rear.rect(p, p, s.width, s.height, rx=s.corner_radius, fill="#fafafa", stroke="#000", stroke_width=1.0)
+    rear.centerline(s.width / 2 + p, p, s.width / 2 + p, s.height + p)
+    thd = s.terminal_hole_diameter / 2
+    rear.circle(s.width / 2 + p, p + s.height - 70, thd, fill="#fff", stroke="#000", stroke_width=0.4)
+    rear.note(s.width / 2 + p, p + s.height - 70 - thd - 10, f"Borne \u00d8{s.terminal_hole_diameter:.0f}", text_anchor="middle")
+
+    return {"front": front, "top": top, "side": side, "rear": rear}
 
 
 def generate_subwoofer_orthographic(spec=None) -> dict[str, OrthoView]:
@@ -301,6 +314,10 @@ def generate_subwoofer_orthographic(spec=None) -> dict[str, OrthoView]:
     front.dim_v(s.width + p + 22, p, cy, f"Y {s.driver_center_y:.0f}", offset=14)
     front.note(lx, cy - s.driver_cutout / 2 - 14, 'Sub A 10"', text_anchor="middle")
     front.note(rx, cy - s.driver_cutout / 2 - 14, 'Sub B 10"', text_anchor="middle")
+    front.leader(lx, cy - 14, f'Furo \u00d8{s.driver_cutout:.0f}')
+    front.leader(rx, cy - 14, f'Furo \u00d8{s.driver_cutout:.0f}')
+    front.leader(lx + 22, cy - 26, f'Rebaixo \u00d8{s.driver_recess_diameter:.0f} x {s.driver_recess_depth:.0f} mm', direction="right")
+    front.leader(rx + 22, cy - 26, f'Rebaixo \u00d8{s.driver_recess_diameter:.0f} x {s.driver_recess_depth:.0f} mm', direction="right")
     front.dim_r(p + 3, p + 5, s.corner_radius, f"R{s.corner_radius:.0f}")
     front.note(
         s.width / 2 + p,
@@ -314,7 +331,7 @@ def generate_subwoofer_orthographic(spec=None) -> dict[str, OrthoView]:
     front.cutting_plane_line(s.driver_left_x + p, p, s.driver_left_x + p, s.height + p, "A", "A", arrow_side_a="right", arrow_side_b="right")
     # Corte B-B: linha horizontal no centro dos drivers
     front.cutting_plane_line(p, cy, s.width + p, cy, "B", "B")
-    front.note(5, s.height + p + 112, "Corte A-A / B-B: ver SUB-003", font_size=FONTS.note, fill="#666")
+    front.note(5, s.height + p + 112, "Cortes A-A, B-B e C-C: ver SUB-003", font_size=FONTS.note, fill="#666")
     front.note(5, s.height + p + 130, "Usinagem frente: ver SUB-004", font_size=FONTS.note, fill="#666")
     front.note(5, s.height + p + 148, "Travessas: ver SUB-005", font_size=FONTS.note, fill="#666")
     front.note(5, s.height + p + 166, f"MDF {s.panel:.0f} mm | frente dupla {s.front:.0f} mm | divisória {s.divider:.0f} mm", font_size=FONTS.note, fill="#666")
@@ -342,6 +359,8 @@ def generate_subwoofer_orthographic(spec=None) -> dict[str, OrthoView]:
     )
     top.dim_h(p, s.depth + p, s.width + p, f"{s.depth:.0f}", offset=18)
     top.note(p + 2, p - 4, "Frente", font_size=FONTS.note, fill="#666", font_style="italic")
+    # Corte C-C: plano frontal paralelo à frente, na espessura da frente (plano dos transdutores)
+    top.cutting_plane_line(p + s.front, p, p + s.front, s.width + p, "C", "C", arrow_side_a="right", arrow_side_b="right")
 
     side = OrthoView("Vista Lateral Direita", s.depth + 40, s.height + 40)
     side.rect(p, p, s.depth, s.height, fill="#fafafa", stroke="#000", stroke_width=1.0)
@@ -369,13 +388,19 @@ def generate_subwoofer_orthographic(spec=None) -> dict[str, OrthoView]:
     rear = OrthoView("Vista Traseira", s.width + 40, s.height + 40)
     rear.rect(p, p, s.width, s.height, rx=s.corner_radius, fill="#fafafa", stroke="#000", stroke_width=1.0)
     rear.centerline(s.width / 2 + p, p, s.width / 2 + p, s.height + p)
-    bx1 = p + s.chamber_width / 2
-    bx2 = p + s.width - s.chamber_width / 2
+    thd = s.terminal_hole_diameter / 2
     by = p + s.height - 70
-    rear.circle(bx1, by, 5, fill="#fff", stroke="#000", stroke_width=0.4)
-    rear.circle(bx2, by, 5, fill="#fff", stroke="#000", stroke_width=0.4)
-    rear.note(bx1, by - 10, "Borne A", text_anchor="middle")
-    rear.note(bx2, by - 10, "Borne B", text_anchor="middle")
+    if s.num_drivers == 1:
+        bx = p + s.width / 2
+        rear.circle(bx, by, thd, fill="#fff", stroke="#000", stroke_width=0.4)
+        rear.note(bx, by - thd - 10, f"Borne \u00d8{s.terminal_hole_diameter:.0f}", text_anchor="middle")
+    else:
+        bx1 = p + s.chamber_width / 2
+        bx2 = p + s.width - s.chamber_width / 2
+        rear.circle(bx1, by, thd, fill="#fff", stroke="#000", stroke_width=0.4)
+        rear.circle(bx2, by, thd, fill="#fff", stroke="#000", stroke_width=0.4)
+        rear.note(bx1, by - thd - 10, f"Borne A \u00d8{s.terminal_hole_diameter:.0f}", text_anchor="middle")
+        rear.note(bx2, by - thd - 10, f"Borne B \u00d8{s.terminal_hole_diameter:.0f}", text_anchor="middle")
 
     return {"front": front, "top": top, "side": side, "rear": rear}
 
@@ -401,7 +426,13 @@ def generate_center_orthographic(spec=None, center_driver_key="BOMBER6-100-4") -
     front.circle(s.tweeter_center_x + p, s.transducer_center_y + p, s.tweeter_recess_diameter / 2, fill="none", stroke="#666", stroke_width=0.3, stroke_dasharray="4,2")
     front.note(s.tweeter_center_x + p, s.transducer_center_y + p - s.tweeter_cutout / 2 - 10, 'Tweeter 1"', text_anchor="middle")
 
-    front.dim_h(p, s.width + p, s.height + p, f"{s.width:.0f}", offset=16)
+    for x in s.woofer_center_xs:
+        front.leader(x + p, s.transducer_center_y + p - 12, f'Furo woofer \u00d8{s.woofer_cutout:.0f}')
+        front.leader(x + p + 18, s.transducer_center_y + p - 22, f'Rebaixo \u00d8{s.woofer_recess_diameter:.0f} ({s.woofer_recess_depth:.0f} mm)', direction="right")
+    front.leader(s.tweeter_center_x + p, s.transducer_center_y + p - 12, f'Furo tweeter \u00d8{s.tweeter_cutout:.0f}')
+    front.leader(s.tweeter_center_x + p + 18, s.transducer_center_y + p - 22, f'Rebaixo \u00d8{s.tweeter_recess_diameter:.0f} ({s.tweeter_recess_depth:.0f} mm)', direction="right")
+
+    front.dim_h(p, s.width + p, s.height + p, f"{s.width:.0f}", offset=26)
     front.dim_v(p, p, s.height + p, f"{s.height:.0f}", offset=16)
     front.dim_h(p, s.woofer_center_x + p, s.height + p + 14, f"Woofer X {s.woofer_center_x:.0f}", offset=14)
     front.dim_h(s.woofer_center_x + p, s.tweeter_center_x + p, s.height + p + 26, f"CC {s.tweeter_center_x - s.woofer_center_x:.0f}", offset=14)
@@ -412,18 +443,27 @@ def generate_center_orthographic(spec=None, center_driver_key="BOMBER6-100-4") -
     # Cutting planes
     front.cutting_plane_line(s.width / 2 + p, p, s.width / 2 + p, s.height + p, "A", "A", arrow_side_a="right", arrow_side_b="right")
     front.cutting_plane_line(p, s.transducer_center_y + p, s.width + p, s.transducer_center_y + p, "B", "B")
-    front.note(5, s.height + p + 34, "Corte A-A / B-B: ver CEN-003", font_size=FONTS.note, fill="#666")
+    front.note(5, s.height + p + 34, "Cortes A-A, B-B e C-C: ver CEN-003", font_size=FONTS.note, fill="#666")
     front.note(5, s.height + p + 52, "Usinagem frente: ver CEN-004", font_size=FONTS.note, fill="#666")
 
     top = OrthoView("Vista Superior", s.depth + 40, s.width + 40)
     top.rect(p, p, s.depth, s.width, fill="#fafafa", stroke="#000", stroke_width=1.0)
     top.centerline(s.depth / 2 + p, p, s.depth / 2 + p, s.width + p)
     top.dim_h(p, s.depth + p, s.width + p, f"{s.depth:.0f}", offset=14)
-    top.note(p + 2, p - 4, "Frente", font_size=FONTS.note, fill="#666", font_style="italic")
+    # Corte C-C: plano frontal paralelo à frente, na espessura da frente (plano dos transdutores)
+    top.cutting_plane_line(p + s.front, p, p + s.front, s.width + p, "C", "C", arrow_side_a="right", arrow_side_b="right")
+    top.note(p + s.front + 8, p - 4, "Frente", font_size=FONTS.note, fill="#666", font_style="italic")
 
     side = OrthoView("Vista Lateral Esquerda", s.depth + 40, s.height + 40)
     side.rect(p, p, s.depth, s.height, fill="#fafafa", stroke="#000", stroke_width=1.0)
     side.centerline(s.depth / 2 + p, p, s.depth / 2 + p, s.height + p)
     side.dim_v(p, p, s.height + p, f"{s.height:.0f}", offset=14)
 
-    return {"front": front, "top": top, "side": side}
+    rear = OrthoView("Vista Traseira", s.width + 40, s.height + 40)
+    rear.rect(p, p, s.width, s.height, rx=s.corner_radius, fill="#fafafa", stroke="#000", stroke_width=1.0)
+    rear.centerline(s.width / 2 + p, p, s.width / 2 + p, s.height + p)
+    thd = s.terminal_hole_diameter / 2
+    rear.circle(s.width / 2 + p, p + s.height - 70, thd, fill="#fff", stroke="#000", stroke_width=0.4)
+    rear.note(s.width / 2 + p, p + s.height - 70 - thd - 10, f"Borne \u00d8{s.terminal_hole_diameter:.0f}", text_anchor="middle")
+
+    return {"front": front, "top": top, "side": side, "rear": rear}

@@ -21,7 +21,7 @@ def _hr(view: OrthoView, x1: float, x2: float, y: float) -> None:
 
 def _section(view: OrthoView, title: str, x: float, y: float, w: float = 380) -> float:
     """Draw a blue section banner at y (top-edge) and return the next y below it."""
-    view.rect(x, y, w, 9, fill="#1a5276", stroke="none", rx=2)
+    view.rect(x, y, w, 9, fill="#34495e", stroke="none", rx=2)
     view.text(
         x + 4,
         y + 7,
@@ -43,7 +43,7 @@ def _table_header(
     w: float = 380,
     rh: float = 9,
 ) -> float:
-    view.rect(x, y, w, rh, fill="#1a5276", stroke="none", rx=1)
+    view.rect(x, y, w, rh, fill="#34495e", stroke="none", rx=1)
     return _row(view, cols, x, y, col_widths, True, rh=rh)
 
 
@@ -101,7 +101,7 @@ def generate_gen001(sat_spec=None, sub_spec=None, sat_driver_key="BOMBER6-100-4"
         "MATRIZ MESTRA DE DIMENSOES — GEN-001",
         font_size=FONTS.gen_title,
         font_weight="bold",
-        fill="#1a5276",
+        fill="#34495e",
         text_anchor="middle",
         font_family="Courier New",
     )
@@ -187,7 +187,7 @@ def generate_gen002(sat_spec=None) -> OrthoView:
         "ESPECIFICACAO GERAL DE FABRICACAO — GEN-002",
         font_size=FONTS.gen_title,
         font_weight="bold",
-        fill="#1a5276",
+        fill="#34495e",
         text_anchor="middle",
         font_family="Courier New",
     )
@@ -279,7 +279,7 @@ def generate_gen003(sat_spec=None, sub_spec=None, sat_driver_key="BOMBER6-100-4"
         "LISTA GERAL DE MATERIAIS — GEN-003",
         font_size=FONTS.gen_title,
         font_weight="bold",
-        fill="#1a5276",
+        fill="#34495e",
         text_anchor="middle",
         font_family="Courier New",
     )
@@ -291,14 +291,14 @@ def generate_gen003(sat_spec=None, sub_spec=None, sat_driver_key="BOMBER6-100-4"
     for row in [
         ["Frente ext SAT", f"{ss.width:.0f}x{ss.height:.0f}x{bp}", "2", "MDF Ultra", "Rebaixos"],
         ["Frente int SAT", f"{ss.width:.0f}x{ss.height:.0f}x{bp}", "2", "MDF Ultra", "Furos+chanfro"],
-        ["Fundo SAT", f"{ss.internal_width:.0f}x{ss.internal_height:.0f}x{bp}", "2", "MDF Ultra", "Furo borne"],
+        ["Fundo SAT", f"{ss.internal_width:.0f}x{ss.internal_height:.0f}x{bp}", "2", "MDF Ultra", f"Furo borne Ø{ss.terminal_hole_diameter:.0f}mm"],
         ["Lateral SAT", f"{ss.height:.0f}x{ss.depth:.0f}x{bp}", "4", "MDF Ultra", "Estrutural"],
         ["Topo SAT", f"{ss.internal_width:.0f}x{ss.depth:.0f}x{bp}", "2", "MDF Ultra", "Entre laterais"],
         ["Base SAT", f"{ss.internal_width:.0f}x{ss.depth:.0f}x{bp}", "2", "MDF Ultra", "Entre laterais"],
         ["Travessa SAT", f"{ss.brace_width:.0f}x{ss.brace_height:.0f}x{bp}", f"{ss.brace_quantity or 0}", "MDF Ultra", f"{ss.brace_type}"] if ss.brace_type != "none" and (ss.brace_quantity or 0) > 0 else ["Travessa SAT", "-", "0", "MDF Ultra", "Sem travessa"],
         ["Frente ext SUB", f"{sw.width:.0f}x{sw.height:.0f}x{sp}", "1", "MDF Ultra", "Rebaixos"],
         ["Frente int SUB", f"{sw.width:.0f}x{sw.height:.0f}x{sp}", "1", "MDF Ultra", "Furos+chanfro"],
-        ["Fundo SUB", f"{sw.internal_width:.0f}x{sw.internal_height:.0f}x{sp}", "1", "MDF Ultra", "2 furos borne"],
+        ["Fundo SUB", f"{sw.internal_width:.0f}x{sw.internal_height:.0f}x{sp}", "1", "MDF Ultra", f"{sw.num_drivers} furos borne Ø{sw.terminal_hole_diameter:.0f}mm"],
         ["Lateral SUB", f"{sw.height:.0f}x{sw.depth:.0f}x{sp}", "2", "MDF Ultra", "Estrutural"],
         ["Topo SUB", f"{sw.internal_width:.0f}x{sw.depth:.0f}x{sp}", "1", "MDF Ultra", "Entre laterais"],
         ["Base SUB", f"{sw.internal_width:.0f}x{sw.depth:.0f}x{sp}", "1", "MDF Ultra", "Entre laterais"],
@@ -351,7 +351,7 @@ def generate_gen004() -> OrthoView:
         "INDICE E CONTROLE DE REVISOES — GEN-004",
         font_size=FONTS.gen_title,
         font_weight="bold",
-        fill="#1a5276",
+        fill="#34495e",
         text_anchor="middle",
         font_family="Courier New",
     )
@@ -366,7 +366,7 @@ def generate_gen004() -> OrthoView:
         ("GEN-004", "Indice e Controle de Revisoes", "A", date.today().strftime("%d/%m/%Y")),
         ("SAT-001", "Capa", "A", date.today().strftime("%d/%m/%Y")),
         ("SAT-002", "Vistas ortograficas", "A", date.today().strftime("%d/%m/%Y")),
-        ("SAT-003", "Cortes A-A e B-B", "A", date.today().strftime("%d/%m/%Y")),
+        ("SAT-003", "Cortes A-A, B-B e C-C", "A", date.today().strftime("%d/%m/%Y")),
         ("SAT-004", "Painel frontal (usinagem)", "A", date.today().strftime("%d/%m/%Y")),
         ("SAT-005", "Travamento estrutural", "A", date.today().strftime("%d/%m/%Y")),
         ("SAT-006", "Vista explodida", "A", date.today().strftime("%d/%m/%Y")),
@@ -377,7 +377,7 @@ def generate_gen004() -> OrthoView:
         ("SAT-011", "Relatorio tecnico", "A", date.today().strftime("%d/%m/%Y")),
         ("SUB-001", "Especificacao geral", "A", date.today().strftime("%d/%m/%Y")),
         ("SUB-002", "Vistas ortograficas", "A", date.today().strftime("%d/%m/%Y")),
-        ("SUB-003", "Cortes A-A e B-B", "A", date.today().strftime("%d/%m/%Y")),
+        ("SUB-003", "Cortes A-A, B-B e C-C", "A", date.today().strftime("%d/%m/%Y")),
         ("SUB-004", "Painel frontal (usinagem)", "A", date.today().strftime("%d/%m/%Y")),
         ("SUB-005", "Travamento estrutural", "A", date.today().strftime("%d/%m/%Y")),
         ("SUB-006", "Vista explodida", "A", date.today().strftime("%d/%m/%Y")),

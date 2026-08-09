@@ -308,7 +308,7 @@ def build_dossier(profile: ProjectProfile | str | None = None) -> ConsolidatedDo
         ("Lista de Peças (BOM) & Ferragens", bool(bom_parts)),
         ("Plano de Corte Otimizado (Nesting)", cut_plan is not None),
         ("Vistas Ortográficas", True),
-        ("Cortes A-A e B-B", True),
+        ("Cortes A-A, B-B e C-C", True),
         ("Vista Explodida & Balões", True),
         ("Painel Frontal & Usinagem", True),
         ("Travamento Estrutural", True),
@@ -830,4 +830,104 @@ def dossier_to_pdf(d: ConsolidatedDossier, filepath: str | Path) -> None:
         c.line(mx + 5, y - 4, mx + cw - 5, y - 4)
         y -= 20
 
+    y -= 10
+    c.setFont("Helvetica-Bold", 11)
+    c.setFillColor(HexColor("#1a1a2e"))
+    c.drawString(mx + 5, y, "Anexo: Desenhos Técnicos em Formato A4")
+    y -= 16
+    c.setFont("Helvetica", 9)
+    c.setFillColor(HexColor("#444444"))
+    c.drawString(mx + 5, y, "Os desenhos técnicos detalhados (Vistas, Cortes A-A/B-B/C-C, Explodida, Painel Frontal,")
+    y -= 12
+    c.drawString(mx + 5, y, "Travamento e Manual) estão disponíveis na pasta de saída com enquadramento otimizado A4.")
+    y -= 14
+
     c.save()
+    _append_drawing_pdfs(filepath, d.profile_name)
+
+
+def _append_drawing_pdfs(dossier_pdf_path: str | Path, profile_name: str) -> None:
+    try:
+        from pypdf import PdfWriter, PdfReader
+        import glob
+        import subprocess
+        import sys
+        from pathlib import Path
+        from config.profile import load_profile, profile_path
+        from config.builders import resolve_topology
+
+        out_root = Path("output")
+        out_root.mkdir(parents=True, exist_ok=True)
+
+        pdf_files = sorted(glob.glob(str(out_root / "**" / "*.pdf"), recursive=True))
+        dossier_abs = Path(dossier_pdf_path).resolve()
+        other_pdfs = [p for p in pdf_files if Path(p).resolve() != dossier_abs]
+
+        # If drawing PDFs don't exist yet, auto-generate them
+        if not other_pdfs:
+            try:
+                cmd = [sys.executable, "aurora.py", "all"]
+                if profile_name:
+                    cmd += ["--profile", profile_name]
+                subprocess.run(cmd, capture_output=True, timeout=120, cwd=Path(__file__).parent.parent)
+                pdf_files = sorted(glob.glob(str(out_root / "**" / "*.pdf"), recursive=True))
+            except Exception:
+                pass
+
+        # Determine active cabinet prefixes from profile topology (e.g. 'sat', 'sub' for 2.1)
+        active_prefixes = {"sistema"}
+        try:
+            profile = load_profile(profile_path(profile_name or "default"))
+            _, positions = resolve_topology(profile)
+            for pos in positions:
+                ct = pos.cab_type.lower()
+                if "sat" in ct:
+                    active_prefixes.add("sat")
+                elif "sub" in ct:
+                    active_prefixes.add("sub")
+                elif "cen" in ct or "center" in ct:
+                    active_prefixes.add("cen")
+                elif "atm" in ct or "atmos" in ct:
+                    active_prefixes.add("atm")
+        except Exception:
+            active_prefixes.update({"sat", "sub"})
+
+        drawing_pdfs = []
+        for p in pdf_files:
+            p_path = Path(p).resolve()
+            if p_path == dossier_abs:
+                continue
+            name_lower = p_path.name.lower()
+
+            # Must match active topology prefix (e.g. sat-, sub-, sistema-)
+            matches_active = any(name_lower.startswith(pref) for pref in active_prefixes) or name_lower.startswith("sistema-")
+            
+            # Must be a visual technical drawing prancha (exclude text reports, BOM, manual, cover)
+            is_drawing_prancha = any(k in name_lower for k in [
+                "vistas_ortograficas", "cortes", "corte_aa", "corte_bb", "corte_cc",
+                "vista_explodida", "painel_frontal", "travamento_estrutural", "planta_de_corte_visual"
+            ])
+
+            if matches_active and is_drawing_prancha:
+                drawing_pdfs.append(str(p_path))
+
+        if not drawing_pdfs:
+            return
+
+        writer = PdfWriter()
+        reader_main = PdfReader(str(dossier_pdf_path))
+        for page in reader_main.pages:
+            writer.add_page(page)
+
+        for pdf_p in drawing_pdfs:
+            try:
+                reader_sub = PdfReader(pdf_p)
+                for page in reader_sub.pages:
+                    writer.add_page(page)
+            except Exception:
+                pass
+
+        with open(str(dossier_pdf_path), "wb") as f:
+            writer.write(f)
+    except Exception:
+        pass

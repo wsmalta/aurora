@@ -92,7 +92,8 @@
     "brace_frame": 22,
     "brace_quantity": 2,
     "brace_type": "horizontal",
-    "brace_anchor_from_top": false
+    "brace_anchor_from_top": false,
+    "terminal_hole_diameter": 47.0
   },
   "subwoofer": {
     "width": 620,
@@ -120,7 +121,8 @@
     "brace_magnet_clearance": 25,
     "brace_min_border": 50,
     "brace_default_magnet_diameter": 134,
-    "num_chambers": 2
+    "num_chambers": 2,
+    "terminal_hole_diameter": 47.0
   },
   "center": {
     "layout": "side_by_side",
@@ -147,7 +149,8 @@
     "transducer_center_y": 105,
     "corner_radius": 8,
     "brace_type": "none",
-    "brace_quantity": 0
+    "brace_quantity": 0,
+    "terminal_hole_diameter": 47.0
   },
   "atmos": {
     "width": 200,
@@ -178,7 +181,8 @@
     "brace_frame": 22,
     "brace_quantity": 0,
     "brace_type": "none",
-    "brace_anchor_from_top": false
+    "brace_anchor_from_top": false,
+    "terminal_hole_diameter": 47.0
   },
   "material": {
     "name": "MDF Ultra Premium",
@@ -202,7 +206,9 @@
       "brace_type": "horizontal",
       "brace_quantity": 2,
       "manufacturer_volume_l": 0.0,
-      "brace_auto": false
+      "brace_auto": false,
+      "terminal_hole_diameter": 47.0,
+      "tweeter_cutout": 48.5
     },
     "subwoofer": {
       "custom_dimensions": false,
@@ -219,7 +225,8 @@
       "brace_quantity": 2,
       "sub_mode": "Dual 10\" (Duas Câmaras / 2 Drivers)",
       "manufacturer_volume_l": 0.0,
-      "brace_auto": false
+      "brace_auto": false,
+      "terminal_hole_diameter": 47.0
     },
     "center": {
       "custom_dimensions": false,
@@ -231,7 +238,9 @@
       "density": 760,
       "lining_material": "Manta de Poliéster 40 mm",
       "lining_enabled": true,
-      "enclosure_type": "Selada (Closed)"
+      "enclosure_type": "Selada (Closed)",
+      "terminal_hole_diameter": 47.0,
+      "tweeter_cutout": null
     }
   },
   "cutplan_style": {
@@ -334,10 +343,6 @@
         "x": 108.52916878441106,
         "y": 138.5916370182453
       },
-      "dimension_108.0_489.0_200": {
-        "x": 108.26458439220552,
-        "y": 494.82085662852154
-      },
       "dimension_-16.0_246.0_470": {
         "x": 5.166751376441944,
         "y": 246.52916878441104
@@ -361,6 +366,10 @@
       "view_label_330.0_-14.0_VistaTras": {
         "x": 317.7203922102747,
         "y": -5.813594806849836
+      },
+      "dimension_-18.0_246.0_470": {
+        "x": 4.225063267047968,
+        "y": 245.47083182697506
       }
     }
   },
@@ -382,7 +391,7 @@
     "columns": 2,
     "min_width": 100,
     "title_y": 18,
-    "view_label_y": -14,
+    "view_label_y": -30,
     "font_size_title": 11.75,
     "font_size_view_label": 9.0,
     "font_size_info": 7.0,
@@ -393,14 +402,6 @@
         "y": 9.53332085117669,
         "font_size": 11.75
       },
-      "section_label_aa_147.5_-14.0_CorteAA": {
-        "x": 139.82704528516217,
-        "y": 0.02298620297947984
-      },
-      "section_label_bb_137.5_-14.0_CorteBB": {
-        "x": 139.08750787203542,
-        "y": -1.2999370237166978
-      },
       "title_345.0_18.0_PREVIEW": {
         "x": 345.26458464533926,
         "y": 17.206246063982295
@@ -408,10 +409,6 @@
       "info_66.0_148.0_WooferT": {
         "x": 94.04597240595896,
         "y": 149.05833858135694
-      },
-      "info_112.0_113.0_Montadosn": {
-        "x": 101.41661418643058,
-        "y": 117.49793897076701
       },
       "info_61.0_273.0_Woofer6": {
         "x": 120.26696055598875,
@@ -436,10 +433,6 @@
       "info_204.0_82.0_T1acima": {
         "x": 204.26458413716244,
         "y": 89.93752411487344
-      },
-      "info_331.0_223.0_Bornepai": {
-        "x": 327.2958220797257,
-        "y": 220.08957449121309
       },
       "dimension_347.0_223.0_384mmuti": {
         "x": 332.97704073039023,
@@ -480,6 +473,22 @@
       "dimension_336.0_172.0_Ydivisori": {
         "x": 312.981180066867,
         "y": 186.55212754393466
+      },
+      "info_136.5_185.0_Travessai": {
+        "x": 133.32498603934448,
+        "y": 177.06246509836117
+      },
+      "info_136.5_329.0_Travessas": {
+        "x": 135.9708310065574,
+        "y": 320.2687116081973
+      },
+      "info_211.0_245.0_Bornepai": {
+        "x": 211.5291689934426,
+        "y": 238.38538758196765
+      },
+      "info_127.5_500.0_P08Base": {
+        "x": 129.61667597377036,
+        "y": 497.08957053606576
       }
     }
   },
@@ -592,16 +601,12 @@
         "y": 108.93725064494134
       },
       "info_122.0_238.0_Furowoofe": {
-        "x": 113.934591917261,
-        "y": 244.4523264661912
+        "x": 112.34707766336709,
+        "y": 242.33564079433265
       },
       "info_207.2_238.0_PCD1588": {
         "x": 212.44251525378033,
         "y": 241.62943363723255
-      },
-      "info_174.0_98.0_PCD924x": {
-        "x": 165.33163173408678,
-        "y": 101.97300212187689
       },
       "info_140.0_88.0_RebaixoØ1": {
         "x": 128.44217564544905,
@@ -612,8 +617,8 @@
         "y": 243.41773016619575
       },
       "info_140.0_228.0_RebaixoØ1": {
-        "x": 128.8033576565288,
-        "y": 221.13754178948537
+        "x": 127.74501482059951,
+        "y": 221.40212749846768
       },
       "info_12.0_233.0_8xM545": {
         "x": 15.611820110797169,
@@ -695,10 +700,6 @@
         "x": 132.76143021868307,
         "y": 222.80653575546708
       },
-      "info_100.5_212.0_Travessah": {
-        "x": 109.77516118787138,
-        "y": 212.40326787773353
-      },
       "info_100.5_5.0_FiguraA": {
         "x": 96.46732122266462,
         "y": 16.69476845427261
@@ -774,10 +775,6 @@
         "x": 42.473981264390986,
         "y": 100.93462327387711
       },
-      "dimension_276.0_269.0_Janelaab": {
-        "x": 191.0121609743796,
-        "y": 410.1405183818339
-      },
       "dimension_-18.0_269.0_384": {
         "x": 1.7293197738047335,
         "y": 271.27645997390056
@@ -830,10 +827,6 @@
         "x": 102.01764583925633,
         "y": 183.20588540185918
       },
-      "info_100.5_218.0_Travessah": {
-        "x": 108.08822919628167,
-        "y": 216.48235416074365
-      },
       "info_100.5_228.0_2unidade": {
         "x": 123.26468758884502,
         "y": 230.2764687588845
@@ -861,6 +854,10 @@
       "info_100.5_432.0_Wooferab": {
         "x": 123.26468758884502,
         "y": 433.5176458392563
+      },
+      "dimension_-18.0_119.0_164": {
+        "x": 2.5601127141226137,
+        "y": 110.8616220506598
       }
     }
   },
@@ -966,7 +963,7 @@
     "directory": "output"
   },
   "created": "2026-07-24",
-  "modified": "2026-08-06",
+  "modified": "2026-08-07",
   "version": 1,
   "_schema": 2
 }

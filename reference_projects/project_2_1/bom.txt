@@ -4,7 +4,7 @@ ID   Código   Peça                   Qtde   Dimensões (mm)            Obs
 -------------------------------------------------------------------------------------
 (4)  SAT-P01  Frente externa         1      200 x 470 x 18            Rebaixos dos transdutores     
 (4)  SAT-P02  Frente interna         1      200 x 470 x 18            Furos passantes + chanfros    
-(9)  SAT-P03  Fundo                  1      164 x 434 x 18            Furo do borne                 
+(9)  SAT-P03  Fundo                  1      164 x 434 x 18            Furo do borne Ø47mm           
 (5)  SAT-P04  Lateral esquerda       1      470 x 199 x 18            Painel estrutural             
 (6)  SAT-P05  Lateral direita        1      470 x 199 x 18            Painel estrutural             
 (1)  SAT-P06  Topo                   1      164 x 199 x 18            Entre laterais                

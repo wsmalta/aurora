@@ -1,10 +1,11 @@
 """Estratégia de posicionamento da window brace do subwoofer no eixo de profundidade.
 
-Regressão: com 2 placas por câmara a antiga fórmula usava a origem errada
-(``inner_cx - inner_d/2`` em vez de ``inner_cx``), colocando a primeira placa
-DENTRO do painel frontal (cx negativo). Agora a posição é derivada de
-``brace_strategy`` (front/center/symmetric/custom) e toda placa deve ficar
-dentro da cavidade interna.
+Regressão: a fração é medida da FACE INTERNA FÍSICA do painel frontal
+(``inner_cx + inner_d/2``), não do centro da cavidade (``inner_cx``). Com a
+origem errada, frente dupla colocava a placa a 12,5% da profundidade em vez de
+37,5%, a estratégia "center" a encostava no painel e, com 2 placas por câmara,
+a segunda placa saía para fora da caixa. Toda placa deve ficar dentro da
+cavidade interna real ``[back_inner, front_inner]``.
 """
 from config.master_spec import SubwooferSpec
 from core.validation import validate_spec
@@ -27,17 +28,19 @@ def _make(**kw) -> SubwooferSpec:
 
 
 def _cavity(s):
-    front_inner = (s.panel - s.front) / 2
-    return front_inner, front_inner + s.internal_depth, s.internal_depth
+    inner_cx = (s.panel - s.front) / 2
+    front_inner = inner_cx + s.internal_depth / 2
+    back_inner = inner_cx - s.internal_depth / 2
+    return front_inner, back_inner, s.internal_depth
 
 
 def _fractions(s) -> list[float]:
-    """Frações (0-1 da frente) das placas da primeira câmara."""
+    """Frações (0-1 medidas da face interna do painel frontal) das placas da primeira câmara."""
     plates = subwoofer_braces(s, magnet_diameter=MAGNET)
     front_inner, _, inner_d = _cavity(s)
     chamber = s.driver_centers_x[0] - s.width / 2
     return sorted(
-        (p.cx - front_inner) / inner_d
+        (front_inner - p.cx) / inner_d
         for p in plates
         if abs(p.cy - chamber) < 1.0
     )
@@ -46,8 +49,8 @@ def _fractions(s) -> list[float]:
 def _assert_all_inside(s):
     front_inner, back_inner, _ = _cavity(s)
     for p in subwoofer_braces(s, magnet_diameter=MAGNET):
-        assert front_inner - 1e-6 <= p.cx - p.dx / 2, f"placa em cx={p.cx:.1f} antes da frente"
-        assert p.cx + p.dx / 2 <= back_inner + 1e-6, f"placa em cx={p.cx:.1f} depois do fundo"
+        assert p.cx + p.dx / 2 <= front_inner + 1e-6, f"placa em cx={p.cx:.1f} antes da frente"
+        assert p.cx - p.dx / 2 >= back_inner - 1e-6, f"placa em cx={p.cx:.1f} depois do fundo"
 
 
 def test_default_front_double_panel_moves_back_to_3_8():
@@ -121,3 +124,35 @@ def test_valid_configs_pass_validation():
         s = _make(**kw)
         errs = validate_spec(s)
         assert not any("cavidade" in e.message for e in errs), [str(e) for e in errs]
+
+
+def test_double_front_physically_at_37_5_percent():
+    """Frente dupla: a placa fica a 37,5% da profundidade MEDIDA da face interna
+    real do painel — distância frente = 0,375*inner_d - dx/2 ≈ 98,2 mm (não 26,8)."""
+    s = _make(brace_quantity=2)  # front == 2*panel == 36
+    plates = subwoofer_braces(s, magnet_diameter=MAGNET)
+    front_inner, back_inner, inner_d = _cavity(s)
+    p = plates[0]
+    front_gap = front_inner - (p.cx + p.dx / 2)
+    assert abs(front_gap - (0.375 * inner_d - p.dx / 2)) < 1e-6
+    assert front_gap > 90.0, front_gap  # longe do painel, não os antigos 26,8
+    _assert_all_inside(s)
+
+
+def test_center_strategy_centers_plate_in_physical_cavity():
+    """'center' coloca o centro da placa no meio da cavidade física real."""
+    s = _make(brace_quantity=2, brace_strategy="center")
+    front_inner, back_inner, inner_d = _cavity(s)
+    p = subwoofer_braces(s, magnet_diameter=MAGNET)[0]
+    assert abs(p.cx - (front_inner - inner_d / 2)) < 1e-6
+    _assert_all_inside(s)
+
+
+def test_two_plates_symmetric_inside_physical_cavity():
+    """2 placas por câmara em 1/3 e 2/3 permanecem dentro da cavidade física real —
+    o caso que a antiga origem (centro da cavidade) não conseguia satisfazer."""
+    s = _make(brace_quantity=4, brace_strategy="symmetric")
+    front_inner, back_inner, inner_d = _cavity(s)
+    for p in subwoofer_braces(s, magnet_diameter=MAGNET):
+        assert p.cx + p.dx / 2 <= front_inner + 1e-6, f"placa em cx={p.cx:.1f} antes da frente"
+        assert p.cx - p.dx / 2 >= back_inner - 1e-6, f"placa em cx={p.cx:.1f} depois do fundo"

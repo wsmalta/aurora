@@ -133,10 +133,11 @@ def _generate_cabinet_docs(cfg: CabinetGenConfig, *, override_cab=None, override
         return f"{pr}-{cd[doc_type]}"
 
     # BOM
-    log.info("[%s] Gerando lista de corte...", pr)
+    log.info("[%s] Gerando lista de corte (documento A4)...", pr)
     bom_txt = format_bom_text(cab)
     Path(_fp(f"{_code('bom')}_lista_de_corte.txt")).write_text(bom_txt, encoding="utf-8")
-    generate_cutlist_pdf(cab, _fp(f"{_code('bom')}_lista_de_corte.pdf"), pn)
+    from exporters.document_engine import build_bom_document, render_pdf
+    render_pdf(build_bom_document(pr, cab), _fp(f"{_code('bom')}_lista_de_corte.pdf"))
 
     # Ortho views  (SAT/CEN: fn(spec, *_driver_key=X); SUB: fn(spec))
     log.info("[%s] Gerando vistas ortográficas SVG/PDF...", pr)
@@ -154,12 +155,27 @@ def _generate_cabinet_docs(cfg: CabinetGenConfig, *, override_cab=None, override
     # Sections
     log.info("[%s] Gerando cortes SVG/PDF...", pr)
     sections = cfg.section_fn(spec, drv)
-    svg_sec = svg_from_section(sections, f"{_code('sections')} — CORTES A-A E B-B", style=p.section_style)
+    sec_names = [n.upper() for n in sections]
+    sec_names_joined = " E ".join(sec_names) if len(sec_names) <= 2 else ", ".join(sec_names[:-1]) + " E " + sec_names[-1]
+    sec_title = f"{_code('sections')} — CORTES {sec_names_joined}"
+    svg_sec = svg_from_section(sections, sec_title, style=p.section_style)
     write_svg(_fp(f"{_code('sections')}_cortes.svg"),
         wrap_for_prancha(svg_sec, code=_code("sections"), scale=sc["sections"], project_name=display_pn, style=p.section_style))
     generate_combined_views_pdf(sections, _fp(f"{_code('sections')}_cortes.pdf"),
-        code=_code("sections"), title=f"{_code('sections')} — CORTES A-A E B-B",
+        code=_code("sections"), title=sec_title,
         subtitle=display_sub, scale=sc["sections"])
+
+    # Cortes individuais (uma prancha por corte)
+    _cut_label = {"aa": "A-A", "bb": "B-B", "cc": "C-C"}
+    for sec_name, sec_view in sections.items():
+        cut_tag = _cut_label.get(sec_name, sec_name.upper())
+        one_title = f"{_code('sections')} — CORTE {cut_tag}"
+        svg_one = svg_from_section({sec_name: sec_view}, one_title, style=p.section_style)
+        write_svg(_fp(f"{_code('sections')}_corte_{sec_name}.svg"),
+            wrap_for_prancha(svg_one, code=_code("sections"), scale=sc["sections"], project_name=display_pn, style=p.section_style))
+        generate_document_pdf(sec_view, _fp(f"{_code('sections')}_corte_{sec_name}.pdf"),
+            code=_code("sections"), title=one_title,
+            subtitle=display_sub, scale=sc["sections"])
 
     # Exploded
     log.info("[%s] Gerando vista explodida SVG/PDF...", pr)
@@ -223,21 +239,20 @@ def _generate_cabinet_docs(cfg: CabinetGenConfig, *, override_cab=None, override
             subtitle=display_sub, scale=sc["brace"])
 
     # Assembly manual
-    log.info("[%s] Gerando manual de montagem...", pr)
+    log.info("[%s] Gerando manual de montagem (documento A4)...", pr)
     sv_assembly = cfg.assembly_fn(spec, cab.name)
     write_svg(_fp(f"{_code('assembly')}_manual_montagem.svg"),
         prancha_svg(sv_assembly, f"{_code('assembly')} — MANUAL DE MONTAGEM",
             _code("assembly"), "N/A", project_name=display_pn))
-    generate_document_pdf(sv_assembly, _fp(f"{_code('assembly')}_manual_montagem.pdf"),
-        code=_code("assembly"), title=f"{_code('assembly')} — MANUAL DE MONTAGEM",
-        subtitle=display_sub, scale="N/A")
+    from exporters.document_engine import build_manual_document, render_pdf
+    render_pdf(build_manual_document(pr, cab, spec), _fp(f"{_code('assembly')}_manual_montagem.pdf"))
 
     # Frequency response
-    log.info("[%s] Gerando resposta em frequência...", pr)
+    log.info("[%s] Gerando resposta em frequência (documento A4)...", pr)
     export_svg(DRIVERS[drv], vol, _fp(f"{_code('response')}_resposta_frequencia.svg"))
     export_csv(DRIVERS[drv], vol, _fp(f"{_code('response')}_resposta_frequencia.csv"))
-    generate_response_pdf(DRIVERS[drv], vol, _fp(f"{_code('response')}_resposta_frequencia.pdf"),
-        code=_code("response"), cabinet_name=DRIVERS[drv].name, project_name=pn)
+    from exporters.document_engine import build_response_document
+    render_pdf(build_response_document(pr, cab, spec, drv), _fp(f"{_code('response')}_resposta_frequencia.pdf"))
 
     # Cover
     log.info("[%s] Gerando capa SVG/PDF...", pr)
@@ -252,8 +267,9 @@ def _generate_cabinet_docs(cfg: CabinetGenConfig, *, override_cab=None, override
         subtitle=cover_sub, scale="N/A")
 
     # Technical report
-    log.info("[%s] Gerando relatório técnico PDF...", pr)
-    generate_report(cab, _fp(f"{_code('report')}_relatorio_tecnico.pdf"), drv, mat, fin, pn, ps)
+    log.info("[%s] Gerando relatório técnico (documento A4)...", pr)
+    from exporters.document_engine import build_report_document
+    render_pdf(build_report_document(pr, cab, spec, drv), _fp(f"{_code('report')}_relatorio_tecnico.pdf"))
 
     log.info("[%s] Documentos gerados em: %s", pr, base)
     log.info("      Peso estimado: %.1f kg", cab.estimate_weight_kg())
@@ -542,105 +558,58 @@ def show_info():
 
 
 def generate_general_docs() -> None:
-    """Generate GEN documents — general project documentation."""
+    """Generate GEN documents using document_engine (A4 standard document format)."""
     from config.profile import build_satellite_spec, build_subwoofer_spec
-    from exporters.svg import write_svg, prancha_svg
-    from exporters.pdf import generate_document_pdf
-    from drawings.general import (
-        generate_gen001,
-        generate_gen002,
-        generate_gen003,
-        generate_gen004,
+    from exporters.document_engine import (
+        build_gen001, build_gen002, build_gen003, build_gen004,
+        render_pdf
     )
 
     p = get_profile()
     sat_spec = build_satellite_spec(p)
     sub_spec = build_subwoofer_spec(p)
-    pn = p.project_name
 
     base = OUTPUT / "general"
     base.mkdir(parents=True, exist_ok=True)
 
-    generators = [
-        ("GEN-001", generate_gen001, "Matriz Mestra de Dimensoes", "N/A"),
-        ("GEN-002", generate_gen002, "Especificacao Geral de Fabricacao", "N/A"),
-        ("GEN-003", generate_gen003, "Lista Geral de Materiais (BOM)", "N/A"),
-        ("GEN-004", generate_gen004, "Indice e Controle de Revisoes", "N/A"),
-    ]
+    docs = {
+        "GEN-001": build_gen001(p, sat_spec, sub_spec),
+        "GEN-002": build_gen002(p, sat_spec),
+        "GEN-003": build_gen003(p, sat_spec, sub_spec),
+        "GEN-004": build_gen004(p),
+    }
 
-    for code, gen, title, scale in generators:
-        log.info("[GEN] Gerando %s...", code)
-        if code == "GEN-001":
-            view = gen(sat_spec=sat_spec, sub_spec=sub_spec, sat_driver_key=p.satellite_driver, sub_driver_key=p.subwoofer_driver)
-        elif code == "GEN-002":
-            view = gen(sat_spec=sat_spec)
-        elif code == "GEN-003":
-            view = gen(sat_spec=sat_spec, sub_spec=sub_spec, sat_driver_key=p.satellite_driver, sub_driver_key=p.subwoofer_driver)
-        else:
-            view = gen()
-        write_svg(
-            str(base / f"{code}.svg"),
-            prancha_svg(view, f"{code} — {title}", code, scale, project_name=pn),
-        )
-        generate_document_pdf(
-            view,
-            str(base / f"{code}.pdf"),
-            code=code,
-            title=f"{code} — {title}",
-            subtitle=f"{pn} — DOCUMENTACAO GERAL",
-            scale=scale,
-        )
+    for code, doc in docs.items():
+        log.info("[GEN] Gerando %s (A4 documento)...", code)
+        render_pdf(doc, base / f"{code}.pdf")
 
 
 def generate_memorial_docs() -> None:
-    """Generate Volume III — Memorial documents (MEM-001 to MEM-005)."""
+    """Generate Volume III — Memorial documents using document_engine (A4 standard document format)."""
     from config.profile import build_satellite_spec, build_subwoofer_spec
-    from exporters.svg import write_svg, prancha_svg
-    from exporters.pdf import generate_document_pdf
-    from drawings.memorial import (
-        generate_mem001,
-        generate_mem002,
-        generate_mem003,
-        generate_mem004,
-        generate_mem005,
+    from exporters.document_engine import (
+        build_mem001, build_mem002, build_mem003, build_mem004, build_mem005,
+        render_pdf
     )
 
     p = get_profile()
     sat_spec = build_satellite_spec(p)
     sub_spec = build_subwoofer_spec(p)
-    pn = p.project_name
-    fin = p.finish if p.finish else "PU Preto Acetinado"
-    mat = f"{p.material.name} {sat_spec.panel:.0f} mm ({p.material.density_kgm3:.0f} kg/m3)"
 
     base = OUTPUT / "memorial"
     base.mkdir(parents=True, exist_ok=True)
 
-    generators = [
-        ("MEM-001", generate_mem001, "Especificacoes Tecnicas", "N/A"),
-        ("MEM-002", generate_mem002, "Materiais e Fornecedores", "N/A"),
-        ("MEM-003", generate_mem003, "Cabeamento e Esquema Eletrico", "N/A"),
-        ("MEM-004", generate_mem004, "Posicionamento no Ambiente", "N/A"),
-        ("MEM-005", generate_mem005, "Checklist Final e Manutencao", "N/A"),
-    ]
+    docs = {
+        "MEM-001": build_mem001(p, sat_spec, sub_spec),
+        "MEM-002": build_mem002(p, sat_spec),
+        "MEM-003": build_mem003(p),
+        "MEM-004": build_mem004(p),
+        "MEM-005": build_mem005(p),
+    }
 
-    for code, gen, title, scale in generators:
-        log.info("[MEM] Gerando %s...", code)
-        if code == "MEM-001":
-            view = gen(sat_spec=sat_spec, sub_spec=sub_spec, sat_driver_key=p.satellite_driver, sub_driver_key=p.subwoofer_driver, project_name=pn, project_subtitle=p.project_subtitle, material_name=mat, finish=fin)
-        else:
-            view = gen()
-        write_svg(
-            str(base / f"{code}.svg"),
-            prancha_svg(view, f"{code} — {title}", code, scale, project_name=pn),
-        )
-        generate_document_pdf(
-            view,
-            str(base / f"{code}.pdf"),
-            code=code,
-            title=f"{code} — {title}",
-            subtitle=f"{pn} — VOLUME III — MEMORIAL",
-            scale=scale,
-        )
+    for code, doc in docs.items():
+        log.info("[MEM] Gerando %s (A4 documento)...", code)
+        render_pdf(doc, base / f"{code}.pdf")
 
 
 def generate_topology_docs():
@@ -996,12 +965,13 @@ def main():
         export_stl_models()
         _backup_output(profile_name)
     elif cmd == "dossier":
-        from report.dossier import build_dossier, dossier_to_pdf
-        d = build_dossier(_profile)
-        out = OUTPUT / "dossier" / "relatorio_consolidado.pdf"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        dossier_to_pdf(d, str(out))
-        log.info("  Relatório consolidado gerado: %s", out)
+        from exporters.document_engine import build_consolidated_document, export_document_all_formats
+        profile_obj = get_profile()
+        doc = build_consolidated_document(profile_obj)
+        base_out = OUTPUT / "dossier" / "Dossie_Engenharia_Aurora_2.1"
+        base_out.parent.mkdir(parents=True, exist_ok=True)
+        export_document_all_formats(doc, base_out)
+        log.info("  Dossiê consolidado completo gerado em múltiplos formatos (.pdf, .txt, .md, .docx) em: %s", base_out.parent)
         _backup_output(profile_name)
     elif cmd == "optimize":
         _cmd_optimize(args, extra)

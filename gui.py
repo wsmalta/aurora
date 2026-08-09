@@ -61,14 +61,17 @@ from config.amp_db import (
 OUTPUT_DIR = Path(__file__).parent / "output"
 
 
-def _write_export(svg: str, fmt: str, filepath: Path, label: str) -> None:
-    """Grava um SVG gerado em svg/png/pdf (rasterização via matplotlib)."""
+def _write_export(svg: str, fmt: str, filepath: Path, label: str, fit_page=None) -> None:
+    """Grava um SVG gerado em svg/png/pdf (rasterização via matplotlib).
+
+    ``fit_page`` (ex: (297, 210) para A4) faz o PDF caber na página, escalando
+    o desenho para maximizar o tamanho e compensando as fontes."""
     filepath.parent.mkdir(parents=True, exist_ok=True)
     if fmt == "svg":
         filepath.write_text(svg, encoding="utf-8")
     else:
         from exporters.svg_raster import render_svg
-        render_svg(svg, str(filepath), fmt)
+        render_svg(svg, str(filepath), fmt, fit_page=fit_page)
     ui.notify(f"{label} exportado", type="positive")
 
 
@@ -194,9 +197,9 @@ def _render_stl_to_png(filepath: Path) -> bytes:
     ax.add_collection3d(
         Poly3DCollection(
             pts,
-            facecolor="#3b82f6",
-            edgecolor="#b0bec5",
-            linewidths=0.2,
+            facecolor="#2563eb",
+            edgecolor="#1e293b",
+            linewidths=0.3,
             alpha=0.95,
         )
     )
@@ -333,9 +336,6 @@ def _persist_style(p: ProjectProfile, style, attr: str, label: str) -> None:
         log.error("[SAVE %s] verificação falhou: %s", label, e)
         push_log(f"[SAVE {label}] verificação falhou: {e}")
 
-log_widget: Optional[ui.log] = None
-
-
 def _navigate(href: str):
     ui.run_javascript(f"window.location.href='{href}'")
 
@@ -411,6 +411,8 @@ def run_command(cmd: str, profile_name: str = None):
     if profile_name:
         args += ["--profile", profile_name]
 
+    status = {"running": True, "success": False, "msg": ""}
+
     def _run():
         try:
             result = subprocess.run(args, capture_output=True, text=True, timeout=600,
@@ -419,13 +421,39 @@ def run_command(cmd: str, profile_name: str = None):
                 push_log(result.stdout)
             if result.stderr:
                 push_log(result.stderr)
-            push_log("[OK] Concluído" if result.returncode == 0 else f"[ERRO] Código {result.returncode}")
+            if result.returncode == 0:
+                push_log("[OK] Concluído")
+                status["success"] = True
+                status["msg"] = f"Comando '{cmd}' concluído com sucesso!"
+            else:
+                push_log(f"[ERRO] Código {result.returncode}")
+                status["success"] = False
+                status["msg"] = f"Erro ao executar '{cmd}' (código {result.returncode})"
         except subprocess.TimeoutExpired:
             push_log("[ERRO] Comando excedeu o tempo limite (600s)")
+            status["success"] = False
+            status["msg"] = f"Comando '{cmd}' excedeu o tempo limite"
         except Exception as e:
             push_log(f"[ERRO] {e}")
+            status["success"] = False
+            status["msg"] = f"Erro ao executar '{cmd}': {e}"
+        finally:
+            status["running"] = False
 
     threading.Thread(target=_run, daemon=True).start()
+
+    timer = None
+    def _check():
+        nonlocal timer
+        if not status["running"]:
+            if status["success"]:
+                ui.notify(status["msg"], type="positive")
+            else:
+                ui.notify(status["msg"], type="negative" if "Erro" in status["msg"] or "código" in status["msg"] else "warning")
+            if timer:
+                timer.cancel()
+
+    timer = ui.timer(0.5, _check)
 
 
 def open_output_folder(subdir: str = ""):
@@ -692,12 +720,17 @@ def home():
                                 ui.button("Abrir", on_click=open_output_folder,
                                           icon="folder_open").props("outline size=sm").classes("w-full")
 
-            _log_section()
-
 
 @ui.page("/generate")
 def generate():
     _header("AuroraCAD — Gerar Documentos")
+    ui.add_head_html(f"<script>{VIEWER_PAN_JS}</script>", shared=False)
+    ui.add_head_html(
+        '<script src="/threejs/three.min.js"></script>'
+        '<script src="/threejs/STLLoader.js"></script>'
+        '<script src="/threejs/OrbitControls.js"></script>',
+        shared=False,
+    )
 
     sections = [
         ("Principal", [
@@ -720,6 +753,7 @@ def generate():
         ]),
         ("Relatório Técnico / Dossier", [
             ("dossier_pdf", "Gerar Dossier PDF", "description", "primary", "Gera e exporta o Relatório Técnico Consolidado (Dossier) em PDF com especificações, acústica, BOM e plano de corte."),
+            ("dossier_all", "Dossiê Consolidado Multi-Formato", "library_books", "teal", "Gera o dossiê completo de engenharia reunindo toda a documentação com saídas nos formatos .pdf (A4), .txt, .md, .docx e .rtf."),
             ("dossier_view", "Ver Relatório Online", "visibility", "info", "Abre a página web interativa do Relatório Consolidado (Dossier)."),
         ]),
         ("Goal-Driven Design Loop", [
@@ -741,17 +775,20 @@ def generate():
                     for section_title, commands in sections:
                         with ui.card().props("flat bordered").classes("w-full q-mb-md"):
                             ui.label(section_title).classes("text-sm font-bold uppercase text-gray-500 q-mb-sm")
-                            with ui.row().classes("w-full gap-3 flex-wrap"):
+                            with ui.row().classes("w-full gap-3 flex-wrap items-stretch"):
                                 for cmd, label, icon, color, description in commands:
-                                    with ui.card().props("flat bordered").classes("q-pa-md").style("width:260px; flex-shrink:0"):
+                                    with ui.card().props("flat bordered").classes("q-pa-md h-full").style("width:260px; flex-shrink:0; display:flex; flex-direction:column;"):
                                         with ui.row().classes("items-center gap-2 q-mb-xs"):
                                             ui.icon(icon, size="20px").classes(f"text-{color}")
                                             ui.label(label).classes("text-sm font-bold")
-                                        ui.label(description).classes("text-xs text-gray-400 q-mb-sm")\
+                                        ui.label(description).classes("text-xs text-gray-400 q-mb-sm flex-1")\
                                             .style("min-height:6.5rem; line-height:1.4")
                                         if cmd == "dossier_pdf":
                                             ui.button("Gerar", on_click=lambda: _export_dossier_pdf(build_dossier(_get_active_profile_name())),
                                                       icon="description").props("color=primary unelevated size=sm").classes("w-full")
+                                        elif cmd == "dossier_all":
+                                            ui.button("Gerar Todos", on_click=_export_consolidated_all_formats,
+                                                      icon="library_books").props("color=teal unelevated size=sm").classes("w-full")
                                         elif cmd == "dossier_view":
                                             ui.button("Visualizar", on_click=lambda: _navigate("/dossier"),
                                                       icon="visibility").props("color=info unelevated size=sm").classes("w-full")
@@ -771,11 +808,153 @@ def generate():
                                                       icon="play_arrow").props(f"color={color} unelevated size=sm").classes("w-full")
 
                 with ui.tab_panel(t_saida):
+                    PREVIEWABLE = (".svg", ".png", ".stl", ".pdf", ".txt")
+                    preview_card = [None]
+
+                    panel_state = {"folders": True, "files": True}
+                    panel_btns: dict[str, ui.button] = {}
+                    panel_visible = [True]
+                    current_view = ["folders"]  # "folders" or "files"
+                    folders_card = [None]
+                    files_card = [None]
+                    files_title_label = [None]
+                    current_file = [None]
+                    current_file_label = [None]
+
+                    def _style_panel_btn(btn, visible):
+                        if visible:
+                            btn.props(remove="outline").props("color=primary")
+                        else:
+                            btn.props("outline").props("color=grey")
+
+                    def _update_panel_display():
+                        if folders_card[0] is not None:
+                            folders_card[0].set_visibility(panel_visible[0] and current_view[0] == "folders")
+                        if files_card[0] is not None:
+                            files_card[0].set_visibility(panel_visible[0] and current_view[0] == "files")
+
+                    def _toggle_pastas_btn():
+                        panel_visible[0] = not panel_visible[0]
+                        _update_panel_display()
+                        _style_panel_btn(panel_btns.get("folders"), panel_visible[0])
+
+                    def select_folder(name):
+                        selected_folder[0] = name
+                        current_view[0] = "files"
+                        if files_title_label[0] is not None:
+                            files_title_label[0].set_text(f"Arquivos: {name}" if name else "Arquivos (Todas)")
+                        refresh_folders()
+                        refresh_files()
+                        _auto_load_first()
+                        _update_panel_display()
+
+                    def back_to_folders():
+                        current_view[0] = "folders"
+                        _update_panel_display()
+
+                    def _open_exclusive():
+                        f = current_file[0]
+                        if not f:
+                            return
+                        rel = str(f.relative_to(OUTPUT_DIR)).replace("\\", "/")
+                        ui.run_javascript(f"window.open('/api/output_file/{rel}', '_blank');")
+
+                    def _load_file(filepath):
+                        if not filepath:
+                            return
+                        current_file[0] = filepath
+                        if current_file_label[0] is not None:
+                            current_file_label[0].set_text(filepath.name)
+                        if filepath.suffix not in PREVIEWABLE:
+                            rel = str(filepath.relative_to(OUTPUT_DIR)).replace("\\", "/")
+                            ui.run_javascript(f"window.open('/api/output_file/{rel}', '_blank');")
+                            return
+                        preview_card[0].clear()
+                        with preview_card[0]:
+                            if filepath.suffix == ".svg":
+                                try:
+                                    import re as _re
+                                    content = filepath.read_text(encoding="utf-8")
+                                    svg_clean = _re.sub(r'^<\?xml[^>]*>\s*', '', content)
+                                    with ui.element('div').classes("w-full h-full").style("height: 100%; background: #ffffff; box-sizing: border-box; overflow: hidden;"):
+                                        ui.html(
+                                            f'<div id="svg-scroller" style="width:100%;height:100%;min-height:400px;overflow:auto;background:#ffffff;'
+                                            f'user-select:none;cursor:grab;line-height:0;touch-action:none;">'
+                                            f'<div id="svg-viewer" style="display:inline-block;line-height:0;min-width:100%;min-height:100%;">'
+                                            f'{svg_clean}</div></div>'
+                                        )
+                                        ui.run_javascript("viewerAttach()")
+                                except Exception as e:
+                                    ui.label(f"Erro: {e}").classes("text-negative")
+                            elif filepath.suffix == ".png":
+                                with ui.element('div').classes("w-full h-full flex items-center justify-center p-2").style("min-height: 450px; height: 100%; overflow: auto;"):
+                                    ui.image(str(filepath.resolve())).style("max-width: 100%; max-height: 100%; object-fit: contain;")
+                            elif filepath.suffix == ".pdf":
+                                rel_path = str(filepath.relative_to(OUTPUT_DIR)).replace("\\", "/")
+                                with ui.element('div').classes("w-full h-full flex flex-col items-center justify-center gap-4 p-8").style("min-height: 450px; height: 100%; background: #f8fafc; border-radius: 8px;"):
+                                    ui.icon("picture_as_pdf", size="64px").classes("text-red-500")
+                                    ui.label(filepath.name).classes("text-lg font-bold text-gray-800")
+                                    ui.label("Documento PDF pronto para visualização ou download.").classes("text-sm text-gray-500")
+                                    with ui.row().classes("gap-3 q-mt-md"):
+                                        ui.button("Abrir em Janela Exclusiva", icon="open_in_new",
+                                                  on_click=lambda r=rel_path: ui.run_javascript(f"window.open('/api/output_file/{r}', '_blank');"))\
+                                            .props("color=primary unelevated size=md")
+                            elif filepath.suffix == ".stl":
+                                rel_path = str(filepath.relative_to(OUTPUT_DIR)).replace("\\", "/")
+                                _stl_viewer_seq[0] += 1
+                                cid = f"stl_viewer_{_stl_viewer_seq[0]}"
+                                with ui.column().classes("w-full h-full items-stretch p-2").style("min-height: 520px; height: 100%; background: #ffffff; overflow: auto;"):
+                                    with ui.row().classes("w-full items-center justify-between gap-2 q-px-md q-pt-xs q-mb-sm"):
+                                        with ui.row().classes("items-center gap-1"):
+                                            ui.label("Modelo 3D").classes("text-md font-bold text-gray-700")
+                                            ui.select({
+                                                "black": "Preto acetinado",
+                                                "mdf": "MDF (textura)",
+                                                "blue": "Azul",
+                                                "gray": "Cinza",
+                                                "wireframe": "Wireframe",
+                                            }, value="black",
+                                               on_change=lambda e: ui.run_javascript(f"setStlMaterial_{cid}('{e.value}')"))\
+                                                .props("dense outlined options-dense").classes("w-[190px]").tooltip("Material/textura do modelo")
+                                        ui.button("Baixar Arquivo STL", icon="download",
+                                                  on_click=lambda r=rel_path: ui.run_javascript(f"window.open('/api/output_file/{r}', '_blank');"))\
+                                            .props("unelevated size=sm color=primary").tooltip("Baixar arquivo 3D STL")
+                                    with ui.column().classes("w-full flex-1 items-stretch").style("min-height: 400px; background: #ffffff; border-radius: 8px; position: relative;") as stl_3d_box:
+                                        ui.html(f'<div id="{cid}" style="width:100%;height:100%;min-height:400px;position:relative"></div>')
+                                ui.run_javascript(_stl_viewer_js(cid, rel_path))
+                            elif filepath.suffix == ".txt":
+                                try:
+                                    txt_content = filepath.read_text(encoding="utf-8")
+                                    with ui.element('div').classes("w-full h-full flex flex-col p-4 overflow-auto bg-white dark:bg-gray-900 rounded").style("min-height: 450px; height: 100%; box-sizing: border-box;"):
+                                        ui.code(txt_content, language="text").classes("w-full flex-1 bg-transparent")
+                                except Exception as e:
+                                    ui.label(f"Erro ao ler arquivo: {e}").classes("text-negative")
+
+                    def _auto_load_first():
+                        if preview_card[0] is None:
+                            return
+                        sf = selected_folder[0]
+                        target_dir = OUTPUT_DIR / sf if sf else OUTPUT_DIR
+                        files = [f for f in sorted(target_dir.rglob("*")) if f.is_file()
+                                 and "output_backups" not in f.parts and f.suffix in PREVIEWABLE] if target_dir.exists() else []
+                        if files:
+                            _load_file(files[0])
+
                     with ui.row().classes("w-full items-center justify-between q-mb-md"):
                         with ui.row().classes("gap-2"):
-                            ui.button("Abrir Pasta", on_click=lambda: open_output_folder(), icon="folder_open").props("outline size=sm")
+                            ui.button("ZOOM", icon="fit_screen", on_click=lambda: ui.run_javascript("viewerReset()")).props("outline size=sm title=Resetar zoom")
+                            ui.button("Atualizar", icon="refresh", on_click=lambda: refresh_output_view()).props("outline size=sm")
+                            panel_btns["folders"] = ui.button("Pastas", icon="folder", on_click=_toggle_pastas_btn).props("color=primary size=sm").tooltip("Mostra/oculta os quadros de Pastas e Arquivos")
                             ui.button("Gerar Backup (ZIP)", on_click=lambda: make_backup(), icon="archive").props("color=secondary size=sm")
-                        ui.button("Limpeza Geral", on_click=lambda: clear_all_outputs(refresh_output_view), icon="delete_sweep").props("color=negative size=sm")
+                        _clear_all_dlg = ui.dialog()
+                        with _clear_all_dlg, ui.card().classes("q-pa-lg min-w-[420px]"):
+                            ui.label("Confirmação de Limpeza Geral").classes("text-base font-bold q-mb-sm")
+                            ui.label("Tem certeza que deseja apagar todos os arquivos e pastas gerados? Esta ação não pode ser desfeita.").classes("text-sm text-gray-700 dark:text-gray-100 q-mb-md")
+                            with ui.row().classes("w-full justify-end gap-2"):
+                                ui.button("Cancelar", on_click=_clear_all_dlg.close).props("outline color=grey")
+                                ui.button("Sim, limpar tudo", on_click=lambda: (clear_all_outputs(refresh_output_view), _clear_all_dlg.close())).props("color=negative")
+
+                        ui.button("Limpeza Geral", on_click=_clear_all_dlg.open, icon="delete_sweep").props("color=negative size=sm")
 
                     selected_folder = [None]
                     folders_container = [None]
@@ -801,18 +980,46 @@ def generate():
                                         rel_str = str(rel).replace("\\", "/")
                                         size = f.stat().st_size
                                         size_str = f"{size/1024:.1f} KB" if size > 1024 else f"{size} B"
-                                        with ui.row().classes("items-center justify-between w-full q-py-xs q-px-sm rounded hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer").on("click", lambda r=rel_str: ui.run_javascript(f"window.open('/api/output_file/{r}', '_blank');")):
-                                            with ui.row().classes("items-center gap-2"):
-                                                ui.icon("insert_drive_file", size="16px").classes("text-primary")
+                                        previewable = f.suffix in PREVIEWABLE
+                                        icon = {"svg": "code", "png": "image", "pdf": "picture_as_pdf", "stl": "view_in_ar", "txt": "description"}.get(f.suffix.lstrip("."), "insert_drive_file")
+                                        with ui.row().classes("items-center justify-between w-full q-py-xs q-px-sm rounded hover:bg-gray-100 dark:hover:bg-gray-800"):
+                                            with ui.row().classes("items-center gap-2 flex-1 cursor-pointer").on("click", lambda p=f: _load_file(p)):
+                                                ui.icon(icon, size="16px").classes("text-primary")
                                                 ui.label(rel_str).classes("text-sm text-gray-900 dark:text-gray-100 font-medium")
-                                            ui.label(size_str).classes("text-xs text-gray-600 dark:text-gray-400")
+                                            with ui.row().classes("items-center gap-1"):
+                                                with ui.column().classes("items-end gap-0 cursor-pointer").on("click", lambda p=f: _load_file(p)):
+                                                    ui.label(size_str).classes("text-xs text-gray-600 dark:text-gray-400")
+                                                    if previewable:
+                                                        ui.label("prévia").classes("text-[10px] text-teal-600 dark:text-teal-300")
+                                                ui.button(icon="open_in_new", on_click=lambda r=rel_str: ui.run_javascript(f"window.open('/api/output_file/{r}', '_blank');")).props("flat dense round size=xs").classes("text-gray-400 hover:text-primary").tooltip("Abrir em janela exclusiva")
 
                     def select_folder(name):
                         selected_folder[0] = name
+                        current_view[0] = "files"
+                        if files_title_label[0] is not None:
+                            files_title_label[0].set_text(f"Arquivos: {name}" if name else "Arquivos (Todas)")
+                        _update_panel_display()
                         refresh_folders()
                         refresh_files()
+                        _auto_load_first()
 
-                    def clear_folder(name):
+                    _clear_folder_dlg = ui.dialog()
+                    folder_to_clear = [None]
+                    folder_confirm_lbl = [None]
+                    with _clear_folder_dlg, ui.card().classes("q-pa-lg min-w-[420px]"):
+                        ui.label("Confirmação de Limpeza de Pasta").classes("text-base font-bold q-mb-sm")
+                        folder_confirm_lbl[0] = ui.label("Deseja realmente limpar esta pasta?").classes("text-sm text-gray-700 dark:text-gray-100 q-mb-md")
+                        with ui.row().classes("w-full justify-end gap-2"):
+                            ui.button("Cancelar", on_click=_clear_folder_dlg.close).props("outline color=grey")
+                            ui.button("Sim, limpar pasta", on_click=lambda: (do_clear_folder(folder_to_clear[0]), _clear_folder_dlg.close())).props("color=negative")
+
+                    def confirm_clear_folder(name):
+                        folder_to_clear[0] = name
+                        if folder_confirm_lbl[0] is not None:
+                            folder_confirm_lbl[0].set_text(f"Deseja realmente limpar a pasta '{name}' e apagar todo o seu conteúdo?")
+                        _clear_folder_dlg.open()
+
+                    def do_clear_folder(name):
                         folder = OUTPUT_DIR / name
                         if folder.exists() and folder.is_dir():
                             for item in folder.glob("*"):
@@ -860,24 +1067,48 @@ def generate():
                                             ui.icon("folder", size="16px").classes("text-amber-500" if not is_sel else "text-white")
                                             ui.label(sd.name).classes("text-sm")
                                         with ui.row().classes("gap-1"):
-                                            ui.button(icon="open_in_new", on_click=lambda s=sd.name: open_output_folder(s)).props("flat dense round size=xs").classes("text-gray-400 hover:text-primary")
-                                            ui.button(icon="delete", on_click=lambda s=sd.name: clear_folder(s, refresh_output_view)).props("flat dense round size=xs").classes("text-gray-400 hover:text-negative")
+                                             ui.button(icon="open_in_new", on_click=lambda s=sd.name: open_output_folder(s)).props("flat dense round size=xs").classes("text-gray-400 hover:text-primary").tooltip("Abrir pasta no Explorer")
+                                             ui.button(icon="delete", on_click=lambda s=sd.name: confirm_clear_folder(s)).props("flat dense round size=xs").classes("text-gray-400 hover:text-negative").tooltip("Limpar pasta")
 
                     def refresh_output_view():
                         refresh_folders()
                         refresh_files()
+                        _auto_load_first()
 
                     with ui.row().classes("w-full items-stretch gap-4"):
-                        with ui.card().props("flat bordered").classes("w-[280px]"):
-                            ui.label("Pastas").classes("text-base font-bold q-mb-sm")
+                        with ui.card().props("flat bordered").classes("w-[320px] flex-none") as f_card:
+                            folders_card[0] = f_card
+                            with ui.row().classes("w-full items-center justify-between q-mb-sm"):
+                                ui.label("Pastas").classes("text-base font-bold")
+                                ui.button("Recolher", icon="chevron_left", on_click=_toggle_pastas_btn).props("flat dense size=sm").classes("text-gray-500").tooltip("Recolher Pastas")
                             folders_container[0] = ui.column().classes("w-full gap-1 overflow-y-auto").style("max-height: calc(100vh - 360px)")
-                        with ui.card().props("flat bordered").classes("flex-1"):
-                            ui.label("Arquivos (Clique para abrir/visualizar)").classes("text-base font-bold q-mb-sm")
+                        with ui.card().props("flat bordered").classes("w-[320px] flex-none") as arq_card:
+                            files_card[0] = arq_card
+                            with ui.row().classes("w-full items-center justify-between q-mb-sm"):
+                                with ui.row().classes("items-center gap-2 flex-1 min-w-0"):
+                                    ui.button(icon="arrow_back", on_click=back_to_folders).props("flat dense round size=sm").tooltip("Voltar para Pastas")
+                                    files_title_label[0] = ui.label("Arquivos").classes("text-base font-bold truncate")
+                                ui.button("Recolher", icon="chevron_left", on_click=_toggle_pastas_btn).props("flat dense size=sm").classes("text-gray-500").tooltip("Recolher painel")
                             files_container[0] = ui.column().classes("w-full gap-1 overflow-y-auto").style("max-height: calc(100vh - 360px)")
+                        # Iniciar exibindo apenas o de pastas
+                        if files_card[0] is not None:
+                            files_card[0].set_visibility(False)
+                        with ui.column().classes("flex-1 min-w-0").style("min-height: 480px"):
+                            with ui.row().classes("w-full items-center justify-between q-mb-sm"):
+                                current_file_label[0] = ui.label("Nenhum arquivo selecionado").classes("text-sm font-bold truncate")
+                                with ui.row().classes("items-center gap-1 flex-none"):
+                                    ui.button("Janela exclusiva", icon="open_in_new",
+                                              on_click=_open_exclusive).props("outline size=sm").tooltip("Abre o arquivo em uma nova aba, em janela exclusiva com visualização total")
+                                    ui.button("Baixar", icon="download",
+                                              on_click=lambda: ui.run_javascript(
+                                                  f"window.open('/api/output_file/{(current_file[0].relative_to(OUTPUT_DIR).as_posix()) if current_file[0] else ''}', '_blank');"
+                                              )).props("outline size=sm").tooltip("Baixa o arquivo atual")
+                            preview_card[0] = ui.card().props("flat bordered")\
+                                .classes("w-full flex-1 overflow-hidden min-w-0").style("height: calc(100vh - 440px); min-height: 430px;")
+                            with preview_card[0]:
+                                ui.label("Clique em um arquivo SVG/PNG/PDF/STL para pré-visualizar. Demais formatos abrem em nova aba.").classes("text-gray-400 q-pa-md")
 
                     refresh_output_view()
-
-            _log_section()
 
 
 @ui.page("/profiles")
@@ -998,7 +1229,6 @@ def presets_page():
                                       icon="info").props("outline color=info size=sm").classes("flex-1").style("height: 38px;")
                             ui.button("Criar Perfil", on_click=lambda n=name: _apply_preset(n),
                                       icon="add").props("color=primary size=sm").classes("flex-1").style("height: 38px;")
-            _log_section()
 
 
 @ui.page("/dossier")
@@ -1629,6 +1859,12 @@ def profile_edit(name: str):
                                             ui.label(_cab_labels.get(pos.cab_type, pos.cab_type)).classes("text-sm text-gray-400 w-[70px]")
                                             ui.label(drv).classes("text-sm text-primary w-[150px]")
                                             ui.label(f"x{pos.qty}").classes("text-sm text-gray-400 w-[40px]")
+                                    ui.separator().classes("q-my-xs")
+                                    with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                                        ui.label("Tweeter").classes("text-sm w-[130px]")
+                                        ui.label("Tweeter").classes("text-sm text-gray-400 w-[70px]")
+                                        ui.label(edited_data.get("tweeter_driver", getattr(p, "tweeter_driver", "DC28F-8"))).classes("text-sm text-primary w-[150px]")
+                                        ui.label("—").classes("text-sm text-gray-400 w-[40px]")
                                 ui.label("Timbre matching ativo em todas as posições correspondentes.").classes("text-2xs text-gray-400 italic q-mt-xs")
                         _render_profile_topo_positions()
                         with ui.column().classes("w-full gap-0"):
@@ -1850,6 +2086,21 @@ def profile_edit(name: str):
                             ui.label("Timbre matching — mesmos drivers em todas as posições do sistema.").classes("text-2xs text-gray-400 italic")
                         driver_opts = _driver_options()
                         driver_opts_inv = {v: k for k, v in driver_opts.items()}
+                        _specs_all = load_all_specs()
+                        tweeter_opts = {}
+                        for _tk in sorted(_specs_all):
+                            _ts = _specs_all[_tk]
+                            if _ts.driver_type != "tweeter":
+                                continue
+                            _parts = [_ts.manufacturer, _ts.model]
+                            if _ts.diameter:
+                                _parts.append(_ts.diameter)
+                            if _ts.power_rms:
+                                _parts.append(f"{_ts.power_rms}W")
+                            if _ts.impedance:
+                                _parts.append(f"{_ts.impedance:.0f}\u03a9")
+                            tweeter_opts[" ".join(_parts)] = _tk
+                        tweeter_opts_inv = {v: k for k, v in tweeter_opts.items()}
                         _drivers_container = [None]
 
                         def _render_profile_drivers():
@@ -1871,12 +2122,33 @@ def profile_edit(name: str):
                                                   on_change=make_on_change(pos.name),
                                                   label=f"Driver — {pos.name}").props("outlined dense").classes("flex-1 min-w-[260px]")
 
+                                    if tweeter_opts:
+                                        ui.separator().classes("w-full")
+                                        with ui.row().classes("w-full items-center gap-1 flex-1"):
+                                            ui.label("Tweeter (todas as caixas 2-vias)").classes("text-sm text-gray-700 dark:text-gray-100 min-w-[180px]")
+                                            _info("Driver tweeter comum a todas as caixas de 2 vias (satélite, central e "
+                                                  "atmos). O furo passante Ø vem do banco de drivers — você pode sobrepor "
+                                                  "o diâmetro no Modo Avançado (campo 'Diâmetro do Furo do Tweeter').")
+                                        _tw_key = edited_data.get("tweeter_driver", getattr(p, "tweeter_driver", "DC28F-8"))
+                                        _tw_label = tweeter_opts_inv.get(_tw_key, _tw_key)
+
+                                        def make_tw_change():
+                                            return lambda e: (
+                                                edited_data.__setitem__("tweeter_driver", tweeter_opts.get(e.value, e.value)),
+                                                mark_dirty("sistema"),
+                                                _render_profile_topo_positions()
+                                            )
+                                        ui.select(list(tweeter_opts.keys()), value=_tw_label,
+                                                  on_change=make_tw_change(),
+                                                  label="Driver — Tweeter").props("outlined dense").classes("flex-1 min-w-[260px]")
+
                         _drivers_container[0] = ui.element('div').classes("w-full flex flex-wrap gap-4")
                         _render_profile_drivers()
 
                         def _reset_sistema_drivers():
                             sv = _saved()
                             edited_data["drivers"] = dict(sv.drivers)
+                            edited_data["tweeter_driver"] = sv.tweeter_driver
                             _render_profile_drivers()
                         tab_reset["sistema"].append(_reset_sistema_drivers)
 
@@ -2026,6 +2298,23 @@ def profile_edit(name: str):
                                               "2 por câmara.")
                                     wd["brace_quantity"] = (ui.input(placeholder="Quantidade Total de Travessas na Caixa", value=str(adv_map.get("brace_quantity", 2))).props("outlined dense type=number step=1 min=0 max=8").classes("w-full"), int)
                                 ui.label("Total para o gabinete inteiro (ex: subwoofer dual usa 4, sendo 2 por câmara)").classes("text-2xs text-gray-400 italic q-mt-2xs")
+
+                                with ui.column().classes("w-full gap-0 q-mt-sm"):
+                                    with ui.row().classes("w-full items-center gap-1"):
+                                        ui.label("Diâmetro do Furo do Borne (mm)").classes("text-sm text-gray-700 dark:text-gray-100")
+                                        _info("Diâmetro do furo redondo no painel traseiro para instalação do terminal "
+                                              "borne (ex: borne redondo de 47 mm). O furo aparece no desenho técnico "
+                                              "do fundo da caixa.")
+                                    wd["terminal_hole_diameter"] = (ui.input(placeholder="Diâmetro do Furo do Borne (mm)", value=str(adv_map.get("terminal_hole_diameter", 47.0))).props("outlined dense type=number step=0.5 min=10 max=120").classes("w-full"), float)
+
+                                if cab_key in ("satellite", "center", "atmos"):
+                                    with ui.column().classes("w-full gap-0 q-mt-sm"):
+                                        with ui.row().classes("w-full items-center gap-1"):
+                                            ui.label("Diâmetro do Furo do Tweeter (mm)").classes("text-sm text-gray-700 dark:text-gray-100")
+                                            _info("Diâmetro do furo passante para o tweeter no painel frontal. "
+                                                  "Se definido, sobrepõe o valor padrão do banco de drivers (default 74 mm).")
+                                        val_tc = adv_map.get("tweeter_cutout")
+                                        wd["tweeter_cutout"] = (ui.input(placeholder="Diâmetro do Furo do Tweeter (mm)", value=str(val_tc) if val_tc is not None else "").props("outlined dense type=number step=0.5 min=10 max=150").classes("w-full"), float)
 
                                 if cab_key == "subwoofer":
                                     with ui.column().classes("w-full gap-0 q-mt-sm"):
@@ -3312,7 +3601,7 @@ def _tab_vistas(style, p_ref, action_reg, cab_type_ref, preview_updaters=None, t
         ct = cab_type_ref[0]
         views = _gen_ortho()
         svg = svg_from_ortho(views, f"EXPORTADO — VISTAS ORTOGRÁFICAS | {_get_title_prefix(ct)}", style=style)
-        _write_export(svg, "pdf", OUTPUT_DIR / "exportado" / f"{ct}_vistas_ortograficas_configurada.pdf", "PDF")
+        _write_export(svg, "pdf", OUTPUT_DIR / "exportado" / f"{ct}_vistas_ortograficas_configurada.pdf", "PDF", fit_page=(297, 210))
 
     _cfg_dialog = [None]
 
@@ -3469,7 +3758,7 @@ def _tab_cortes(style, p_ref, action_reg, cab_type_ref, preview_updaters=None, t
         ct = cab_type_ref[0]
         sections = _gen_sections()
         svg = svg_from_section(sections, f"EXPORTADO — CORTES | {_get_title_prefix(ct)}", style=style)
-        _write_export(svg, "pdf", OUTPUT_DIR / "exportado" / f"{ct}_cortes_configurados.pdf", "PDF")
+        _write_export(svg, "pdf", OUTPUT_DIR / "exportado" / f"{ct}_cortes_configurados.pdf", "PDF", fit_page=(297, 210))
 
     _cfg_dialog = [None]
 
@@ -3659,7 +3948,7 @@ def _tab_explodida(style, p_ref, action_reg, cab_type_ref, preview_updaters=None
         ct = cab_type_ref[0]
         ev = _gen_exploded()
         svg = svg_from_exploded(ev, f"EXPORTADO — VISTA EXPLODIDA | {_get_title_prefix(ct)}", style=style)
-        _write_export(svg, "pdf", OUTPUT_DIR / "exportado" / f"{ct}_vista_explodida_configurada.pdf", "PDF")
+        _write_export(svg, "pdf", OUTPUT_DIR / "exportado" / f"{ct}_vista_explodida_configurada.pdf", "PDF", fit_page=(297, 210))
 
     _cfg_dialog = [None]
 
@@ -3888,7 +4177,7 @@ def _tab_frontal(style, p_ref, action_reg, cab_type_ref, preview_updaters=None, 
         ct = cab_type_ref[0]
         views = _gen_view()
         svg = svg_from_ortho(views, f"EXPORTADO — PAINEL FRONTAL | {_get_title_prefix(ct)}", style=style)
-        _write_export(svg, "pdf", OUTPUT_DIR / "exportado" / f"{ct}_painel_frontal_configurado.pdf", "PDF")
+        _write_export(svg, "pdf", OUTPUT_DIR / "exportado" / f"{ct}_painel_frontal_configurado.pdf", "PDF", fit_page=(297, 210))
 
     _cfg_dialog = [None]
     def _open_config():
@@ -4066,7 +4355,7 @@ def _tab_travamento(style, p_ref, action_reg, cab_type_ref, preview_updaters=Non
         ct = cab_type_ref[0]
         views = _gen_view()
         svg = svg_from_ortho(views, f"EXPORTADO — TRAVAMENTO ESTRUTURAL | {_get_title_prefix(ct)}", style=style)
-        _write_export(svg, "pdf", OUTPUT_DIR / "exportado" / f"{ct}_travamento_configurado.pdf", "PDF")
+        _write_export(svg, "pdf", OUTPUT_DIR / "exportado" / f"{ct}_travamento_configurado.pdf", "PDF", fit_page=(297, 210))
 
     _cfg_dialog = [None]
     def _open_config():
@@ -4610,45 +4899,86 @@ def configure_page():
 # ── Viewer ───────────────────────────────────────────────────────────────────
 
 VIEWER_PAN_JS = """
-let viewerState = { scale: 1, panX: 0, panY: 0, dragging: false, startX: 0, startY: 0 };
-function viewerZoom(val) {
-  viewerState.scale = val;
-  viewerUpdate();
-}
-function viewerUpdate() {
-  const el = document.getElementById('svg-viewer');
-  if (el) {
-    el.style.transform = 'translate(' + viewerState.panX + 'px,' + viewerState.panY + 'px) scale(' + viewerState.scale + ')';
-    el.style.transformOrigin = '0 0';
-  }
-}
-function viewerPanStart(clientX, clientY) {
-  viewerState.dragging = true;
-  viewerState.startX = clientX - viewerState.panX;
-  viewerState.startY = clientY - viewerState.panY;
-}
-function viewerPanMove(clientX, clientY) {
-  if (!viewerState.dragging) return;
-  viewerState.panX = clientX - viewerState.startX;
-  viewerState.panY = clientY - viewerState.startY;
-  viewerUpdate();
-}
-function viewerPanEnd() { viewerState.dragging = false; }
-function viewerReset() {
-  viewerState.scale = 1; viewerState.panX = 0; viewerState.panY = 0;
-  viewerUpdate();
-}
-// Ctrl+scroll = zoom | scroll simples = rolar página
-document.addEventListener('wheel', function(ev) {
+let viewerState = { scale: 1, baseW: 100, baseH: 100, dragging: false, startX: 0, startY: 0, scrollLeft: 0, scrollTop: 0 };
+function viewerHost() {
   var el = document.getElementById('svg-viewer');
-  if (!el || !el.contains(ev.target)) return;
-  if (!ev.ctrlKey) return;  // sem Ctrl: scroll normal da página
+  if (!el) return null;
+  return { content: el, scroller: el.parentElement };
+}
+function viewerApply() {
+  var v = viewerHost();
+  if (!v) return;
+  var svg = v.content.querySelector('svg');
+  if (!svg) return;
+  svg.style.width = Math.round(viewerState.baseW * viewerState.scale) + 'px';
+  svg.style.height = Math.round(viewerState.baseH * viewerState.scale) + 'px';
+  v.content.style.minWidth = '100%';
+  v.content.style.minHeight = '100%';
+}
+function viewerFitWidth() {
+  var v = viewerHost();
+  if (!v) return;
+  var scw = v.scroller.clientWidth || 400;
+  if (viewerState.baseW > 0) viewerState.scale = scw / viewerState.baseW;
+  viewerApply();
+}
+function viewerAttach() {
+  var v = viewerHost();
+  if (!v) return;
+  var svg = v.content.querySelector('svg');
+  if (!svg) return;
+  svg.setAttribute('draggable', 'false');
+  svg.style.webkitUserDrag = 'none';
+  var vb = (svg.getAttribute('viewBox') || '').trim().split(/[\\s,]+/).map(Number);
+  if (vb.length >= 4 && vb[2] > 0 && vb[3] > 0) {
+    viewerState.baseW = vb[2];
+    viewerState.baseH = vb[3];
+  }
+  v.scroller.addEventListener('mousedown', viewerPanStart);
+  v.scroller.scrollLeft = 0;
+  v.scroller.scrollTop = 0;
+  viewerFitWidth();
+}
+function viewerReset() {
+  var v = viewerHost();
+  if (v) { v.scroller.scrollLeft = 0; v.scroller.scrollTop = 0; }
+  viewerFitWidth();
+}
+function viewerZoom(val) { viewerState.scale = val; viewerApply(); }
+function viewerPanStart(ev) {
+  var v = viewerHost();
+  if (!v) return;
+  if (ev.preventDefault) ev.preventDefault();
+  viewerState.dragging = true;
+  viewerState.startX = ev.clientX;
+  viewerState.startY = ev.clientY;
+  viewerState.scrollLeft = v.scroller.scrollLeft;
+  viewerState.scrollTop = v.scroller.scrollTop;
+  if (v.scroller.style) v.scroller.style.cursor = 'grabbing';
+}
+function viewerPanMove(ev) {
+  var v = viewerHost();
+  if (!v || !viewerState.dragging) return;
+  v.scroller.scrollLeft = viewerState.scrollLeft - (ev.clientX - viewerState.startX);
+  v.scroller.scrollTop = viewerState.scrollTop - (ev.clientY - viewerState.startY);
+}
+function viewerPanEnd() {
+  viewerState.dragging = false;
+  var v = viewerHost();
+  if (v && v.scroller.style) v.scroller.style.cursor = 'grab';
+}
+document.addEventListener('mousemove', function(ev) { viewerPanMove(ev); });
+document.addEventListener('mouseup', function() { viewerPanEnd(); });
+// Ctrl+scroll = zoom | scroll simples = rolar o desenho (scrollbars reais)
+document.addEventListener('wheel', function(ev) {
+  var v = viewerHost();
+  if (!v || !v.scroller.contains(ev.target)) return;
+  if (!ev.ctrlKey) return;
   ev.preventDefault();
   var factor = ev.deltaY > 0 ? 0.9 : 1.1;
-  viewerState.scale = Math.max(0.05, Math.min(10, viewerState.scale * factor));
-  viewerUpdate();
+  viewerState.scale = Math.max(0.05, Math.min(20, viewerState.scale * factor));
+  viewerApply();
 }, { passive: false });
-document.addEventListener('mouseup', function() { viewerState.dragging = false; });
 """
 
 # Contador para IDs únicos de container do visualizador STL (evita corrida entre cargas)
@@ -4683,12 +5013,62 @@ def _stl_viewer_js(cid: str, rel_path: str) -> str:
         && (c.getContext('webgl') || c.getContext('experimental-webgl')));
     }} catch (e) {{ return false; }}
   }}
+  function makeWoodTexture() {{
+    try {{
+      const canvas = document.createElement('canvas');
+      canvas.width = 512; canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.fillStyle = '#b28a50';
+      ctx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 90; i++) {{
+        const y = Math.random() * 512;
+        ctx.strokeStyle = 'rgba(' + (70 + Math.floor(Math.random() * 60)) + ','
+          + (45 + Math.floor(Math.random() * 40)) + ',20,'
+          + (0.08 + Math.random() * 0.25) + ')';
+        ctx.lineWidth = 0.8 + Math.random() * 2.6;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.bezierCurveTo(128, y + Math.random() * 10 - 5, 384, y + Math.random() * 10 - 5, 512, y);
+        ctx.stroke();
+      }}
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = 4;
+      tex.needsUpdate = true;
+      return tex;
+    }} catch (e) {{
+      console.log('[stl-viewer] falha ao gerar textura', e.message);
+      return null;
+    }}
+  }}
+  function addPlanarUVs(geom, repeat) {{
+    try {{
+      const pos = geom.attributes.position;
+      if (!pos) return;
+      const b = new THREE.Box3();
+      b.setFromBufferAttribute(pos);
+      const size = new THREE.Vector3();
+      b.getSize(size);
+      const sx = size.x > 0 ? size.x : 1;
+      const sy = size.y > 0 ? size.y : 1;
+      const uvs = new Float32Array(pos.count * 2);
+      for (let i = 0; i < pos.count; i++) {{
+        uvs[i * 2]     = (pos.getX(i) - b.min.x) / sx * repeat;
+        uvs[i * 2 + 1] = (pos.getY(i) - b.min.y) / sy * repeat;
+      }}
+      geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    }} catch (e) {{
+      console.log('[stl-viewer] falha ao gerar UVs', e.message);
+    }}
+  }}
   function initStlViewer() {{
     const container = document.getElementById(CONTAINER_ID);
     if (!container || container._initialized) return;
     container._initialized = true;
-    if (typeof THREE === 'undefined') {{
-      showFallback(container, 'Biblioteca three.js não carregou.');
+    if (typeof THREE === 'undefined' || typeof THREE.STLLoader === 'undefined') {{
+      showFallback(container, 'Bibliotecas 3D three.js / STLLoader não carregaram.');
       return;
     }}
     if (!webglSupported()) {{
@@ -4696,6 +5076,11 @@ def _stl_viewer_js(cid: str, rel_path: str) -> str:
       return;
     }}
     let renderer;
+    let camera;
+    let mat = null;
+    let geometryRef = null;
+    let frameOk = false;
+    let stopped = false;
     try {{
       renderer = new THREE.WebGLRenderer({{ antialias: true, preserveDrawingBuffer: true }});
     }} catch (err) {{
@@ -4720,7 +5105,7 @@ def _stl_viewer_js(cid: str, rel_path: str) -> str:
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xffffff);
 
-    const camera = new THREE.PerspectiveCamera(45, w / h, 1, 100000);
+    camera = new THREE.PerspectiveCamera(45, w / h, 1, 100000);
     camera.position.set(300, 300, 500);
 
     const controls = new THREE.OrbitControls(camera, renderer.domElement);
@@ -4730,6 +5115,54 @@ def _stl_viewer_js(cid: str, rel_path: str) -> str:
     const dl = new THREE.DirectionalLight(0xffffff, 1.0);
     dl.position.set(1, 2, 1).normalize();
     scene.add(dl);
+
+    function applyMaterial(type) {{
+      try {{
+        if (!mat) return;
+        mat.wireframe = false;
+        if (type === 'mdf') {{
+          const tex = makeWoodTexture();
+          if (tex) {{
+            if (geometryRef) addPlanarUVs(geometryRef, 3);
+            mat.map = tex;
+            mat.color.setHex(0xffffff);
+            mat.roughness = 0.65;
+            mat.metalness = 0.05;
+          }} else {{
+            mat.map = null;
+            mat.color.setHex(0x8b5a2b);
+            mat.roughness = 0.7;
+            mat.metalness = 0.1;
+          }}
+        }} else if (type === 'black') {{
+          mat.map = null;
+          mat.color.setHex(0x1e293b);
+          mat.roughness = 0.3;
+          mat.metalness = 0.3;
+        }} else if (type === 'blue') {{
+          mat.map = null;
+          mat.color.setHex(0x3b82f6);
+          mat.roughness = 0.5;
+          mat.metalness = 0.2;
+        }} else if (type === 'gray') {{
+          mat.map = null;
+          mat.color.setHex(0x64748b);
+          mat.roughness = 0.5;
+          mat.metalness = 0.2;
+        }} else if (type === 'wireframe') {{
+          mat.wireframe = true;
+        }}
+        mat.needsUpdate = true;
+      }} catch (e) {{
+        console.log('[stl-viewer] applyMaterial falhou', e.message);
+        if (mat) {{
+          mat.map = null;
+          mat.color.setHex(0x1e293b);
+          mat.needsUpdate = true;
+        }}
+      }}
+    }}
+    window.setStlMaterial_{cid} = applyMaterial;
 
     const loader = new THREE.STLLoader();
     loader.load(STL_URL,
@@ -4743,8 +5176,11 @@ def _stl_viewer_js(cid: str, rel_path: str) -> str:
           const center = new THREE.Vector3();
           box.getCenter(center);
           geometry.translate(-center.x, -center.y, -center.z);
-          const material = new THREE.MeshStandardMaterial({{ color: 0x3b82f6, roughness: 0.5, metalness: 0.15 }});
-          scene.add(new THREE.Mesh(geometry, material));
+          geometryRef = geometry;
+          mat = new THREE.MeshStandardMaterial({{ color: 0x1e293b, roughness: 0.3, metalness: 0.3 }});
+          scene.add(new THREE.Mesh(geometry, mat));
+          applyMaterial('black');
+          console.log('[stl-viewer] modelo carregado:', geometry.attributes.position.count, 'verts');
           const radius = size.length() / 2;
           const dist = (radius * 2.4) / Math.tan((Math.PI / 180) * 22.5);
           camera.position.set(dist * 0.6, dist * 0.8, dist * 0.7);
@@ -4753,6 +5189,12 @@ def _stl_viewer_js(cid: str, rel_path: str) -> str:
           camera.updateProjectionMatrix();
           controls.target.set(0, 0, 0);
           controls.update();
+          setTimeout(function () {{
+            if (!frameOk) {{
+              stopped = true;
+              showFallback(container, 'WebGL não produziu quadro (GPU intermitente).');
+            }}
+          }}, 1500);
         }} catch (e) {{
           container.innerHTML = '<div style="color:#ef5350;padding:20px;font-family:sans-serif;font-size:14px">Erro ao processar STL: ' + e.message + '</div>';
         }}
@@ -4765,19 +5207,25 @@ def _stl_viewer_js(cid: str, rel_path: str) -> str:
     );
 
     function animate() {{
+      if (stopped) return;
       requestAnimationFrame(animate);
       controls.update();
-      try {{ renderer.render(scene, camera); }} catch (e) {{ console.error('[stl-viewer] render:', e.message); }}
+      try {{
+        renderer.render(scene, camera);
+        frameOk = true;
+      }} catch (e) {{ console.error('[stl-viewer] render:', e.message); }}
     }}
     animate();
 
-    window.addEventListener('resize', function () {{
-      const w2 = container.clientWidth || w;
+    function resize() {{
+      const w2 = container.clientWidth || container.offsetWidth || w;
       const h2 = container.clientHeight || h;
       camera.aspect = w2 / h2;
       camera.updateProjectionMatrix();
       renderer.setSize(w2, h2);
-    }});
+    }}
+    window.resizeStl_{cid} = resize;
+    window.addEventListener('resize', resize);
   }}
   (function waitStl() {{
     const c = document.getElementById(CONTAINER_ID);
@@ -4789,129 +5237,7 @@ def _stl_viewer_js(cid: str, rel_path: str) -> str:
 """
 
 
-@ui.page("/viewer")
-def viewer_page():
-    _header("AuroraCAD — Visualizar")
-    ui.add_head_html(f"<script>{VIEWER_PAN_JS}</script>", shared=False)
-    ui.add_head_html(
-        '<script src="/threejs/three.min.js"></script>'
-        '<script src="/threejs/STLLoader.js"></script>'
-        '<script src="/threejs/OrbitControls.js"></script>',
-        shared=False,
-    )
 
-    subdirs = sorted([d for d in OUTPUT_DIR.iterdir() if d.is_dir()]) if OUTPUT_DIR.exists() else []
-    subdir_names = [d.name for d in subdirs]
-
-    preview_card = [None]
-    current_files: list[Path] = []
-    file_select_ref = [None]
-
-    def _load_file(filepath: Path):
-        if not filepath:
-            return
-        preview_card[0].clear()
-        with preview_card[0]:
-            if filepath.suffix == ".svg":
-                try:
-                    import re as _re
-                    content = filepath.read_text(encoding="utf-8")
-                    svg_clean = _re.sub(r'^<\?xml[^>]*>\s*', '', content)
-                    ui.html(
-                        f'<div id="svg-viewer" class="viewer-svg"'
-                        f' style="transform-origin:0 0;cursor:grab;user-select:none"'
-                        f' onmousedown="viewerPanStart(event.clientX,event.clientY);this.style.cursor=\'grabbing\'"'
-                        f' onmousemove="viewerPanMove(event.clientX,event.clientY)"'
-                        f' onmouseup="viewerPanEnd();this.style.cursor=\'grab\'"'
-                        f' onmouseleave="viewerPanEnd();this.style.cursor=\'grab\'">'
-                        f'{svg_clean}</div>'
-                    )
-                except Exception as e:
-                    ui.label(f"Erro: {e}").classes("text-negative")
-            elif filepath.suffix == ".png":
-                ui.image(str(filepath.resolve())).style("max-width:100%")
-            elif filepath.suffix == ".stl":
-                rel_path = str(filepath.relative_to(OUTPUT_DIR)).replace("\\", "/")
-                _stl_viewer_seq[0] += 1
-                cid = f"stl-container-{_stl_viewer_seq[0]}"
-                log.info("[STL] Carregando %s", filepath.name)
-                ui.html(
-                    f'<div id="{cid}" style="width:100%;height:calc(100vh - 195px);min-height:450px;'
-                    f'background:#ffffff;border:1px solid #e0e0e0;border-radius:8px;overflow:hidden;position:relative;">'
-                    f'<div style="color:#90a4ae;padding:24px;font-family:sans-serif;font-size:14px">'
-                    f'Carregando modelo 3D de <b>{filepath.name}</b>...</div></div>'
-                )
-                ui.run_javascript(_stl_viewer_js(cid, rel_path))
-
-    def _enter_folder(folder_name: str):
-        folder = OUTPUT_DIR / folder_name
-        if not folder.exists():
-            return
-        files = sorted(f for f in folder.iterdir() if f.suffix in (".svg", ".png", ".stl"))
-        current_files.clear()
-        current_files.extend(files)
-        names = [f.name for f in files]
-        sel = file_select_ref[0]
-        if sel is not None:
-            sel.options = names
-            sel.value = names[0] if names else None
-            sel.update()
-        if files:
-            _load_file(files[0])
-
-    with ui.row().classes("w-full items-stretch flex-nowrap").style("min-height: calc(100vh - 50px)"):
-        _sidebar()
-        with ui.column().classes("flex-1 p-4 gap-3 overflow-hidden min-w-0"):
-            # Toolbar — mesmo padrão do Ajustar
-            with ui.row().classes("w-full items-end gap-2 flex-nowrap").props('id="viewer-toolbar"'):
-                with ui.card().props("flat bordered dense").classes("q-pa-xs"):
-                    with ui.row().classes("items-center gap-0 no-wrap"):
-                        ui.button("ZOOM", icon="fit_screen",
-                                  on_click=lambda: ui.run_javascript("viewerReset()"))\
-                            .props('flat color=black stack title="Resetar zoom"').classes("toolbar-btn")
-                with ui.card().props("flat bordered dense").classes("status-card q-pa-xs q-px-sm"):
-                    with ui.column().classes("gap-0 no-wrap items-start"):
-                        with ui.row().classes("items-center gap-1 no-wrap"):
-                            ui.icon("folder", size="12px").classes("text-gray-400")
-                            ui.label("Pasta").classes("text-xs text-gray-400")
-                        ui.select(
-                            subdir_names,
-                            value=subdir_names[0] if subdir_names else None,
-                            on_change=lambda e: _enter_folder(e.value) if e.value else None,
-                        ).props("borderless dense").classes("status-select text-xs font-bold")
-                with ui.card().props("flat bordered dense").classes("status-card q-pa-xs q-px-sm"):
-                    with ui.column().classes("gap-0 no-wrap items-start"):
-                        with ui.row().classes("items-center gap-1 no-wrap"):
-                            ui.icon("image", size="12px").classes("text-gray-400")
-                            ui.label("Arquivo").classes("text-xs text-gray-400")
-                        file_sel = ui.select(
-                            [],
-                            value=None,
-                            on_change=lambda e: _load_file(
-                                next((f for f in current_files if f.name == e.value), None)
-                            ) if e.value else None,
-                        ).props("borderless dense").classes("status-select text-xs font-bold")
-                        file_select_ref[0] = file_sel
-
-            with ui.row().classes("w-full items-center justify-end"):
-                ui.label("Ctrl+scroll = zoom").classes("text-xs text-gray-400 italic")
-
-            preview_card[0] = ui.card().props("flat bordered")\
-                .classes("w-full flex-1 overflow-hidden").style("min-height: 500px")
-            with preview_card[0]:
-                if not subdir_names:
-                    with ui.column().classes("items-center justify-center w-full h-full gap-3").style("min-height:300px"):
-                        ui.icon("folder_off", size="48px").classes("text-gray-400")
-                        ui.label("Nenhum documento gerado ainda.").classes("text-gray-400 text-base")
-                        ui.label("Vá em Gerar → Executar para criar os documentos.").classes("text-gray-400 text-sm")
-                        ui.button("Ir para Gerar", icon="play_circle",
-                                  on_click=lambda: ui.run_javascript("window.location.href='/generate'"))\
-                            .props("outline color=primary")
-                else:
-                    ui.label("Selecione uma pasta.").classes("text-gray-400")
-
-    if subdir_names:
-        ui.timer(0.1, lambda: _enter_folder(subdir_names[0]), once=True)
 
 
 def _progress_indicator():
@@ -4941,7 +5267,6 @@ def _sidebar(dark_toggle=None):
         for href, icon, label in [
             ("/", "dashboard", "Dashboard"),
             ("/generate", "play_circle", "Gerar"),
-            ("/viewer", "visibility", "Visualizar"),
             ("/configure", "tune", "Ajustar"),
             ("/profiles", "manage_accounts", "Perfis"),
             ("/presets", "auto_awesome", "Presets"),
@@ -4955,6 +5280,10 @@ def _sidebar(dark_toggle=None):
                 ui.icon(icon, size="20px").classes("nav-icon")
                 ui.label(label).classes("text-sm nav-label")
         ui.separator().classes("q-my-md")
+        with ui.row().classes("items-center gap-3 q-px-md q-py-sm cursor-pointer rounded nav-item").on("click", lambda: _log_dialog().open()):
+            ui.icon("terminal", size="20px").classes("nav-icon")
+            ui.label("Log de atividades").classes("text-sm nav-label")
+        ui.separator().classes("q-my-md")
         ui.label("Tema").classes("text-xs font-bold uppercase tracking-wider text-gray-500 mb-1 q-px-sm")
         ui.dark_mode().bind_value(app.storage.user, 'dark_mode')
         with ui.row().classes("items-center gap-2 q-px-sm"):
@@ -4963,15 +5292,22 @@ def _sidebar(dark_toggle=None):
             ui.icon("dark_mode", size="16px").classes("text-gray-400")
 
 
-def _log_section():
-    global log_widget
-    # Caixa de log recolhida por padrão (botão para expandir), para não poluir
-    # o rodapé das páginas. O conteúdo continua sendo atualizado mesmo fechado.
-    with ui.expansion("Log de atividades", icon="terminal", group="log_section").classes("w-full q-mt-3"):
-        log_widget = ui.log().classes("w-full h-[250px]").props("dark")
+def _log_dialog() -> ui.dialog:
+    # Log de atividades em janela popup. O timer só é ativado quando a janela
+    # é aberta pelo usuário, evitando consumo na event loop e travamentos de
+    # teardown em testes automatizados.
+    with ui.dialog() as dlg, ui.card().classes("w-[820px] max-w-[92vw] flex flex-col").style("height: 560px; max-height: 88vh"):
+        with ui.row().classes("w-full items-center justify-between q-pb-sm"):
+            with ui.row().classes("items-center gap-2"):
+                ui.icon("terminal", size="20px").classes("text-primary")
+                ui.label("Log de atividades").classes("text-base font-bold")
+            with ui.row().classes("items-center gap-1"):
+                ui.button("Limpar", on_click=lambda: log_lines.clear(), icon="delete_sweep") \
+                    .props("flat dense size=sm color=negative").tooltip("Limpa o histórico do log")
+                ui.button("Fechar", on_click=dlg.close, icon="close").props("flat dense size=sm")
+        ui.separator().classes("q-mb-sm")
+        log_widget = ui.log().classes("w-full flex-1 min-h-[300px]").props("dark")
 
-        # Sincroniza log_lines -> widget na event loop do cliente (seguro para
-        # pushs vindos de threads de fundo, ex.: run_command).
         sync = {"index": 0}
 
         def _sync_log():
@@ -4985,7 +5321,10 @@ def _log_section():
                 pass  # client disconnected
 
         _sync_log()
-        ui.timer(0.4, _sync_log)
+        timer = ui.timer(0.4, _sync_log, active=False)
+        dlg.on('open', timer.activate)
+        dlg.on('close', timer.deactivate)
+    return dlg
 
 
 # ── Driver Management ──────────────────────────────────────────────────────────
@@ -5330,7 +5669,20 @@ def _export_dossier_pdf(d):
     out.parent.mkdir(parents=True, exist_ok=True)
     dossier_to_pdf(d, out)
     ui.download(out)
-    ui.notify("PDF do relatório baixado", type="positive")
+    ui.notify("Dossiê Consolidado gerado com sucesso com todos os desenhos técnicos apensados!", type="positive")
+
+
+def _export_consolidated_all_formats():
+    from config.profile import load_profile, profile_path
+    from exporters.document_engine import build_consolidated_document, export_document_all_formats
+    profile_name = _get_active_profile_name()
+    profile = load_profile(profile_path(profile_name))
+    doc = build_consolidated_document(profile)
+    base_out = OUTPUT_DIR / "dossier" / "Dossie_Engenharia_Aurora_2.1"
+    base_out.parent.mkdir(parents=True, exist_ok=True)
+    export_document_all_formats(doc, base_out)
+    ui.download(base_out.with_suffix(".pdf"))
+    ui.notify("Dossiê completo gerado (.pdf, .txt, .md, .docx)!", type="positive")
 
 
 # ── Startup ───────────────────────────────────────────────────────────────────

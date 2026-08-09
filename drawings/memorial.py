@@ -19,7 +19,7 @@ def _header(view: OrthoView, w: float, title: str) -> None:
         title,
         font_size=FONTS.memorial_title,
         font_weight="bold",
-        fill="#1a5276",
+        fill="#34495e",
         text_anchor="middle",
         font_family="Courier New",
     )
@@ -53,7 +53,7 @@ def _field(
 
 def _section(view: OrthoView, title: str, x: float, y: float, w: float = 380) -> float:
     """Draw a blue section banner at y (top-edge) and return the next y below it."""
-    view.rect(x, y, w, 9, fill="#1a5276", stroke="none", rx=2)
+    view.rect(x, y, w, 9, fill="#34495e", stroke="none", rx=2)
     view.text(
         x + 4,
         y + 7,
@@ -100,7 +100,7 @@ def _table_header(
     w: float = 380,
     rh: float = 9,
 ) -> float:
-    view.rect(x, y, w, rh, fill="#1a5276", stroke="none", rx=1)
+    view.rect(x, y, w, rh, fill="#34495e", stroke="none", rx=1)
     return _table_row(view, cols, x, y, col_widths, header=True, rh=rh)
 
 
@@ -334,13 +334,13 @@ def generate_mem003() -> OrthoView:
     bx0 = 30
 
     # Terminal box
-    view.rect(bx0, by - 8, 40, 16, fill="#e8f0fe", stroke="#1a5276", stroke_width=0.5, rx=3)
+    view.rect(bx0, by - 8, 40, 16, fill="#e8f0fe", stroke="#34495e", stroke_width=0.5, rx=3)
     view.text(
         bx0 + 20,
         by + 3,
         "BORNE",
         font_size=FONTS.diagram_label,
-        fill="#1a5276",
+        fill="#34495e",
         text_anchor="middle",
         font_family="Courier New",
     )
@@ -444,7 +444,7 @@ def generate_mem003() -> OrthoView:
             36,
             16,
             fill="#e8f0fe",
-            stroke="#1a5276",
+            stroke="#34495e",
             stroke_width=0.5,
             rx=3,
         )
@@ -453,7 +453,7 @@ def generate_mem003() -> OrthoView:
             by2 + 3,
             "BORNE",
             font_size=FONTS.diagram_label,
-            fill="#1a5276",
+            fill="#34495e",
             text_anchor="middle",
             font_family="Courier New",
         )

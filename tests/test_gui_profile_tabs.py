@@ -189,6 +189,24 @@ def test_profile_edit_tabs():
             _click_button(user, 'Fechar')
             assert not hd.value
 
+            # ── tweeter em 'Drivers por Posição': seletor grava tweeter_driver ──
+            _switch_tab(user, 'sistema')
+            with user._client:
+                tw_sel = next(s for s in ElementFilter(kind=ui.select)
+                              if s.props.get('label') == 'Driver — Tweeter')
+            assert len(tw_sel.options) >= 3, 'deveria haver ao menos 3 tweeters no banco'
+            tw_label = next(opt for opt in tw_sel.options if 'CAT' in opt)
+            with user._client:
+                tw_sel.value = tw_label
+                for listener in tw_sel._event_listeners.values():
+                    if listener.type == 'change':
+                        handle_event(listener.handler,
+                                     ValueChangeEventArguments(sender=tw_sel, client=user.client, value=tw_label))
+                        break
+            with user._client:
+                assert any(getattr(l, 'text', '') == 'CAT378'
+                           for l in ElementFilter(kind=ui.label)), \
+                    'composição do sistema deveria refletir o tweeter escolhido'
             # ── amplificação: preset de amp + canais derivados da topologia ──
             with user._client:
                 amp_sel = next(s for s in ElementFilter(kind=ui.select)

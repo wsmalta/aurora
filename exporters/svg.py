@@ -98,8 +98,7 @@ def _render_element(elem) -> str:
         }
         if "text_anchor" in p:
             props["text-anchor"] = p["text_anchor"]
-        if "font_weight" in p:
-            props["font-weight"] = p["font_weight"]
+        props["font-weight"] = p.get("font_weight", "bold")
         if "font_style" in p:
             props["font-style"] = p["font_style"]
         if "transform" in p:
@@ -186,6 +185,29 @@ def _render_element_styled(elem, style, ov: dict) -> str:
         return _render_element(elem)
 
 
+def _partition_text(elements):
+    """Split elements into (non-text, text) so text can be rendered on top."""
+    non_text, texts = [], []
+    for elem in elements:
+        t = elem.type if hasattr(elem, "type") else elem.get("type", "")
+        (texts if t == "text" else non_text).append(elem)
+    return non_text, texts
+
+
+def _render_styled_view(lines: list, elements, style, ov: dict, indent: str = "    ") -> None:
+    """Append a view's elements to ``lines`` honoring ``style``/``ov``.
+
+    Non-text geometry is emitted first and text on top, so no label is ever
+    hidden under fills/hatches. Shared by every view renderer (ortho/sections/
+    exploded) so the styling pipeline lives in exactly one place.
+    """
+    non_text, texts = _partition_text(elements)
+    for elem in non_text:
+        lines.append(indent + _render_element_styled(elem, style, ov))
+    for elem in texts:
+        lines.append(indent + _render_element_styled(elem, style, ov))
+
+
 def _render_styled_label(
     tid: str,
     base_x: float,
@@ -217,7 +239,7 @@ def _svg_header(w: float, h: float) -> str:
     return (
         f'<?xml version="1.0" encoding="UTF-8"?>\n'
         f'<svg xmlns="http://www.w3.org/2000/svg" '
-        f'width="{w}mm" height="{h}mm" viewBox="0 0 {w} {h}">\n'
+        f'width="100%" height="100%" viewBox="0 0 {w} {h}" preserveAspectRatio="xMidYMid meet">\n'
     )
 
 
@@ -296,7 +318,7 @@ def _svg_carimbo(
         value, vfs = _fit_text(value, value_max_w, _SVG_FONTS.stamp.value_font_size)
         lines.append(
             f'  <text x="{x0 + label_col_w + 3}" y="{ry + row_h * 0.65:.1f}" '
-            f'font-family="Courier New" font-size="{vfs}" '
+            f'font-family="Courier New" font-size="{vfs}" font-weight="bold" '
             f'>{value}</text>'
         )
     gx, gy = 14, h - 22
@@ -344,18 +366,13 @@ def prancha_svg(
     inner_lines = []
     scale_attr = f' scale({vscale})' if vscale < 1 else ''
     inner_lines.append(f'  <g transform="translate({ox:.1f}, {oy:.1f}){scale_attr}">\n')
-    for elem in view.elements:
+    non_text, texts = _partition_text(view.elements)
+    for elem in non_text:
+        inner_lines.append("    " + _render_element(elem))
+    for elem in texts:
         inner_lines.append("    " + _render_element(elem))
     inner_lines.append("  </g>\n")
     inner_content = "".join(inner_lines)
-
-    if vscale < 1:
-        compensate = 0.5 / vscale
-        inner_content = re.sub(
-            r'font-size="([\d.]+)"',
-            lambda m: f'font-size="{int(round(float(m.group(1)) * compensate))}"',
-            inner_content,
-        )
 
     lines = [_svg_header(W, H), _svg_styles(), _arrow_defs(), _svg_border(W, H)]
     if title:
@@ -403,7 +420,7 @@ def svg_from_ortho(
 
     layout: list[tuple[str, float, float]] = []
     front_x = pad
-    front_y = y_title + abs(s.view_label_y) + 10
+    front_y = y_title + abs(s.view_label_y) + 20
 
     for name in views:
         if name == "front":
@@ -434,8 +451,7 @@ def svg_from_ortho(
         view = views[name]
         lines.append(f'  <g transform="translate({ox:.1f}, {oy:.1f})">\n')
         lines.append("    " + _render_styled_label("view_label", view.width / 2, s.view_label_y, view.name, s, ov))
-        for elem in view.elements:
-            lines.append("    " + _render_element_styled(elem, s, ov))
+        _render_styled_view(lines, view.elements, s, ov)
         lines.append("  </g>\n")
 
     lines.append(_svg_footer())
@@ -448,37 +464,59 @@ def svg_from_section(
     style: Optional[SectionStyle] = None,
 ) -> str:
     s = style or SectionStyle()
-    max_w = max(v.width for v in sections.values())
-    max_h = max(v.height for v in sections.values())
-    n = len(sections)
+    names = list(sections.keys())
+    n = len(names)
+    if n == 0:
+        return _svg_header(s.pad * 2, 80) + _svg_footer()
+
     cols = min(n, s.columns)
     rows_v = math.ceil(n / cols)
     pad = s.pad
     spacing = s.spacing
-    total_w = cols * (max_w + spacing) + pad
-    total_h = rows_v * (max_h + spacing) + 40
+
+    # Grid flexível: cada coluna assume a largura máxima das vistas que ocupa e
+    # cada linha a altura máxima — assim o corte C-C (frontal, largo) não
+    # infla as células dos cortes A-A/B-B. Cada vista é centralizada na célula.
+    widths: dict = {}
+    heights: dict = {}
+    for idx, name in enumerate(names):
+        v = sections[name]
+        r, c = divmod(idx, cols)
+        widths[(r, c)] = v.width
+        heights[(r, c)] = v.height
+    col_w = [
+        max(widths[(r, c)] for r in range(rows_v) if (r, c) in widths) for c in range(cols)
+    ]
+    row_h = [
+        max(heights[(r, c)] for c in range(cols) if (r, c) in heights) for r in range(rows_v)
+    ]
+    total_w = pad + sum(col_w) + spacing * (cols - 1) + pad
+    total_h = 40 + sum(row_h) + spacing * (rows_v - 1) + pad
 
     ov = getattr(s, 'text_overrides', {})
     lines = [_svg_header(total_w, total_h), _svg_styles(), _arrow_defs()]
     if title:
         lines.append(_render_styled_label("title", total_w / 2, s.title_y, title, s, ov))
 
-    y_offset = s.title_y + abs(s.view_label_y) + 10
-    x_offset = pad
-    col = 0
-    for name, view in sections.items():
-        lines.append(f'  <g transform="translate({x_offset}, {y_offset})">\n')
-        lines.append("    " + _render_styled_label(f"section_label_{name}", view.width / 2, s.view_label_y, view.name, s, ov))
-        for elem in view.elements:
-            lines.append("    " + _render_element_styled(elem, s, ov))
-        lines.append("  </g>\n")
-        col += 1
-        if col >= cols:
-            col = 0
-            x_offset = pad
-            y_offset += max_h + spacing
-        else:
-            x_offset += max_w + spacing
+    y_offset = s.title_y + abs(s.view_label_y) + 20
+    for r in range(rows_v):
+        x_offset = pad
+        for c in range(cols):
+            idx = r * cols + c
+            if idx >= n:
+                break
+            name = names[idx]
+            view = sections[name]
+            cell_w = col_w[c]
+            cell_h = row_h[r]
+            ox = x_offset + (cell_w - view.width) / 2
+            oy = y_offset + (cell_h - view.height) / 2
+            lines.append(f'  <g transform="translate({ox:.1f}, {oy:.1f})">\n')
+            lines.append("    " + _render_styled_label(f"section_label_{name}", view.width / 2, s.view_label_y, view.name, s, ov))
+            _render_styled_view(lines, view.elements, s, ov)
+            lines.append("  </g>\n")
+            x_offset += cell_w + spacing
+        y_offset += row_h[r] + spacing
 
     lines.append(_svg_footer())
     return "".join(lines)
@@ -498,8 +536,7 @@ def svg_from_exploded(
     if title:
         lines.append(_render_styled_label("title", w / 2, s.title_y, title, s, ov))
     lines.append(f'  <g transform="translate({off}, {off + 6})">\n')
-    for elem in ev.elements:
-        lines.append("    " + _render_element_styled(elem, s, ov))
+    _render_styled_view(lines, ev.elements, s, ov)
     lines.append("  </g>\n")
     lines.append(_svg_footer())
     return "".join(lines)
@@ -560,14 +597,6 @@ def wrap_for_prancha(
         title_text = m.group(1)
         content = content[:m.start()] + content[m.end():]
         content = content.strip()
-
-    # Compensate font sizes so they appear at intended size after scaling
-    compensate = 0.5 / vscale
-    content = re.sub(
-        r'font-size="([\d.]+)"',
-        lambda m: f'font-size="{int(round(float(m.group(1)) * compensate))}"',
-        content,
-    )
 
     lines = [_svg_header(W, H), _svg_styles(), _arrow_defs(), _svg_border(W, H)]
     if title_text:

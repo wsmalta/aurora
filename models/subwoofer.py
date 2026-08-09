@@ -78,6 +78,29 @@ class SubwooferCabinet(Cabinet):
             height=s.internal_height,
             thickness=s.panel,
             quantity=1,
+            cutouts=[
+                Cutout(
+                    x=s.internal_width / 2,
+                    y=s.internal_height - 70,
+                    diameter=s.terminal_hole_diameter,
+                    description=f"Furo do borne Ø{s.terminal_hole_diameter:.0f}mm",
+                )
+            ]
+            if len(centers) == 1
+            else [
+                Cutout(
+                    x=s.internal_width / 4,
+                    y=s.internal_height - 70,
+                    diameter=s.terminal_hole_diameter,
+                    description=f"Furo do borne A Ø{s.terminal_hole_diameter:.0f}mm",
+                ),
+                Cutout(
+                    x=3 * s.internal_width / 4,
+                    y=s.internal_height - 70,
+                    diameter=s.terminal_hole_diameter,
+                    description=f"Furo do borne B Ø{s.terminal_hole_diameter:.0f}mm",
+                ),
+            ],
             notes=("Furo para borne" if len(centers) == 1 else "Dois furos para bornes"),
         )
         self.add_panel(back)

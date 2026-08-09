@@ -140,7 +140,7 @@ def _draw_hatch(ax, x: float, y: float, w: float, h: float, pattern: _Pattern) -
 
 
 def _render_primitive(ax, elem, tx: float, ty: float, sx: float, sy: float,
-                      patterns: dict[str, _Pattern]) -> None:
+                      patterns: dict[str, _Pattern], font_comp: float = 1.0) -> None:
     tag = _local(elem.tag)
     if tag == "rect":
         x = _num(elem.get("x")) * sx + tx
@@ -185,7 +185,7 @@ def _render_primitive(ax, elem, tx: float, ty: float, sx: float, sy: float,
         x = _num(elem.get("x")) * sx + tx
         y = _num(elem.get("y")) * sy + ty
         text = "".join(elem.itertext())
-        fs = _num(elem.get("font-size"), 6.0) * sx * MM2PT
+        fs = _num(elem.get("font-size"), 6.0) * sx * MM2PT * font_comp
         family = (elem.get("font-family") or "").lower()
         weight = (elem.get("font-weight") or "").lower()
         anchor = elem.get("text-anchor") or "start"
@@ -197,7 +197,7 @@ def _render_primitive(ax, elem, tx: float, ty: float, sx: float, sy: float,
 
 
 def _walk(ax, elem, tx: float, ty: float, sx: float, sy: float,
-          patterns: dict[str, _Pattern]) -> None:
+          patterns: dict[str, _Pattern], font_comp: float = 1.0) -> None:
     dt, dy, dsx, dsy = _split_transform(elem.get("transform"))
     ctx, cty = tx + dt * sx, ty + dy * sy
     csx, csy = sx * dsx, sy * dsy
@@ -206,13 +206,21 @@ def _walk(ax, elem, tx: float, ty: float, sx: float, sy: float,
         if tag == "defs":
             continue
         if tag == "g":
-            _walk(ax, child, ctx, cty, csx, csy, patterns)
+            _walk(ax, child, ctx, cty, csx, csy, patterns, font_comp)
         elif tag in ("rect", "line", "circle", "text"):
-            _render_primitive(ax, child, ctx, cty, csx, csy, patterns)
+            _render_primitive(ax, child, ctx, cty, csx, csy, patterns, font_comp)
 
 
-def render_svg(svg: str, filepath: str, fmt: str = "png", dpi: int = 144) -> None:
-    """Render an Aurora SVG string to PNG or PDF."""
+def render_svg(svg: str, filepath: str, fmt: str = "png", dpi: int = 144,
+               fit_page: tuple[float, float] | None = None,
+               margin_mm: float = 12.0) -> None:
+    """Render an Aurora SVG string to PNG or PDF.
+
+    By default the page matches the drawing's native size (SVG units = mm).
+    When ``fit_page`` is given (e.g. ``(297, 210)`` for A4), the drawing is
+    scaled up/down to fill the page as much as possible and centered; the text
+    scales proportionally with the geometry (unified proportions).
+    """
     if "<svg" not in svg:
         raise ValueError("Conteúdo não parece um SVG")
     root = ET.fromstring(svg)
@@ -224,11 +232,27 @@ def render_svg(svg: str, filepath: str, fmt: str = "png", dpi: int = 144) -> Non
         W = _num(re.sub(r"[^\d.]", "", root.get("width") or "800"), 800.0)
         H = _num(re.sub(r"[^\d.]", "", root.get("height") or "600"), 600.0)
 
-    fig, ax = plt.subplots(figsize=(W / 25.4, H / 25.4), dpi=dpi)
+    if fit_page:
+        PW, PH = fit_page
+        scale = min((PW - 2 * margin_mm) / max(W, 1.0),
+                    (PH - 2 * margin_mm) / max(H, 1.0))
+        scale = max(scale, 1e-6)
+        ox = (PW - W * scale) / 2.0
+        oy = (PH - H * scale) / 2.0
+        fig_w, fig_h = PW / 25.4, PH / 25.4
+        xlim, ylim = (0.0, PW), (PH, 0.0)
+        font_comp = 1.0
+    else:
+        ox, oy, scale = 0.0, 0.0, 1.0
+        fig_w, fig_h = W / 25.4, H / 25.4
+        xlim, ylim = (0.0, W), (H, 0.0)
+        font_comp = 1.0
+
+    fig, ax = plt.subplots(figsize=(fig_w, fig_h), dpi=dpi)
     fig.patch.set_facecolor("white")
     ax.set_facecolor("white")
-    ax.set_xlim(0, W)
-    ax.set_ylim(H, 0)
+    ax.set_xlim(*xlim)
+    ax.set_ylim(*ylim)
     ax.set_aspect("equal")
     ax.set_axis_off()
 
@@ -237,6 +261,6 @@ def render_svg(svg: str, filepath: str, fmt: str = "png", dpi: int = 144) -> Non
         if _local(elem.tag) == "pattern" and elem.get("id"):
             patterns[elem.get("id")] = _Pattern(elem)
 
-    _walk(ax, root, 0.0, 0.0, 1.0, 1.0, patterns)
+    _walk(ax, root, ox, oy, scale, scale, patterns, font_comp)
     fig.savefig(filepath, format=fmt, facecolor="white")
     plt.close(fig)

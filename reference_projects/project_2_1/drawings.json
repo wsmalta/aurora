@@ -2,24 +2,24 @@
   "satellite": {
     "ortho": {
       "path": 2,
-      "circle": 5,
-      "rect": 3,
-      "line": 47,
-      "text": 21
+      "circle": 6,
+      "rect": 4,
+      "line": 57,
+      "text": 29
     },
     "sections": {
       "path": 2,
-      "circle": 5,
-      "rect": 26,
-      "line": 39,
-      "text": 26
+      "circle": 8,
+      "rect": 37,
+      "line": 57,
+      "text": 38
     },
     "exploded": {
       "path": 2,
       "circle": 12,
       "rect": 7,
-      "line": 14,
-      "text": 31
+      "line": 15,
+      "text": 29
     }
   },
   "subwoofer": {
@@ -27,22 +27,22 @@
       "path": 2,
       "circle": 7,
       "rect": 4,
-      "line": 58,
-      "text": 26
+      "line": 67,
+      "text": 32
     },
     "sections": {
       "path": 2,
-      "circle": 4,
-      "rect": 32,
-      "line": 108,
-      "text": 40
+      "circle": 8,
+      "rect": 46,
+      "line": 126,
+      "text": 52
     },
     "exploded": {
       "path": 2,
       "circle": 13,
       "rect": 11,
       "line": 5,
-      "text": 36
+      "text": 34
     }
   }
 }

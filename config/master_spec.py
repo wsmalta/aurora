@@ -44,6 +44,7 @@ class SatelliteSpec(BaseModel):
     brace_anchor_from_top: bool = Field(
         default=False, description="Posições de travessa (brace_pos_y1/y2) medidas do topo da caixa"
     )
+    terminal_hole_diameter: float = Field(default=47.0, description="Diâmetro do furo para o terminal borne redondo (mm)")
 
     @property
     def brace_width(self):
@@ -169,6 +170,7 @@ class SubwooferSpec(BaseModel):
     num_chambers: int = Field(
         default=2, description="Número de câmaras seladas do subwoofer (1 ou 2). 1 = driver único centralizado, sem divisória."
     )
+    terminal_hole_diameter: float = Field(default=47.0, description="Diâmetro do furo para o terminal borne redondo (mm)")
 
     @property
     def has_dual_chambers(self) -> bool:

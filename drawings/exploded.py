@@ -41,7 +41,7 @@ class ExplodedView:
 
     def assembly_arrow(self, x, y, label: str, direction: str = "down"):
         """Seta direcional de montagem (como nos manuais JBL/Klipsch)."""
-        color = "#1a5276"
+        color = "#34495e"
         if direction == "down":
             self.line(x, y, x, y + 10, stroke=color, stroke_width=0.6)
             self.line(x, y, x - 3.5, y + 5, stroke=color, stroke_width=0.6)
@@ -77,11 +77,9 @@ def generate_satellite_exploded(spec=None) -> ExplodedView:
 
     y = 50
     ev.rect(lx, y, _MDF, s.height, fill="#e0d0b0", stroke="#000", stroke_width=0.5)
-    ev.text(lx + _MDF / 2, y + 25, "LAT", font_size=FONTS.note_tiny, text_anchor="middle")
-    ev.text(lx + _MDF / 2, y + 33, "ESQ", font_size=FONTS.note_tiny, text_anchor="middle")
+    ev.text(lx + _MDF / 2, y + 25, "LAT ESQ", font_size=FONTS.note_tiny, text_anchor="middle")
     ev.rect(rx, y, _MDF, s.height, fill="#e0d0b0", stroke="#000", stroke_width=0.5)
-    ev.text(rx + _MDF / 2, y + 25, "LAT", font_size=FONTS.note_tiny, text_anchor="middle")
-    ev.text(rx + _MDF / 2, y + 33, "DIR", font_size=FONTS.note_tiny, text_anchor="middle")
+    ev.text(rx + _MDF / 2, y + 25, "LAT DIR", font_size=FONTS.note_tiny, text_anchor="middle")
 
     ev.rect(cx - half_w, y, s.width, s.height, fill="#d8c8a8", stroke="#000", stroke_width=0.5)
     tweeter_y = y + 85
@@ -90,11 +88,11 @@ def generate_satellite_exploded(spec=None) -> ExplodedView:
     ev.text(cx, woofer_y + 3, 'W 6"', font_size=FONTS.driver_label, text_anchor="middle")
     ev.circle(cx, tweeter_y, s.tweeter_cutout / 2, fill=_CIRCLE_FILL, stroke="#000", stroke_width=0.4)
     ev.text(cx, tweeter_y + 3, 'T 1"', font_size=FONTS.driver_label, text_anchor="middle")
-    _part_label(ev, cx, y + s.height + 10, "FRENTE DUPLA ({:.0f} mm)".format(s.front))
+    _part_label(ev, cx, y + s.height - 12, "FRENTE DUPLA ({:.0f} mm)".format(s.front))
 
     ev.balloon(lx + _MDF / 2, y + 30, lx - 12, y - 10, 5)
     ev.balloon(rx + _MDF / 2, y + 30, rx + _MDF + 12, y - 10, 6)
-    ev.balloon(cx, y + 15, cx, y + 15, 4, leader=False)
+    ev.balloon(cx, y + 32, cx, y + 32, 4, leader=False)
     ev.balloon(cx, tweeter_y, cx + half_w + 35, tweeter_y - 20, 3)
     ev.balloon(cx, woofer_y, cx + half_w + 35, woofer_y - 30, 2)
 
@@ -119,7 +117,7 @@ def generate_satellite_exploded(spec=None) -> ExplodedView:
         y_fu = y_br + 4
     ev.rect(cx - half_w, y_fu, s.width, _MDF, fill="#ddd0b8", stroke="#000", stroke_width=0.5)
     _part_label(ev, cx, y_fu + _MDF + 10, "FUNDO", FONTS.part_label)
-    ev.balloon(cx, y_fu + _MDF / 2, cx, y_fu + _MDF / 2, 9, leader=False)
+    ev.balloon(cx, y_fu + _MDF / 2, cx + half_w + 35, y_fu - 10, 9)
     ev.assembly_arrow(cx, y_fu + 4, "FUNDO", "up")
 
     y_ba = y_fu + 42
@@ -181,11 +179,9 @@ def generate_subwoofer_exploded(spec=None) -> ExplodedView:
 
     y = 50
     ev.rect(lx, y, _MDF, s.height, fill="#e0d0b0", stroke="#000", stroke_width=0.5)
-    ev.text(lx + _MDF / 2, y + 25, "LAT", font_size=FONTS.note_tiny, text_anchor="middle")
-    ev.text(lx + _MDF / 2, y + 33, "ESQ", font_size=FONTS.note_tiny, text_anchor="middle")
+    ev.text(lx + _MDF / 2, y + 25, "LAT ESQ", font_size=FONTS.note_tiny, text_anchor="middle")
     ev.rect(rx, y, _MDF, s.height, fill="#e0d0b0", stroke="#000", stroke_width=0.5)
-    ev.text(rx + _MDF / 2, y + 25, "LAT", font_size=FONTS.note_tiny, text_anchor="middle")
-    ev.text(rx + _MDF / 2, y + 33, "DIR", font_size=FONTS.note_tiny, text_anchor="middle")
+    ev.text(rx + _MDF / 2, y + 25, "LAT DIR", font_size=FONTS.note_tiny, text_anchor="middle")
 
     driver_y = y + 210
     ev.rect(cx - half_w, y, s.width, s.height, fill="#d8c8a8", stroke="#000", stroke_width=0.5)
@@ -213,7 +209,7 @@ def generate_subwoofer_exploded(spec=None) -> ExplodedView:
         dh = 200
         ev.rect(cx - s.divider / 2, y_d, s.divider, dh, fill="#c0b090", stroke="#000", stroke_width=0.5)
         ev.text(cx, y_d + 20, "DIV", font_size=FONTS.driver_label, text_anchor="middle")
-        ev.text(cx, y_d + 28, f"{s.divider:.0f}", font_size=FONTS.driver_label, text_anchor="middle")
+        ev.text(cx, y_d + 35, f"{s.divider:.0f}", font_size=FONTS.driver_label, text_anchor="middle")
         ev.text(cx, y_d + dh - 10, f"ALT {s.height:.0f} mm", font_size=FONTS.note_tiny, text_anchor="middle", fill="#555")
         ev.balloon(cx, y_d + dh / 2, cx, y_d + dh / 2, 4, leader=False)
         divider_bottom = y_d + dh

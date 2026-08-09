@@ -372,6 +372,7 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
             insert=(_hx, _hy),
             text_anchor="middle",
             font_size=_ov_hdr.get("font_size", style.font_size_header),
+            font_weight="bold",
         )
         _t_hdr.attribs['data-text-id'] = f'header_{sheet_idx}'
         _t_hdr.attribs['data-text-prop'] = 'font_size_header'
@@ -418,6 +419,7 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
                         insert=(_ovn.get("x", pw / 2), _ovn.get("y", name_y)),
                         text_anchor="middle",
                         font_size=fs,
+                        font_weight="bold",
                         fill=color, style="pointer-events: none;",
                     )
                     _t1.attribs['data-text-id'] = 'label'
@@ -431,6 +433,7 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
                         insert=(_ovd.get("x", pw / 2), _ovd.get("y", dim_y)),
                         text_anchor="middle",
                         font_size=fs_dim,
+                        font_weight="bold",
                         fill=color, style="pointer-events: none;",
                     )
                     _t2.attribs['data-text-id'] = 'label'
@@ -484,6 +487,7 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
                     f"{num}. {short} {w:.0f}×{h:.0f}mm",
                     insert=(_ovl.get("x", tx), _ovl.get("y", ty)),
                     font_size=leg_fs,
+                    font_weight="bold",
                     fill="#444",
                     style="pointer-events: none;",
                 )
@@ -530,7 +534,7 @@ def _render_cutplan_svg(plan: CutPlan, title: str = "", style=None, interactive=
         )
         stamp_g.add(
             dwg.text(value, insert=(x0 + label_col_w + 2, ry + row_h * 0.65),
-                     font_size=style.font_size_stamp)
+                     font_size=style.font_size_stamp, font_weight="bold")
         )
     dwg.add(stamp_g)
 

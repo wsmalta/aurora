@@ -49,6 +49,7 @@ class CenterSpec(BaseModel):
     corner_radius: float = Field(default=8, description="Raio dos cantos (mm)")
     brace_type: str = Field(default="none", description="Tipo de travessa: horizontal, vertical, window, none")
     brace_quantity: int = Field(default=0, description="Total de travessas")
+    terminal_hole_diameter: float = Field(default=47.0, description="Diâmetro do furo para o terminal borne redondo (mm)")
 
     @property
     def woofer_count(self) -> int:
@@ -154,7 +155,15 @@ class CenterCabinet(Cabinet):
             height=s.internal_height,
             thickness=s.panel,
             quantity=1,
-            notes="Furo do borne",
+            cutouts=[
+                Cutout(
+                    x=s.internal_width / 2,
+                    y=s.internal_height - 70,
+                    diameter=s.terminal_hole_diameter,
+                    description=f"Furo do borne Ø{s.terminal_hole_diameter:.0f}mm",
+                )
+            ],
+            notes=f"Furo do borne Ø{s.terminal_hole_diameter:.0f}mm",
         )
         self.add_panel(back)
 

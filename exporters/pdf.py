@@ -448,10 +448,22 @@ def generate_orthographic_pdf(cabinet: Cabinet, filepath: str, views_data: dict,
     c.save()
 
 
+def _safe_hex(color_str: str, default=white):
+    if not color_str or not isinstance(color_str, str) or not color_str.startswith("#"):
+        return default
+    c = color_str.strip()
+    if len(c) == 4:
+        c = f"#{c[1]*2}{c[2]*2}{c[3]*2}"
+    try:
+        return HexColor(c)
+    except Exception:
+        return default
+
+
 def _draw_view_on_canvas(c: canvas.Canvas, view, scale: float) -> None:
     vh = view.height
 
-    for elem in view.elements:
+    def _draw(elem) -> None:
         t = elem.type
         p = elem.props
 
@@ -468,9 +480,9 @@ def _draw_view_on_canvas(c: canvas.Canvas, view, scale: float) -> None:
             elif fill == "#e8dcc8" or fill.startswith("url(#"):
                 c.setFillColor(MDF_COLOR)
             else:
-                c.setFillColor(HexColor(fill) if fill.startswith("#") else white)
+                c.setFillColor(_safe_hex(fill, white))
             if stroke != "none":
-                c.setStrokeColor(HexColor(stroke) if stroke.startswith("#") else black)
+                c.setStrokeColor(_safe_hex(stroke, black))
                 c.setLineWidth(sw)
                 c.rect(x, y, w, h, fill=1, stroke=1)
             else:
@@ -483,10 +495,18 @@ def _draw_view_on_canvas(c: canvas.Canvas, view, scale: float) -> None:
             fill = p.get("fill", "none")
             stroke = p.get("stroke", "#000")
             sw = float(p.get("stroke_width", 0.5))
-            c.setStrokeColor(HexColor(stroke) if stroke.startswith("#") else black)
-            c.setFillColor(HexColor(fill) if fill.startswith("#") and fill != "none" else white)
+            c.setStrokeColor(_safe_hex(stroke, black))
             c.setLineWidth(sw)
-            c.circle(cx, cy, r, fill=1, stroke=1)
+            if p.get("stroke_dasharray"):
+                parts = p["stroke_dasharray"].split(",")
+                c.setDash(int(parts[0]), int(parts[1]) if len(parts) > 1 else 2)
+            else:
+                c.setDash()
+            if fill == "none":
+                c.circle(cx, cy, r, fill=0, stroke=1)
+            else:
+                c.setFillColor(_safe_hex(fill, white))
+                c.circle(cx, cy, r, fill=1, stroke=1)
 
         elif t == "line":
             x1 = p["x1"] * scale
@@ -495,7 +515,7 @@ def _draw_view_on_canvas(c: canvas.Canvas, view, scale: float) -> None:
             y2 = (vh - p["y2"]) * scale
             stroke = p.get("stroke", "#000")
             sw = float(p.get("stroke_width", 0.3))
-            c.setStrokeColor(HexColor(stroke) if stroke.startswith("#") else black)
+            c.setStrokeColor(_safe_hex(stroke, black))
             c.setLineWidth(sw)
             if p.get("stroke_dasharray"):
                 parts = p["stroke_dasharray"].split(",")
@@ -508,15 +528,25 @@ def _draw_view_on_canvas(c: canvas.Canvas, view, scale: float) -> None:
             x = p["x"] * scale
             y = (vh - p["y"]) * scale
             text = p.get("text", "")
-            fs = int(p.get("font_size", 10))
+            fs = max(int(round(p.get("font_size", 10) * scale)), 1)
             fill = p.get("fill", "#000")
-            use.raw(c, FONT_MONO, fs)
-            c.setFillColor(HexColor(fill) if fill.startswith("#") else black)
+            use.raw(c, FONT_MONO_BOLD, fs)
+            c.setFillColor(_safe_hex(fill, black))
             if p.get("text_anchor") == "middle":
                 c.drawCentredString(x, y, text)
             elif p.get("text_anchor") == "end":
                 c.drawRightString(x, y, text)
             else:
                 c.drawString(x, y, text)
+
+    def _elem_type(elem) -> str:
+        return elem.type if hasattr(elem, "type") else elem.get("type", "")
+
+    for elem in view.elements:
+        if _elem_type(elem) != "text":
+            _draw(elem)
+    for elem in view.elements:
+        if _elem_type(elem) == "text":
+            _draw(elem)
 
     c.setDash()

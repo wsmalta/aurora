@@ -148,6 +148,12 @@ def _brace_type_label(brace_type: str) -> str:
     }.get(brace_type, "horizontais")
 
 
+def _brace_callout(view, cx, y_top, text):
+    """Chamada vertical acima da travessa no corte B-B (evita texto cortado)."""
+    view.line(cx, y_top, cx, y_top - 14, stroke="#999", stroke_width=0.3, stroke_dasharray="6,3")
+    view.text(cx, y_top - 18, text, font_size=FONTS.leader, fill="#333", font_family="Courier New", text_anchor="middle")
+
+
 def _brace_rows(spec, rows: int, int_h: float, b_thick: float) -> list[float]:
     """Centros verticais (medidos da base interna) das travessas horizontais.
 
@@ -166,6 +172,133 @@ def _brace_rows(spec, rows: int, int_h: float, b_thick: float) -> list[float]:
     margin = b_thick / 2 + 10
     usable = max(int_h - 2 * margin, 0)
     return [margin + usable * (i + 1) / (rows + 1) for i in range(rows)]
+
+
+def _generate_frontal_section(spec, driver_key=None) -> SectionView:
+    """Corte C-C (frontal) — seção num plano paralelo ao painel frontal.
+
+    Projeção largura × altura com o painel frontal removido: os painéis de
+    contorno (topo/base/laterais) aparecem cortados (hatch MDF), a cavidade e o
+    painel traseiro são vistos de frente, com a manta, a divisória (SUB dual),
+    as travessas e a posição de montagem dos transdutores (tracejado — montados
+    na frente removida).
+    """
+    s = spec
+    w, h, p = s.width, s.height, s.panel
+    off, m_top, m_bottom, m_left, m_right = 10, 32, 38, 14, 34
+    view = SectionView("Corte C-C (Frontal)", w + m_left + m_right, h + m_top + m_bottom)
+    x0 = off + m_left
+    y0 = off + m_top
+    dash = dict(stroke="#666", stroke_width=0.3, stroke_dasharray="4,2", fill="none")
+
+    # ── Painéis de contorno cortados pelo plano ───────────────────────────
+    view.mdf_section(x0, y0, w, p)              # topo
+    view.mdf_section(x0, y0 + h - p, w, p)      # base
+    view.mdf_section(x0, y0, p, h)              # lateral esquerda
+    view.mdf_section(x0 + w - p, y0, p, h)      # lateral direita
+
+    # ── Cavidade interna (painel traseiro ao fundo) ───────────────────────
+    ix, iy, iw, ih = x0 + p, y0 + p, w - 2 * p, h - 2 * p
+    view.rect(ix, iy, iw, ih, fill="#f5f0e8", stroke="#000", stroke_width=0.5)
+    view.leader(x0 + w - p - 2, y0 + h - p - 20, "Painel traseiro", direction="left")
+
+    # ── Manta poliester (perímetro interno) ───────────────────────────────
+    m = _MANTA_T
+    view.manta_strip(ix + 2, iy + 2, iw - 4, m)
+    view.manta_strip(ix + 2, iy + ih - m - 2, iw - 4, m)
+    view.manta_strip(ix + 2, iy + 2, m, ih - 4)
+    view.manta_strip(ix + iw - m - 2, iy + 2, m, ih - 4)
+    view.leader(x0 + w - p - m - 2, iy + m + 8, "Manta poliester 40 mm", direction="left")
+
+    # ── Divisória central (SUB dual) ──────────────────────────────────────
+    if getattr(s, "has_divider", False):
+        d = getattr(s, "divider", 0)
+        view.mdf_section(x0 + w / 2 - d / 2, iy, d, ih)
+
+    # ── Travessas ─────────────────────────────────────────────────────────
+    if hasattr(s, "driver_centers_x"):
+        # SUB: geometria única compartilhada com o 3D e os cortes A-A/B-B
+        from structural.braces import subwoofer_braces
+
+        _drv = DRIVERS.get(driver_key)
+        magnet = getattr(_drv, "magnet_diameter_mm", None) or getattr(
+            s, "brace_default_magnet_diameter", 134.0
+        )
+        plates = subwoofer_braces(s, magnet_diameter=magnet)
+        labeled: set = set()
+        for pl in plates:
+            xA = x0 + w / 2 + (pl.cy - pl.dy / 2)
+            xB = x0 + w / 2 + (pl.cy + pl.dy / 2)
+            yT = y0 + h / 2 - (pl.cz + pl.dz / 2)
+            yB = y0 + h / 2 - (pl.cz - pl.dz / 2)
+            if pl.kind == "window":
+                view.rect(xA, yT, xB - xA, yB - yT, fill="#e8dfd0", stroke="#333", stroke_width=0.4)
+                op = pl.opening
+                if op is not None:
+                    gxA = x0 + w / 2 + (pl.cy - op.sz_a / 2)
+                    gxB = x0 + w / 2 + (pl.cy + op.sz_a / 2)
+                    gyT = y0 + h / 2 - (pl.cz + op.sz_b / 2)
+                    gyB = y0 + h / 2 - (pl.cz - op.sz_b / 2)
+                    view.rect(gxA, gyT, gxB - gxA, gyB - gyT, fill="#f5f0e8", stroke="#666", stroke_width=0.3, stroke_dasharray="3,3")
+            else:
+                view.rect(xA, yT, xB - xA, yB - yT, fill="#d8c8a8", stroke="#000", stroke_width=0.4)
+            key = round(pl.cz, 1)
+            if key in labeled:
+                continue
+            labeled.add(key)
+            if pl.kind == "window":
+                lbl = "Window Brace"
+            elif pl.kind == "vertical":
+                lbl = "Travessa vertical"
+            else:
+                lbl = "Travessa sup." if pl.cz >= 0 else "Travessa inf."
+            view.text(x0 + w / 2, yT - 6, lbl, font_size=FONTS.annotation, text_anchor="middle")
+    else:
+        # SAT/CEN/ATM: travessas horizontais (shelf) — mesmas posições do A-A
+        b_type = getattr(s, "brace_type", "horizontal")
+        if b_type != "none" and (getattr(s, "brace_quantity", 0) or 0) > 0:
+            ys = sorted(_brace_rows(s, s.brace_quantity, ih, p))
+            for i, yy in enumerate(ys):
+                cy_top = p + yy
+                view.rect(x0 + p, y0 + cy_top - p / 2, iw, p, fill="#d8c8a8", stroke="#000", stroke_width=0.4)
+                lbl = ("Travessa inf." if i == 0 else "Travessa sup.") if len(ys) == 2 else f"Travessa {i + 1}"
+                view.text(x0 + w / 2, y0 + cy_top + 12, lbl, font_size=FONTS.annotation, text_anchor="middle")
+
+    # ── Transdutores (posição de montagem — tracejado, frente removida) ──
+    if hasattr(s, "driver_centers_x"):
+        driver_specs = [
+            (cx, s.driver_center_y, s.driver_cutout / 2,
+             f"Sub {'A' if i == 0 else 'B'}" if len(s.driver_centers_x) > 1 else 'Sub 10"')
+            for i, cx in enumerate(s.driver_centers_x)
+        ]
+    elif hasattr(s, "woofer_center_xs"):
+        driver_specs = [(x, s.transducer_center_y, s.woofer_cutout / 2, "Woofer") for x in s.woofer_center_xs]
+        driver_specs.append((s.tweeter_center_x, s.transducer_center_y, s.tweeter_cutout / 2, "Tweeter"))
+    else:
+        driver_specs = [
+            (s.woofer_center_x, s.woofer_center_y, s.woofer_cutout / 2, "Woofer"),
+            (s.tweeter_center_x, s.tweeter_center_y, s.tweeter_cutout / 2, "Tweeter"),
+        ]
+    for cx, cy_top, r, lbl in driver_specs:
+        view.circle(x0 + cx, y0 + cy_top, r, **dash)
+        view.text(x0 + cx, y0 + cy_top + r + 12, lbl, font_size=FONTS.annotation, text_anchor="middle")
+    view.text(ix + 4, iy + m + 30, "Vista interna - frente removida", font_size=FONTS.note, fill="#666")
+
+    # ── Furos dos bornes (painel traseiro, visto de frente) ───────────────
+    term_d = getattr(s, "terminal_hole_diameter", 47.0)
+    term_xs = list(s.driver_centers_x) if hasattr(s, "driver_centers_x") else [w / 2]
+    term_y = h - p - 70
+    for tx in term_xs:
+        view.circle(x0 + tx, y0 + term_y, term_d / 2, **dash)
+    view.leader(x0 + term_xs[0], y0 + term_y + term_d / 2 + 4,
+                f"Furo do borne Ø{term_d:.0f} (traseiro)", direction="left")
+
+    # ── Cotas principais ──────────────────────────────────────────────────
+    view.dim_h(x0, x0 + w, y0 + h, f"{w:.0f}")
+    view.dim_h(x0 + p, x0 + w - p, y0 + h + 16, f"interno {iw:.0f}")
+    view.dim_v(x0 + w, y0, y0 + h, f"{h:.0f}")
+
+    return view
 
 
 def generate_satellite_sections(spec=None, sat_driver_key="BOMBER6-100-4") -> dict[str, SectionView]:
@@ -187,7 +320,7 @@ def generate_satellite_sections(spec=None, sat_driver_key="BOMBER6-100-4") -> di
     # Identificação de peças (IDs da BOM)
     aa.part_id(10 + s.depth / 2, 10, "P01", "Topo", "up")
     aa.part_id(10 + s.depth / 2, 10 + s.height, "P08", "Base", "down")
-    aa.part_id(10 + s.front / 2, 10 + s.height / 2, "P04", f"Frente (2×{s.panel:.0f})", "right")
+    aa.part_id(10 + s.front / 2, 10 + s.height / 2 - 30, "P04", f"Frente (2×{s.panel:.0f})", "right")
     aa.part_id(10 + s.depth - s.panel / 2, 10 + s.height / 2, "P09", "Fundo", "left")
 
     # Internal volume
@@ -262,7 +395,7 @@ def generate_satellite_sections(spec=None, sat_driver_key="BOMBER6-100-4") -> di
     aa.leader(10 + s.front - 2, woofer_y, "Chanfro 45° atras", direction="left")
 
     aa.text(
-        int_x + int_w / 2, s.height + 35,
+        int_x + int_w / 2, s.height + 50,
         "Prof. util: {:.0f} mm ({:.0f}-{:.0f}-{:.0f})".format(s.internal_depth, s.depth, s.front, s.panel),
         font_size=FONTS.note, fill="#666", text_anchor="middle",
     )
@@ -305,7 +438,7 @@ def generate_satellite_sections(spec=None, sat_driver_key="BOMBER6-100-4") -> di
         if b_type == "vertical":
             bby = bb_int_y + (bb_int_h - s.panel) / 2
             bb.rect(bbx, bby, int_w - 8, s.panel, fill="none", stroke="#999", stroke_width=0.3, stroke_dasharray="6,3")
-            bb.leader(bbx + int_w - 8 + 4, bby + s.panel / 2, f"Travessas {_brace_type_label(b_type)} (fora do plano)", direction="right")
+            _brace_callout(bb, bbx + int_w / 2, bby, f"Travessas {_brace_type_label(b_type)} (fora do plano)")
         elif b_type == "window":
             bby = bb_int_y + (bb_int_h - s.brace_height) / 2
             bb.rect(bbx, bby, int_w - 8, s.brace_height, fill="#e8dfd0", stroke="#333", stroke_width=0.4)
@@ -314,11 +447,11 @@ def generate_satellite_sections(spec=None, sat_driver_key="BOMBER6-100-4") -> di
             win_x = bbx + ((int_w - 8) - win_w) / 2
             win_y = bby + (s.brace_height - win_h) / 2
             bb.rect(win_x, win_y, win_w, win_h, fill="#f5f0e8", stroke="#666", stroke_width=0.3, stroke_dasharray="3,3")
-            bb.leader(bbx + int_w - 8 + 4, bby + s.brace_height / 2, f"Travessas {_brace_type_label(b_type)}", direction="right")
+            _brace_callout(bb, bbx + int_w / 2, bby, f"Travessas {_brace_type_label(b_type)}")
         else:
             bby = bb_int_y + (bb_int_h - s.brace_height) / 2
             bb.rect(bbx, bby, int_w - 8, s.brace_height, fill="none", stroke="#999", stroke_width=0.3, stroke_dasharray="6,3")
-            bb.leader(bbx + int_w - 8 + 4, bby + s.brace_height / 2, f"Travessas {_brace_type_label(b_type)} (fora do plano)", direction="right")
+            _brace_callout(bb, bbx + int_w / 2, bby, f"Travessas {_brace_type_label(b_type)} (fora do plano)")
 
     # Woofer and tweeter near front panel (matching A-A position)
     cx = bb_int_x + 20
@@ -327,13 +460,14 @@ def generate_satellite_sections(spec=None, sat_driver_key="BOMBER6-100-4") -> di
     bb.circle(cx, cy_bb - 25, 12, fill="#fff", stroke="#000", stroke_width=0.5)
     bb.text(cx, cy_bb + 38, "Woofer + Tweeter", font_size=FONTS.annotation, text_anchor="middle")
 
-    bb.leader(cx + 30 + 4, cy_bb, "Montados no painel frontal")
+    bb.line(cx, cy_bb - 25 - 12, cx, cy_bb - 25 - 12 - 12, stroke="#000", stroke_width=0.3)
+    bb.text(cx + 4, cy_bb - 25 - 12 - 14, "Montados no painel frontal", font_size=FONTS.leader, fill="#333", font_family="Courier New")
 
     bb.dim_h(10, 10 + s.depth, s.width + 10, f"{s.depth:.0f}")
     bb.dim_h(10, 10 + s.front, s.width + 22, f"{s.front:.0f}")
     bb.dim_h(10 + s.depth - s.panel, 10 + s.depth, s.width + 22, f"{s.panel:.0f}")
 
-    return {"aa": aa, "bb": bb}
+    return {"aa": aa, "bb": bb, "cc": _generate_frontal_section(s)}
 
 
 def _draw_subwoofer_braces_2d(view, s, view_type, sub_driver_key):
@@ -374,7 +508,8 @@ def _draw_subwoofer_braces_2d(view, s, view_type, sub_driver_key):
 
                     if not leader_drawn:
                         view.text(bx + bw / 2, by + bh / 2 - 42, "Window Brace (paralela ao frontal)", font_size=FONTS.annotation, text_anchor="middle")
-                        view.leader(bx + bw / 2, gy + gh / 2, f"Janela {op.sz_a:.0f}x{op.sz_b:.0f} mm (ímã Ø{magnet:.0f}mm)", direction="right")
+                        view.line(bx + bw / 2, gy + gh / 2, bx + bw / 2, gy + gh / 2 - 78, stroke="#999", stroke_width=0.3, stroke_dasharray="6,3")
+                        view.text(bx + bw / 2, gy + gh / 2 - 82, f"Janela {op.sz_a:.0f}x{op.sz_b:.0f} mm (ímã Ø{magnet:.0f}mm)", font_size=FONTS.leader, fill="#333", font_family="Courier New", text_anchor="middle")
                         leader_drawn = True
 
                     if not depth_dim_drawn:
@@ -451,7 +586,7 @@ def generate_subwoofer_sections(spec=None, sub_driver_key="BOMBER10-4") -> dict[
     aa.part_id(10 + s.depth / 2, 10, "P01", "Topo", "up")
     aa.part_id(10 + s.depth / 2, 10 + s.height, "P09", "Base", "down")
     aa.part_id(10 + s.front / 2, 10 + s.height / 2, "P03", f"Frente (2×{s.panel:.0f})", "right")
-    aa.part_id(10 + s.depth - s.panel / 2, 10 + s.height / 2, "P10", "Fundo", "left")
+    aa.part_id(10 + s.depth - s.panel / 2, 10 + s.height / 2, "P10", "Fundo", "down")
 
     # Internal volume (between top/bottom panels, between front/back panels)
     int_x = 10 + s.front
@@ -541,12 +676,13 @@ def generate_subwoofer_sections(spec=None, sub_driver_key="BOMBER10-4") -> dict[
     # Bornes (on back panel, at driver height)
     term_y2 = cy
     aa.rect(10 + s.depth - s.panel - 4, term_y2 - 7, 8, 14, fill="#d5f5e3", stroke="#1e8449", stroke_width=0.4)
-    aa.leader(10 + s.depth - s.panel - 4, term_y2, "Borne (painel traseiro)", direction="left")
+    aa.line(10 + s.depth - s.panel - 4, term_y2, 10 + s.depth - s.panel - 4, term_y2 - 45, stroke="#999", stroke_width=0.3, stroke_dasharray="6,3")
+    aa.text(10 + s.depth - s.panel - 4, term_y2 - 49, "Borne (painel traseiro)", font_size=FONTS.leader, fill="#333", font_family="Courier New", text_anchor="middle")
 
     # Chamfer note
     aa.leader(10 + s.front - 2, cy, "Chanfro 45° atras ambos drivers", direction="left")
 
-    aa.text(int_x + int_w / 2, s.height + 35, "Prof. util: {:.0f} mm".format(s.internal_depth),
+    aa.text(int_x + int_w / 2, s.height + 50, "Prof. util: {:.0f} mm".format(s.internal_depth),
             font_size=FONTS.note, fill="#666", text_anchor="middle")
 
     aa.translate(15, 0)
@@ -602,7 +738,7 @@ def generate_subwoofer_sections(spec=None, sub_driver_key="BOMBER10-4") -> dict[
     else:
         for x_pos in [bb_int_x + 2, bb_int_x + bb_int_w - 2 - m_b]:
             bb_sec.manta_strip(x_pos, bb_int_y + 2, m_b, bb_int_h - 4)
-    bb_sec.leader(bb_int_x + 2, bb_int_y + m_b + 4, "Manta poliester 40 mm")
+    bb_sec.leader(bb_int_x + bb_int_w - 2 - m_b, bb_int_y + m_b + 55, "Manta poliester 40 mm", direction="left")
 
     # Travessas — desenhadas genericamente a partir da geometria única compartilhada
     _draw_subwoofer_braces_2d(bb_sec, s, "bb", sub_driver_key)
@@ -618,10 +754,12 @@ def generate_subwoofer_sections(spec=None, sub_driver_key="BOMBER10-4") -> dict[
         bb_sec.text(cx, cy + 58, label, font_size=FONTS.annotation, text_anchor="middle")
         bb_sec.rect(bb_term_x - 4, cy - 6, 8, 12, fill="#d5f5e3", stroke="#1e8449", stroke_width=0.4)
     if s.num_drivers == 1:
-        bb_sec.leader(cx + 50 + 4, bb_y0 + s.driver_centers_x[0], "Montado no painel frontal")
+        bb_sec.line(cx, bb_y0 + s.driver_centers_x[0] - 50, cx, bb_y0 + s.driver_centers_x[0] - 56, stroke="#999", stroke_width=0.3, stroke_dasharray="6,3")
+        bb_sec.text(cx, bb_y0 + s.driver_centers_x[0] - 60, "Montado no painel frontal", font_size=FONTS.leader, fill="#333", font_family="Courier New", text_anchor="middle")
         bb_sec.leader(bb_term_x, bb_y0 + s.driver_centers_x[0] + 14, "Borne (1)")
     else:
-        bb_sec.leader(cx + 50 + 4, bb_y0 + s.driver_centers_x[0], "Montados no painel frontal")
+        bb_sec.line(cx, bb_y0 + s.driver_centers_x[0] - 50, cx, bb_y0 + s.driver_centers_x[0] - 56, stroke="#999", stroke_width=0.3, stroke_dasharray="6,3")
+        bb_sec.text(cx, bb_y0 + s.driver_centers_x[0] - 60, "Montados no painel frontal", font_size=FONTS.leader, fill="#333", font_family="Courier New", text_anchor="middle")
         bb_sec.leader(bb_term_x, bb_y0 + s.driver_centers_x[0] + 14, "Bornes (1 por camara)")
 
     # Dimensions
@@ -633,7 +771,7 @@ def generate_subwoofer_sections(spec=None, sub_driver_key="BOMBER10-4") -> dict[
         bb_sec.dim_v(10 + s.depth + 12, bb_y0 + s.panel, div_y, f"Y divisoria {div_y - bb_y0:.0f}")
         bb_sec.dim_v(10 + s.depth + 12, div_y + s.divider, bb_y0 + s.width - s.panel, f"Y livre {bb_y0 + s.width - s.panel - div_y - s.divider:.0f}")
 
-    return {"aa": aa, "bb": bb_sec}
+    return {"aa": aa, "bb": bb_sec, "cc": _generate_frontal_section(s, sub_driver_key)}
 
 
 def generate_center_sections(spec=None, center_driver_key="BOMBER6-100-4") -> dict[str, SectionView]:
@@ -670,7 +808,8 @@ def generate_center_sections(spec=None, center_driver_key="BOMBER6-100-4") -> di
 
     terminal_y = driver_y
     aa.rect(10 + s.depth - s.panel - 4, terminal_y - 7, 8, 14, fill="#d5f5e3", stroke="#1e8449", stroke_width=0.4)
-    aa.leader(10 + s.depth - s.panel - 4, terminal_y + 7, "Borne (painel traseiro)", direction="left")
+    aa.line(10 + s.depth - s.panel - 4, terminal_y + 7, 10 + s.depth - s.panel - 4, terminal_y - 38, stroke="#999", stroke_width=0.3, stroke_dasharray="6,3")
+    aa.text(10 + s.depth - s.panel - 4, terminal_y - 42, "Borne (painel traseiro)", font_size=FONTS.leader, fill="#333", font_family="Courier New", text_anchor="middle")
     aa.leader(10 + s.front - 2, driver_y, "Chanfro 45° atras", direction="left")
     aa.text(int_x + int_w / 2, s.height + 35, "Prof. util: {:.0f} mm ({:.0f}-{:.0f}-{:.0f})".format(s.internal_depth, s.depth, s.front, s.panel), font_size=FONTS.note, fill="#666", text_anchor="middle")
 
@@ -712,4 +851,4 @@ def generate_center_sections(spec=None, center_driver_key="BOMBER6-100-4") -> di
     bb.dim_h(10, 10 + s.depth, s.width + 10, f"{s.depth:.0f}")
     bb.dim_h(10, 10 + s.front, s.width + 22, f"{s.front:.0f}")
 
-    return {"aa": aa, "bb": bb}
+    return {"aa": aa, "bb": bb, "cc": _generate_frontal_section(s)}

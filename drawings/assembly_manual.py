@@ -14,14 +14,14 @@ def _step(
     h: float = 30,
 ) -> float:
     box_color = "#e8f0fe"
-    view.rect(x, y, w, h, fill=box_color, stroke="#1a5276", stroke_width=0.4, rx=3)
+    view.rect(x, y, w, h, fill=box_color, stroke="#34495e", stroke_width=0.4, rx=3)
     view.text(
         x + 4,
         y + 7,
         f"{num}. {title}",
         font_size=FONTS.step_title,
         font_weight="bold",
-        fill="#1a5276",
+        fill="#34495e",
         font_family="Courier New",
     )
     view.text(x + 4, y + 17, detail, font_size=FONTS.step_detail, fill="#333", font_family="Courier New")
@@ -60,11 +60,11 @@ def generate_satellite_assembly(spec=None, cabinet_name: str = "SATELITE S-165")
         f"MANUAL DE MONTAGEM — {cabinet_name}",
         font_size=FONTS.manual_title,
         font_weight="bold",
-        fill="#1a5276",
+        fill="#34495e",
         text_anchor="middle",
         font_family="Courier New",
     )
-    view.line(10, 13, w - 10, 13, stroke="#1a5276", stroke_width=0.5)
+    view.line(10, 13, w - 10, 13, stroke="#34495e", stroke_width=0.5)
 
     view.text(
         w / 2,
@@ -243,11 +243,11 @@ def generate_subwoofer_assembly(spec=None, cabinet_name: str = 'SUBWOOFER DUAL 1
         f'MANUAL DE MONTAGEM — {cabinet_name}',
         font_size=FONTS.manual_title,
         font_weight="bold",
-        fill="#1a5276",
+        fill="#34495e",
         text_anchor="middle",
         font_family="Courier New",
     )
-    view.line(10, 11 + dy, w - 10, 11 + dy, stroke="#1a5276", stroke_width=0.5)
+    view.line(10, 11 + dy, w - 10, 11 + dy, stroke="#34495e", stroke_width=0.5)
 
     view.text(
         w / 2,
@@ -387,8 +387,8 @@ def generate_center_assembly(spec=None, cabinet_name: str = "CANAL CENTRAL C-100
     view = OrthoView("Manual de Montagem — CEN-008", 400, 350)
     w, h = 400, 350
     view.rect(0, 0, w, h, fill="white", stroke="none")
-    view.text(w / 2, 8, f"MANUAL DE MONTAGEM — {cabinet_name}", font_size=FONTS.manual_title, font_weight="bold", fill="#1a5276", text_anchor="middle", font_family="Courier New")
-    view.line(10, 13, w - 10, 13, stroke="#1a5276", stroke_width=0.5)
+    view.text(w / 2, 8, f"MANUAL DE MONTAGEM — {cabinet_name}", font_size=FONTS.manual_title, font_weight="bold", fill="#34495e", text_anchor="middle", font_family="Courier New")
+    view.line(10, 13, w - 10, 13, stroke="#34495e", stroke_width=0.5)
     view.text(w / 2, 20, "Guia passo a passo para montagem do canal central", font_size=FONTS.note, fill="#666", text_anchor="middle", font_family="Courier New", font_style="italic")
 
     cw, ch = 70, 80

@@ -132,7 +132,7 @@ def subwoofer_braces(spec, magnet_diameter=None) -> List[BracePlate]:
             )
 
             # Depth placement strategy for window braces (fractions of inner_d
-            # measured from the FRONT inner face, which sits at `inner_cx`).
+            # measured FROM the physical FRONT inner face into the cavity).
             #   - "front" (default, single plate): continuous in front rigidity.
             #     Plate bending rigidity scales with thickness cubed, so the
             #     front/panel thickness ratio maps to a fraction between 1/4
@@ -145,7 +145,10 @@ def subwoofer_braces(spec, magnet_diameter=None) -> List[BracePlate]:
             #   - "custom": explicit fractions from brace_custom_fractions.
             strategy = getattr(spec, "brace_strategy", "front")
             custom_fracs = list(getattr(spec, "brace_custom_fractions", None) or [])
-            front_inner = inner_cx
+            # Physical front inner face of the cavity in the cabinet frame
+            # (+X toward the front). `inner_cx` is the cavity CENTER, so the
+            # face sits half the internal depth ahead of it.
+            front_inner = inner_cx + inner_d / 2
 
             for i in range(per_chamber):
                 if strategy == "custom" and custom_fracs:
@@ -157,7 +160,7 @@ def subwoofer_braces(spec, magnet_diameter=None) -> List[BracePlate]:
                 else:
                     frac = (i + 1) / (per_chamber + 1)
                 frac = max(0.0, min(1.0, frac))
-                bx = front_inner + inner_d * frac
+                bx = front_inner - inner_d * frac
 
                 braces.append(BracePlate(
                     kind="window",

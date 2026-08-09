@@ -65,7 +65,15 @@ class AtmosCabinet(Cabinet):
             height=s.internal_height,
             thickness=s.panel,
             quantity=1,
-            notes="Furo do borne",
+            cutouts=[
+                Cutout(
+                    x=s.internal_width / 2,
+                    y=s.internal_height - 70,
+                    diameter=s.terminal_hole_diameter,
+                    description=f"Furo do borne Ø{s.terminal_hole_diameter:.0f}mm",
+                )
+            ],
+            notes=f"Furo do borne Ø{s.terminal_hole_diameter:.0f}mm",
         )
         self.add_panel(back)
 

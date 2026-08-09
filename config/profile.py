@@ -172,28 +172,28 @@ class ProjectProfile:
             "wood_thickness": 18, "wood_type": "MDF Ultra Premium", "density": 760,
             "lining_material": "Manta de Poliéster 40 mm", "lining_enabled": True, "enclosure_type": "Selada (Closed)",
             "manufacturer_volume_l": 0.0, "brace_type": "horizontal", "brace_quantity": 2,
-            "brace_auto": False
+            "brace_auto": False, "terminal_hole_diameter": 47.0, "tweeter_cutout": None
         },
         "subwoofer": {
             "custom_dimensions": False, "width": 620, "height": 420, "depth": 340,
             "wood_thickness": 18, "wood_type": "MDF Ultra Premium", "density": 760,
             "lining_material": "Manta de Poliéster 40 mm", "lining_enabled": True, "enclosure_type": "Selada (Closed)",
             "manufacturer_volume_l": 0.0, "brace_type": "horizontal", "brace_quantity": 4,
-            "brace_auto": False
+            "brace_auto": False, "terminal_hole_diameter": 47.0
         },
         "center": {
             "custom_dimensions": False, "width": 420, "height": 210, "depth": 200,
             "wood_thickness": 18, "wood_type": "MDF Ultra Premium", "density": 760,
             "lining_material": "Manta de Poliéster 40 mm", "lining_enabled": True, "enclosure_type": "Selada (Closed)",
             "manufacturer_volume_l": 0.0, "brace_type": "none", "brace_quantity": 0,
-            "brace_auto": False
+            "brace_auto": False, "terminal_hole_diameter": 47.0, "tweeter_cutout": None
         },
         "atmos": {
             "custom_dimensions": False, "width": 200, "height": 320, "depth": 180,
             "wood_thickness": 18, "wood_type": "MDF Ultra Premium", "density": 760,
             "lining_material": "Manta de Poliéster 40 mm", "lining_enabled": True, "enclosure_type": "Selada (Closed)",
             "manufacturer_volume_l": 0.0, "brace_type": "none", "brace_quantity": 0,
-            "brace_auto": False
+            "brace_auto": False, "terminal_hole_diameter": 47.0, "tweeter_cutout": None
         }
     })
 
@@ -347,6 +347,30 @@ def _apply_brace(data: dict, adv: dict, spec_cls, cab_type: str) -> None:
         )
 
 
+def _apply_tweeter_driver(data: dict, profile: ProjectProfile) -> None:
+    """Sobrescreve a geometria do tweeter (furo/rebaixo/parafusos) com os dados do
+    banco de drivers correspondente a ``profile.tweeter_driver``, quando disponíveis.
+    Aplica-se a qualquer caixa 2-vias (satélite, central e atmos)."""
+    key = getattr(profile, "tweeter_driver", "") or ""
+    if not key:
+        return
+    tw = load_all_specs().get(key)
+    if tw is None:
+        return
+    if tw.cutout_mm is not None:
+        data["tweeter_cutout"] = tw.cutout_mm
+    if tw.faceplate_diameter_mm is not None:
+        data["tweeter_recess_diameter"] = tw.faceplate_diameter_mm
+    if tw.recess_depth_mm is not None:
+        data["tweeter_recess_depth"] = tw.recess_depth_mm
+    if tw.screw_count is not None:
+        data["tweeter_screw_count"] = tw.screw_count
+    if tw.screw_pcd_mm is not None:
+        data["tweeter_screw_pcd"] = tw.screw_pcd_mm
+    if tw.screw_size is not None:
+        data["tweeter_screw_size"] = tw.screw_size
+
+
 def build_satellite_spec(profile: ProjectProfile) -> SatelliteSpec:
     data = {k: v for k, v in profile.satellite.items() if k in SatelliteSpec.model_fields}
     adv = profile.advanced_engineering.get("satellite", {})
@@ -358,22 +382,15 @@ def build_satellite_spec(profile: ProjectProfile) -> SatelliteSpec:
         if adv.get("wood_thickness"):
             data["panel"] = float(adv["wood_thickness"])
             data["front"] = float(adv["wood_thickness"]) * 2
+        if adv.get("terminal_hole_diameter") is not None:
+            data["terminal_hole_diameter"] = float(adv["terminal_hole_diameter"])
         _apply_brace(data, adv, SatelliteSpec, "satellite")
-    if profile.tweeter_driver:
-        specs = load_all_specs()
-        tw = specs.get(profile.tweeter_driver)
-        if tw and tw.cutout_mm is not None:
-            data["tweeter_cutout"] = tw.cutout_mm
-        if tw and tw.faceplate_diameter_mm is not None:
-            data["tweeter_recess_diameter"] = tw.faceplate_diameter_mm
-        if tw and tw.recess_depth_mm is not None:
-            data["tweeter_recess_depth"] = tw.recess_depth_mm
-        if tw and tw.screw_count is not None:
-            data["tweeter_screw_count"] = tw.screw_count
-        if tw and tw.screw_pcd_mm is not None:
-            data["tweeter_screw_pcd"] = tw.screw_pcd_mm
-        if tw and tw.screw_size is not None:
-            data["tweeter_screw_size"] = tw.screw_size
+    _apply_tweeter_driver(data, profile)
+    if adv and adv.get("tweeter_cutout") is not None and adv.get("tweeter_cutout") != "":
+        try:
+            data["tweeter_cutout"] = float(adv["tweeter_cutout"])
+        except (TypeError, ValueError):
+            pass
     return SatelliteSpec(**data)
 
 
@@ -389,6 +406,8 @@ def build_subwoofer_spec(profile: ProjectProfile) -> SubwooferSpec:
             data["panel"] = float(adv["wood_thickness"])
             data["front"] = float(adv["wood_thickness"]) * 2
             data["divider"] = float(adv["wood_thickness"]) * 2
+        if adv.get("terminal_hole_diameter") is not None:
+            data["terminal_hole_diameter"] = float(adv["terminal_hole_diameter"])
         _apply_brace(data, adv, SubwooferSpec, "subwoofer")
         if adv.get("sub_mode"):
             mode = str(adv["sub_mode"])
@@ -434,6 +453,8 @@ def build_center_spec(profile: ProjectProfile) -> CenterSpec:
         data = {k: v for k, v in profile.center.items() if k in CenterSpec.model_fields}
         data.pop("layout", None)
 
+    _apply_tweeter_driver(data, profile)
+
     if adv:
         if getattr(profile, "use_advanced_specs", False) and adv.get("custom_dimensions"):
             if adv.get("width"): data["width"] = float(adv["width"])
@@ -442,6 +463,13 @@ def build_center_spec(profile: ProjectProfile) -> CenterSpec:
         if adv.get("wood_thickness"):
             data["panel"] = float(adv["wood_thickness"])
             data["front"] = float(adv["wood_thickness"]) * 2
+        if adv.get("terminal_hole_diameter") is not None:
+            data["terminal_hole_diameter"] = float(adv["terminal_hole_diameter"])
+        if adv.get("tweeter_cutout") is not None and adv.get("tweeter_cutout") != "":
+            try:
+                data["tweeter_cutout"] = float(adv["tweeter_cutout"])
+            except (TypeError, ValueError):
+                pass
         _apply_brace(data, adv, CenterSpec, "center")
 
     data["layout"] = layout
@@ -451,6 +479,7 @@ def build_center_spec(profile: ProjectProfile) -> CenterSpec:
 def build_atmos_spec(profile: ProjectProfile) -> AtmosSpec:
     data = {k: v for k, v in profile.atmos.items() if k in AtmosSpec.model_fields}
     adv = profile.advanced_engineering.get("atmos", {})
+    _apply_tweeter_driver(data, profile)
     if adv:
         if getattr(profile, 'use_advanced_specs', False) and adv.get("custom_dimensions"):
             if adv.get("width"): data["width"] = float(adv["width"])
@@ -459,6 +488,13 @@ def build_atmos_spec(profile: ProjectProfile) -> AtmosSpec:
         if adv.get("wood_thickness"):
             data["panel"] = float(adv["wood_thickness"])
             data["front"] = float(adv["wood_thickness"])
+        if adv.get("terminal_hole_diameter") is not None:
+            data["terminal_hole_diameter"] = float(adv["terminal_hole_diameter"])
+        if adv.get("tweeter_cutout") is not None and adv.get("tweeter_cutout") != "":
+            try:
+                data["tweeter_cutout"] = float(adv["tweeter_cutout"])
+            except (TypeError, ValueError):
+                pass
         _apply_brace(data, adv, AtmosSpec, "atmos")
     return AtmosSpec(**data)
 

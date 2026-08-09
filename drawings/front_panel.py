@@ -106,7 +106,7 @@ font_size=FONTS.annotation,
 
     tw_pcd = s.tweeter_screw_pcd / 2
     wf_pcd = s.woofer_screw_pcd / 2
-    view.leader(cx + p + tw_pcd + 6, tw_y + p, f'PCD {tw_pcd*2:.0f} ({s.tweeter_screw_count}x M{s.tweeter_screw_size.replace("M","")})', direction="right")
+    view.leader(cx + p + tw_pcd + 6, tw_y + p + 24, f'PCD {tw_pcd*2:.0f} ({s.tweeter_screw_count}x M{s.tweeter_screw_size.replace("M","")})', direction="right")
     view.leader(cx + p + wf_pcd + 6, wf_y + p, f'PCD {wf_pcd*2:.0f} ({s.woofer_screw_count}x M{s.woofer_screw_size.replace("M","")})', direction="right")
 
     view.dim_v(s.width + p + 14, p, tw_y + p, f"Y {s.tweeter_center_y:.0f}", offset=12)
@@ -243,7 +243,7 @@ def generate_center_front_panel(spec=None, center_driver_key="BOMBER6-100-4") ->
     from models.center import CenterSpec
     s = spec if spec is not None else CenterSpec()
     p = 10
-    view = OrthoView("Painel Frontal — Usinagem", s.width + 60, s.height + 80)
+    view = OrthoView("Painel Frontal — Usinagem", s.width + 60, s.height + 115)
 
     view.rect(p, p, s.width, s.height, rx=s.corner_radius, fill="#fafafa", stroke="#000", stroke_width=0.7)
     view.centerline(s.width / 2 + p, p, s.width / 2 + p, s.height + p)
@@ -257,7 +257,7 @@ def generate_center_front_panel(spec=None, center_driver_key="BOMBER6-100-4") ->
         view.text(x + p, s.transducer_center_y + p - s.woofer_cutout / 2 - 8, s.woofer_label, text_anchor="middle", font_size=FONTS.annotation, fill="#555")
         view.leader(x + p, s.transducer_center_y + p, f'Furo woofer Ø{s.woofer_cutout:.0f}')
         view.leader(x + p + 18, s.transducer_center_y + p - 10, f'Rebaixo Ø{s.woofer_recess_diameter:.0f} ({s.woofer_recess_depth:.0f} mm)', direction="right")
-        view.leader(x + p + s.woofer_screw_pcd / 2 + 6, s.transducer_center_y + p, f'PCD {s.woofer_screw_pcd:.0f} ({s.woofer_screw_count}x M5)', direction="right")
+        view.leader(x + p + s.woofer_screw_pcd / 2 + 6, s.transducer_center_y + p + 14, f'PCD {s.woofer_screw_pcd:.0f} ({s.woofer_screw_count}x M5)', direction="right")
 
     # Tweeter (right / center no MTM)
     view.circle(s.tweeter_center_x + p, s.transducer_center_y + p, s.tweeter_recess_diameter / 2, fill="none", stroke="#666", stroke_width=0.3, stroke_dasharray="4,2")
@@ -274,9 +274,9 @@ def generate_center_front_panel(spec=None, center_driver_key="BOMBER6-100-4") ->
 
     view.leader(s.tweeter_center_x + p, s.transducer_center_y + p, f'Furo tweeter Ø{s.tweeter_cutout:.0f}')
     view.leader(s.tweeter_center_x + p + 18, s.transducer_center_y + p - 10, f'Rebaixo Ø{s.tweeter_recess_diameter:.0f} ({s.tweeter_recess_depth:.0f} mm)', direction="right")
-    view.leader(s.tweeter_center_x + p + s.tweeter_screw_pcd / 2 + 6, s.transducer_center_y + p, f'PCD {s.tweeter_screw_pcd:.0f} ({s.tweeter_screw_count}x M4)', direction="right")
+    view.leader(s.tweeter_center_x + p + s.tweeter_screw_pcd / 2 + 6, s.transducer_center_y + p + 14, f'PCD {s.tweeter_screw_pcd:.0f} ({s.tweeter_screw_count}x M4)', direction="right")
 
-    y_note = s.height + p + 38
+    y_note = s.height + p + 64
     view.text(s.width / 2 + p, y_note, f"Frente dupla: 2x{s.panel:.0f} mm coladas ({s.front:.0f} mm total)", text_anchor="middle", font_size=FONTS.note, fill="#666")
     view.text(s.width / 2 + p, y_note + 10, "Chanfro traseiro 45° em todos os furos passantes", text_anchor="middle", font_size=FONTS.note, fill="#666")
     view.text(s.width / 2 + p, y_note + 20, "Tolerancia geral: ±0.3 mm  |  Esquadro: ±0.5 mm", text_anchor="middle", font_size=FONTS.note, fill="#666")

@@ -81,7 +81,7 @@ class BaseDrawingStyle:
     stroke_detail: float = 0.5
     stroke_dim: float = 0.3
     view_bg: str = "#fafafa"
-    title_color: str = "#1a5276"
+    title_color: str = "#34495e"
 
     @property
     def output_width(self) -> float:
@@ -113,7 +113,7 @@ class SectionStyle(BaseDrawingStyle):
     columns: int = 2
     min_width: float = 100
     title_y: float = 18
-    view_label_y: float = -14
+    view_label_y: float = -30
     font_size_title: float = 6.0
     font_size_view_label: float = 9.0
     font_size_info: float = 7.0
@@ -136,12 +136,12 @@ class ExplodedStyle(BaseDrawingStyle):
 
 @dataclass
 class TechnicalStyle(BaseDrawingStyle):
-    section_bg: str = "#1a5276"
+    section_bg: str = "#34495e"
     section_text: str = "white"
-    table_header_bg: str = "#1a5276"
+    table_header_bg: str = "#34495e"
     body_text: str = "#333"
     hr_color: str = "#999"
-    cover_banner: str = "#1a5276"
+    cover_banner: str = "#34495e"
 
 
 @dataclass

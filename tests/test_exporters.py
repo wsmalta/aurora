@@ -338,3 +338,95 @@ class TestTextOverridePersistence:
         m = re.search(r'<text ([^>]*data-text-id="info")[^>]*>', svg)
         assert m
         assert 'font-size="12.5"' in m.group(1)
+
+
+class TestDocumentEngineTweeterLabel:
+    """O nome do tweeter nos documentos deriva do perfil (tweeter_driver), não é hard-coded."""
+
+    @staticmethod
+    def _flat_text(doc) -> str:
+        from exporters.document_engine import TableBlock
+        parts = []
+        for b in getattr(doc, "blocks", []):
+            if isinstance(b, TableBlock):
+                for row in b.rows:
+                    parts.extend(str(c) for c in row)
+            else:
+                parts.append(str(getattr(b, "text", "")))
+        return " | ".join(parts)
+
+    def test_default_profile_uses_dc28f(self):
+        from config.profile import default_profile
+        from exporters.document_engine import get_all_documents
+
+        docs = get_all_documents(default_profile())
+        for code in ("MEM-001", "MEM-002", "GEN-003"):
+            text = self._flat_text(docs[code])
+            assert "DC28F-8" in text, f"{code} não exibe o tweeter do perfil"
+
+    def test_changed_tweeter_reflected_in_documents(self):
+        from config.profile import default_profile
+        from exporters.document_engine import get_all_documents
+
+        p = default_profile()
+        p.tweeter_driver = "CAT378"
+        docs = get_all_documents(p)
+        for code in ("MEM-001", "MEM-002", "GEN-003"):
+            text = self._flat_text(docs[code])
+            assert "CAT 378" in text, f"{code} não refletiu o tweeter alterado ({text[:200]})"
+            assert "DC28F-8" not in text
+
+
+class TestSvgRasterA4Fit:
+    """Export dos desenhos do 'ajustar' em PDF A4 com enquadramento maximizado."""
+
+    @staticmethod
+    def _ortho_svg():
+        from config.profile import default_profile, build_satellite_spec
+        from exporters.svg import svg_from_ortho
+        from drawings.orthographic import generate_satellite_orthographic
+
+        p = default_profile()
+        spec = build_satellite_spec(p)
+        views = generate_satellite_orthographic(spec, p.satellite_driver)
+        return svg_from_ortho(views, "TESTE", style=p.ortho_style)
+
+    def test_render_svg_a4_pdf_page_size(self, tmp_path):
+        import re
+        from exporters.svg_raster import render_svg
+
+        fp = str(tmp_path / "a4.pdf")
+        render_svg(self._ortho_svg(), fp, "pdf", fit_page=(297, 210))
+        raw = open(fp, "rb").read().decode("latin1")
+        assert raw.startswith("%PDF")
+        m = re.search(r"/MediaBox\s*\[([^\]]+)\]", raw)
+        assert m, "PDF sem MediaBox"
+        vals = [float(x) for x in m.group(1).split()]
+        w, h = vals[2], vals[3]
+        # A4 = 841.89 x 595.28 pt
+        assert abs(w - 841.89) < 1.0 and abs(h - 595.28) < 1.0
+
+    def test_render_svg_a4_png_matches_page_ratio(self, tmp_path):
+        from exporters.svg_raster import render_svg
+        from PIL import Image
+
+        fp = str(tmp_path / "a4.png")
+        render_svg(self._ortho_svg(), fp, "png", fit_page=(297, 210))
+        with Image.open(fp) as im:
+            w, h = im.size
+        assert abs(w / h - 297 / 210) < 0.05
+
+    def test_render_svg_default_keeps_native_size(self, tmp_path):
+        import re
+        from exporters.svg_raster import render_svg
+
+        fp = str(tmp_path / "native.pdf")
+        render_svg(self._ortho_svg(), fp, "pdf")
+        raw = open(fp, "rb").read().decode("latin1")
+        m = re.search(r"/MediaBox\s*\[([^\]]+)\]", raw)
+        assert m
+        vals = [float(x) for x in m.group(1).split()]
+        w, h = vals[2], vals[3]
+        # sem fit_page a página segue o tamanho natural do desenho (615 x 1166 mm)
+        assert w > 800.0  # > A4 em largura (841pt no A4; natural ~1738pt)
+

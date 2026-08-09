@@ -19,7 +19,7 @@ def _content_index(
         title,
         font_size=ts,
         font_weight="bold",
-        fill="#1a5276",
+        fill="#34495e",
         font_family="Courier New",
     )
     y += 14
@@ -45,7 +45,7 @@ def generate_satellite_cover(spec=None, sat_driver_key="BOMBER6-100-4", project_
     w = 400
 
     # ── Blue banner at TOP (y=0..67) ──────────────────────────────────────
-    view.rect(0, 0, w, 67, fill="#1a5276", stroke="none")
+    view.rect(0, 0, w, 67, fill="#34495e", stroke="none")
     view.text(
         w / 2,
         20,
@@ -86,7 +86,7 @@ def generate_satellite_cover(spec=None, sat_driver_key="BOMBER6-100-4", project_
         font_family="Courier New",
     )
 
-    view.line(14, 70, w - 14, 70, stroke="#1a5276", stroke_width=0.8)
+    view.line(14, 70, w - 14, 70, stroke="#34495e", stroke_width=0.8)
 
     # ── Sub-heading just below banner ──────────────────────────────────────
     view.text(
@@ -94,7 +94,7 @@ def generate_satellite_cover(spec=None, sat_driver_key="BOMBER6-100-4", project_
         82,
         f'SATELITE 6" ({ds.name})',
         font_size=FONTS.cover_subtitle,
-        fill="#1a5276",
+        fill="#34495e",
         text_anchor="middle",
         font_family="Courier New",
     )
@@ -107,7 +107,7 @@ def generate_satellite_cover(spec=None, sat_driver_key="BOMBER6-100-4", project_
         "DADOS DO PROJETO",
         font_size=FONTS.section_heading,
         font_weight="bold",
-        fill="#1a5276",
+        fill="#34495e",
         font_family="Courier New",
     )
     y += 14
@@ -139,7 +139,7 @@ def generate_satellite_cover(spec=None, sat_driver_key="BOMBER6-100-4", project_
         [
             ("SAT-001", "Capa"),
             ("SAT-002", "Vistas ortograficas"),
-            ("SAT-003", "Cortes A-A e B-B"),
+            ("SAT-003", "Cortes A-A, B-B e C-C"),
             ("SAT-004", "Painel frontal (usinagem)"),
             ("SAT-005", "Travamento estrutural"),
             ("SAT-006", "Vista explodida"),
@@ -154,9 +154,9 @@ def generate_satellite_cover(spec=None, sat_driver_key="BOMBER6-100-4", project_
 
     # ── Technical Specs Summary Box (Right Side) ───────────────────────────
     bx, by, bw, bh = 215, 92, 172, 130
-    view.rect(bx, by, bw, bh, fill="#f8f9fa", stroke="#1a5276", stroke_width=0.8)
-    view.text(bx + 8, by + 12, "RESUMO TÉCNICO", font_size=10, font_weight="bold", fill="#1a5276", font_family="Courier New")
-    view.line(bx, by + 18, bx + bw, by + 18, stroke="#1a5276", stroke_width=0.5)
+    view.rect(bx, by, bw, bh, fill="#f8f9fa", stroke="#34495e", stroke_width=0.8)
+    view.text(bx + 8, by + 12, "RESUMO TÉCNICO", font_size=10, font_weight="bold", fill="#34495e", font_family="Courier New")
+    view.line(bx, by + 18, bx + bw, by + 18, stroke="#34495e", stroke_width=0.5)
     specs_summary = [
         ("Dimensões:", f"{ss.width:.0f}×{ss.height:.0f}×{ss.depth:.0f} mm"),
         ("Tipo:", "Caixa Selada"),
@@ -183,21 +183,21 @@ def generate_subwoofer_cover(spec=None, sub_driver_key="BOMBER10-4", project_nam
     w = 400
 
     # ── Blue banner at TOP ──────────────────────────────────────────────────
-    view.rect(0, 12, w, 67, fill="none", stroke="#1a5276", stroke_width=1.0)
-    view.text(w / 2, 32, project_name, font_size=FONTS.cover_title, font_weight="bold", fill="#1a5276", text_anchor="middle", font_family="Courier New")
-    view.text(w / 2, 46, project_subtitle, font_size=FONTS.cover_subtitle, fill="#1a5276", text_anchor="middle", font_family="Courier New")
-    view.line(60, 52, w - 60, 52, stroke="#1a5276", stroke_width=0.5)
-    view.text(w / 2, 62, "DOCUMENTACAO EXECUTIVA", font_size=FONTS.cover_body, fill="#1a5276", text_anchor="middle", font_family="Courier New")
-    view.text(w / 2, 72, "VOLUME II — SUBWOOFER", font_size=FONTS.cover_volume, font_weight="bold", fill="#1a5276", text_anchor="middle", font_family="Courier New")
+    view.rect(0, 12, w, 67, fill="none", stroke="#34495e", stroke_width=1.0)
+    view.text(w / 2, 32, project_name, font_size=FONTS.cover_title, font_weight="bold", fill="#34495e", text_anchor="middle", font_family="Courier New")
+    view.text(w / 2, 46, project_subtitle, font_size=FONTS.cover_subtitle, fill="#34495e", text_anchor="middle", font_family="Courier New")
+    view.line(60, 52, w - 60, 52, stroke="#34495e", stroke_width=0.5)
+    view.text(w / 2, 62, "DOCUMENTACAO EXECUTIVA", font_size=FONTS.cover_body, fill="#34495e", text_anchor="middle", font_family="Courier New")
+    view.text(w / 2, 72, "VOLUME II — SUBWOOFER", font_size=FONTS.cover_volume, font_weight="bold", fill="#34495e", text_anchor="middle", font_family="Courier New")
 
-    view.line(14, 84, w - 14, 84, stroke="#1a5276", stroke_width=0.8)
+    view.line(14, 84, w - 14, 84, stroke="#34495e", stroke_width=0.8)
 
     # ── Sub-heading just below banner ──────────────────────────────────────
-    view.text(w / 2, 96, 'SUBWOOFER DUAL 10"', font_size=FONTS.cover_subtitle, fill="#1a5276", text_anchor="middle", font_family="Courier New")
+    view.text(w / 2, 96, 'SUBWOOFER DUAL 10"', font_size=FONTS.cover_subtitle, fill="#34495e", text_anchor="middle", font_family="Courier New")
 
     # ── Project data block (flows downward from y=108) ──────────────────────
     y = 108
-    view.text(20, y + 7, "DADOS DO PROJETO", font_size=12, font_weight="bold", fill="#1a5276", font_family="Courier New")
+    view.text(20, y + 7, "DADOS DO PROJETO", font_size=12, font_weight="bold", fill="#34495e", font_family="Courier New")
     y += 16
     for label, val in [
         ("Projeto:", project_name),
@@ -227,7 +227,7 @@ def generate_subwoofer_cover(spec=None, sub_driver_key="BOMBER10-4", project_nam
         [
             ("SUB-001", "Especificacao geral"),
             ("SUB-002", "Vistas ortograficas"),
-            ("SUB-003", "Cortes A-A e B-B"),
+            ("SUB-003", "Cortes A-A, B-B e C-C"),
             ("SUB-004", "Painel frontal (usinagem)"),
             ("SUB-005", "Travamento estrutural"),
             ("SUB-006", "Vista explodida"),
@@ -244,9 +244,9 @@ def generate_subwoofer_cover(spec=None, sub_driver_key="BOMBER10-4", project_nam
 
     # ── Technical Specs Summary Box (Right Side) ───────────────────────────
     bx, by, bw, bh = 215, 108, 172, 130
-    view.rect(bx, by, bw, bh, fill="#f8f9fa", stroke="#1a5276", stroke_width=0.8)
-    view.text(bx + 8, by + 12, "RESUMO TÉCNICO", font_size=10, font_weight="bold", fill="#1a5276", font_family="Courier New")
-    view.line(bx, by + 18, bx + bw, by + 18, stroke="#1a5276", stroke_width=0.5)
+    view.rect(bx, by, bw, bh, fill="#f8f9fa", stroke="#34495e", stroke_width=0.8)
+    view.text(bx + 8, by + 12, "RESUMO TÉCNICO", font_size=10, font_weight="bold", fill="#34495e", font_family="Courier New")
+    view.line(bx, by + 18, bx + bw, by + 18, stroke="#34495e", stroke_width=0.5)
     specs_summary = [
         ("Dimensões:", f"{sw.width:.0f}×{sw.height:.0f}×{sw.depth:.0f} mm"),
         ("Tipo:", "Dual Câmara Selada"),
@@ -270,19 +270,19 @@ def generate_center_cover(spec=None, center_driver_key="BOMBER6-100-4", project_
     view = OrthoView("CEN-001 — ESPECIFICACAO GERAL", 400, 277)
     w = 400
 
-    view.rect(0, 0, w, 67, fill="#1a5276", stroke="none")
+    view.rect(0, 0, w, 67, fill="#34495e", stroke="none")
     view.text(w / 2, 20, project_name, font_size=FONTS.cover_title, font_weight="bold", fill="white", text_anchor="middle", font_family="Courier New")
     view.text(w / 2, 34, project_subtitle, font_size=FONTS.cover_subtitle, fill="white", text_anchor="middle", font_family="Courier New")
     view.line(60, 40, w - 60, 40, stroke="white", stroke_width=0.5)
     view.text(w / 2, 50, "DOCUMENTACAO EXECUTIVA", font_size=FONTS.cover_body, fill="white", text_anchor="middle", font_family="Courier New")
     view.text(w / 2, 60, "CANAL CENTRAL", font_size=FONTS.cover_volume, font_weight="bold", fill="white", text_anchor="middle", font_family="Courier New")
-    view.line(14, 70, w - 14, 70, stroke="#1a5276", stroke_width=0.8)
+    view.line(14, 70, w - 14, 70, stroke="#34495e", stroke_width=0.8)
     cover_title = 'CENTRAL MTM 2x 4"' if s.layout == "mtm" else 'CENTRAL 6.5"'
-    view.text(w / 2, 82, cover_title, font_size=FONTS.cover_subtitle, fill="#1a5276", text_anchor="middle", font_family="Courier New")
+    view.text(w / 2, 82, cover_title, font_size=FONTS.cover_subtitle, fill="#34495e", text_anchor="middle", font_family="Courier New")
 
     from datetime import date
     y = 92
-    view.text(20, y + 7, "DADOS DO PROJETO", font_size=FONTS.section_heading, font_weight="bold", fill="#1a5276", font_family="Courier New")
+    view.text(20, y + 7, "DADOS DO PROJETO", font_size=FONTS.section_heading, font_weight="bold", fill="#34495e", font_family="Courier New")
     y += 14
     for label, val in [
         ("Projeto:", project_name), ("Autor:", "Walter"), ("Assistencia:", "OpenAI GPT-5.5"),
@@ -295,7 +295,7 @@ def generate_center_cover(spec=None, center_driver_key="BOMBER6-100-4", project_
     y = _content_index(view, 20, y, [
         ("CEN-001", "Especificacao geral"),
         ("CEN-002", "Vistas ortograficas"),
-        ("CEN-003", "Cortes A-A e B-B"),
+        ("CEN-003", "Cortes A-A, B-B e C-C"),
         ("CEN-004", "Painel frontal (usinagem)"),
         ("CEN-005", "Vista explodida"),
         ("CEN-006", "Lista de pecas"),
@@ -305,9 +305,9 @@ def generate_center_cover(spec=None, center_driver_key="BOMBER6-100-4", project_
 
     # ── Technical Specs Summary Box (Right Side) ───────────────────────────
     bx, by, bw, bh = 215, 92, 172, 130
-    view.rect(bx, by, bw, bh, fill="#f8f9fa", stroke="#1a5276", stroke_width=0.8)
-    view.text(bx + 8, by + 12, "RESUMO TÉCNICO", font_size=10, font_weight="bold", fill="#1a5276", font_family="Courier New")
-    view.line(bx, by + 18, bx + bw, by + 18, stroke="#1a5276", stroke_width=0.5)
+    view.rect(bx, by, bw, bh, fill="#f8f9fa", stroke="#34495e", stroke_width=0.8)
+    view.text(bx + 8, by + 12, "RESUMO TÉCNICO", font_size=10, font_weight="bold", fill="#34495e", font_family="Courier New")
+    view.line(bx, by + 18, bx + bw, by + 18, stroke="#34495e", stroke_width=0.5)
     specs_summary = [
         ("Dimensões:", f"{s.width:.0f}×{s.height:.0f}×{s.depth:.0f} mm"),
         ("Tipo:", "Caixa Selada Horizontal"),

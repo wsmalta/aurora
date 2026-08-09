@@ -32,12 +32,13 @@ def _spec_y_to_cq_z(spec_y: float, total_height: float) -> float:
 
 
 def _make_cylinder_x(cq, radius, length, center):
-    """Create a cylinder oriented along X axis at a given center."""
+    """Create a cylinder oriented along X axis centered at a given center."""
+    cx, cy, cz = center
     return (
         cq.Workplane("YZ")
         .circle(radius)
         .extrude(length)
-        .translate(center)
+        .translate((cx - length / 2, cy, cz))
     )
 
 
@@ -74,6 +75,21 @@ def _cut_driver(shell, cq, spec, cutout_diam, spec_y, chamfer_width, spec_x=None
         shell = shell.cut(cone)
 
     return shell
+
+
+def _cut_terminal(shell, cq, spec, cq_y):
+    """Cut a round terminal (borne) hole through the back panel.
+
+    cq_y is the CQ Y coordinate of the hole center (0 = panel center).
+    Height follows the spec: 70 mm above the physical base.
+    """
+    d, h, pt = spec.depth, spec.height, spec.panel
+    r = getattr(spec, "terminal_hole_diameter", 47.0) / 2
+    cq_z = 70 - h / 2
+    cx = -d / 2 + pt / 2
+
+    cyl = _make_cylinder_x(cq, r, pt + 2, (cx, cq_y, cq_z))
+    return shell.cut(cyl)
 
 
 def _make_brace(shell, cq, spec, inner_cx, brace_y_pos):
@@ -129,6 +145,7 @@ def build_satellite_3d(spec: SatelliteSpec):
 
     shell = _cut_driver(shell, cq, spec, spec.tweeter_cutout, spec.tweeter_center_y, 5)
     shell = _cut_driver(shell, cq, spec, spec.woofer_cutout, spec.woofer_center_y, spec.chamfer_width)
+    shell = _cut_terminal(shell, cq, spec, 0.0)
     
     b_type = getattr(spec, "brace_type", "horizontal")
     b_qty = getattr(spec, "brace_quantity", 2)
@@ -211,6 +228,10 @@ def build_subwoofer_3d(spec: SubwooferSpec):
         shell = _cut_driver(shell, cq, spec, spec.driver_cutout, spec.driver_center_y,
                             spec.chamfer_width, x)
 
+    # Terminal (borne) holes on the back panel — one per chamber
+    for cy in _subwoofer_chamber_centers(spec):
+        shell = _cut_terminal(shell, cq, spec, cy)
+
     # Travessas (Horizontal, Window ou Vertical)
     b_type = getattr(spec, "brace_type", "horizontal")
     b_qty = getattr(spec, "brace_quantity", 4)
@@ -241,6 +262,7 @@ def build_center_3d(spec: CenterSpec):
                             spec.woofer_cutout * 0.12, x)
     shell = _cut_driver(shell, cq, spec, spec.tweeter_cutout, spec.transducer_center_y, 5,
                         spec.tweeter_center_x)
+    shell = _cut_terminal(shell, cq, spec, 0.0)
 
     return shell
 
@@ -259,8 +281,10 @@ def build_atmos_3d(spec: AtmosSpec):
     inner_cx = (pt - ft) / 2
 
     inner = cq.Workplane("XY").box(inner_d, inner_w, inner_h).translate((inner_cx, 0, 0))
+    shell = outer.cut(inner)
+    shell = _cut_terminal(shell, cq, spec, 0.0)
 
-    return outer.cut(inner)
+    return shell
 
 
 def _build_for_export(spec):
