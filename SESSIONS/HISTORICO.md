@@ -7,6 +7,30 @@
 
 ## 2026-08-10
 
+### Sessão 166 - Preços granulares desmembrados + popup de edição na página `/prices`
+
+**Horário:** 2026-08-10
+**Descrição:**
+1. **Desmembramento do `hardware_per_cab`**: removidos os 3 itens agregados (`mdf_per_m2`, `hardware_per_cab`, `finish_per_cab`) e criados 11 itens granulares em `config/price_db.py` + `config/prices/*.json`: `mdf_m2` (R$180/m²), `acabamento_cab` (R$90/caixa), `borne_cab` (R$25/un), `parafuso_m4` (R$0,80/un), `parafuso_m6` (R$1,20/un), `bucha_americana` (R$1,00/un), `manta_m2` (R$35/m²), `fibra_siliconada_kg` (R$45/kg), `cola_pva_l` (R$30/L), `pptc_5a` (R$3,50/un) e `pptc_2_5a` (R$3,00/un). Fibra siliconada e PPTCs passaram a existir no projeto (antes só na BOM GEN-003).
+2. **Quantidades derivadas da topologia** (`_hardware_quantities` em `report/dossier.py`): o orçamento do dossiê agora soma cada insumo com quantidade derivada das caixas reais — bornes (1 por sat/central/atmos + 2 por sub dual), parafusos M4 (4/tweeter), M6 e buchas (8/woofer+sub), manta (área interna forrada em m²), fibra (25 g/L do volume interno), cola (1 L/sistema), PPTC 5A (por driver de graves) e 2.5A (por tweeter). `hardware_items` (key, qty, subtotal) exposto no `ConsolidatedDossier` e renderizado no PDF do orçamento (seção "Insumos de Ferragens & Consumíveis"); linha agregada "Ferragens & Acessórios" substituída.
+3. **Página `/prices` (UX)**: botão **Salvar** inline substituído por botão **Editar** que abre popup com nome do item, key/unidade e input do preço atual + botões **Salvar**/**Cancelar** (cancelar fecha sem gravar). Botão **"Restaurar padrões"** removido (`ensure_default_prices` deixou de ser usado na GUI; import limpo).
+4. **Testes**: `TestPriceDb` atualizado (11 itens default, ausência dos 3 termos antigos) + novo `test_granular_hardware_cost_in_dossier` (verifica as quantidades derivadas do 2.1: bornes 4, M4 8, M6 32, PPTC 2.5A 2, PPTC 5A 4; `hardware_cost` > 0; total = soma). `test_gui_prices.py` reescrito: render dos novos itens, `should_not_see('Restaurar padrões')`, abre o popup Editar (input R$ 90,00), cancela e confirma o fechamento.
+
+**Validação:**
+- `py -m pytest -q` — **445 passed, 1 skipped**.
+- `py -m py_compile gui.py` OK.
+
+**Arquivos:**
+- `AuroraCAD/config/price_db.py` (11 defaults granulares)
+- `AuroraCAD/config/prices/*.json` (3 antigos removidos; 11 novos gravados)
+- `AuroraCAD/report/dossier.py` (`_hardware_quantities`, `hardware_items`, PDF orçamento)
+- `AuroraCAD/gui.py` (popup Editar, "Restaurar padrões" removido, import limpo)
+- `AuroraCAD/tests/test_exporters.py` (`TestPriceDb` + `test_granular_hardware_cost_in_dossier`)
+- `AuroraCAD/tests/test_gui_prices.py` (reescrito)
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
 ### Sessão 165 - Sistema de preços persistente (price_db + `price_brl` nos drivers + página `/prices`)
 
 **Horário:** 2026-08-10

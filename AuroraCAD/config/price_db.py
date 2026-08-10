@@ -20,7 +20,7 @@ log = get_logger(__name__)
 class PriceSpec(BaseModel):
     """A single project cost item (unit price in BRL). JSON-serializable."""
 
-    key: str = ""                       # Canonical key (e.g. "mdf_per_m2")
+    key: str = ""                       # Canonical key (e.g. "mdf_m2")
     label: str = ""                     # Human-readable label
     unit: str = ""                      # Unit description (e.g. "m²", "por caixa", "por unidade")
     price_brl: float = 0.0              # Unit price in BRL
@@ -81,12 +81,28 @@ def delete_price(key: str) -> bool:
 
 
 DEFAULT_PRICES: list[PriceSpec] = [
-    PriceSpec(key="mdf_per_m2", label="MDF Ultra Premium 18mm", unit="m²", price_brl=180.0,
+    PriceSpec(key="mdf_m2", label="MDF Ultra Premium 18mm", unit="m²", price_brl=180.0,
               notes="Custo do MDF 760 kg/m³ (corte e chapa), por metro quadrado."),
-    PriceSpec(key="hardware_per_cab", label="Ferragens & Acessórios", unit="por caixa", price_brl=80.0,
-              notes="Bornes, parafusos/porcas-garra, manta acústica, cola PVA."),
-    PriceSpec(key="finish_per_cab", label="Acabamento (Seladora & PU Acetinado)", unit="por caixa", price_brl=90.0,
+    PriceSpec(key="acabamento_cab", label="Acabamento (Seladora & PU Acetinado)", unit="por caixa", price_brl=90.0,
               notes="Seladora, primer PU e pintura PU preto acetinado."),
+    PriceSpec(key="borne_cab", label="Borne bananeira duplo", unit="por unidade", price_brl=25.0,
+              notes="Borne bananeira (prata/ouro) montado no painel traseiro."),
+    PriceSpec(key="parafuso_m4", label="Parafuso M4 (tweeter)", unit="por unidade", price_brl=0.8,
+              notes="Parafuso aço zincado 12 mm + porca-garra M4 (tweeter)."),
+    PriceSpec(key="parafuso_m6", label="Parafuso M6 (woofer/sub)", unit="por unidade", price_brl=1.2,
+              notes="Parafuso aço zincado 20 mm (woofer/subwoofer)."),
+    PriceSpec(key="bucha_americana", label="Bucha americana M6", unit="por unidade", price_brl=1.0,
+              notes="Bucha americana M6 para alto-falantes."),
+    PriceSpec(key="manta_m2", label="Manta poliéster 40 mm", unit="m²", price_brl=35.0,
+              notes="Manta acústica de poliéster 40 mm (absorção interna)."),
+    PriceSpec(key="fibra_siliconada_kg", label="Fibra de poliéster siliconada", unit="kg", price_brl=45.0,
+              notes="Fibra siliconada de preenchimento solto (recomendado ~25 g/L)."),
+    PriceSpec(key="cola_pva_l", label="Cola PVA D3 Premium", unit="litro", price_brl=30.0,
+              notes="Cola branca PVA D3 para madeira, aplicação contínua."),
+    PriceSpec(key="pptc_5a", label="PPTC 5A 72V", unit="por unidade", price_brl=3.5,
+              notes="Polifusível rearmável 5A 72V (proteção do woofer/sub)."),
+    PriceSpec(key="pptc_2_5a", label="PPTC 2.5A 72V", unit="por unidade", price_brl=3.0,
+              notes="Polifusível rearmável 2.5A 72V (proteção do tweeter)."),
 ]
 
 

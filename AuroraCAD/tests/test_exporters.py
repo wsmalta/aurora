@@ -530,10 +530,19 @@ class TestPriceDb:
         try:
             price_db.ensure_default_prices()
             prices = price_db.load_all_prices()
-            assert set(prices) >= {"mdf_per_m2", "hardware_per_cab", "finish_per_cab"}
-            assert price_db.get_price("mdf_per_m2", 0.0) == 180.0
-            assert price_db.get_price("hardware_per_cab", 0.0) == 80.0
-            assert price_db.get_price("finish_per_cab", 0.0) == 90.0
+            assert set(prices) >= {
+                "mdf_m2", "acabamento_cab", "borne_cab", "parafuso_m4",
+                "parafuso_m6", "bucha_americana", "manta_m2",
+                "fibra_siliconada_kg", "cola_pva_l", "pptc_5a", "pptc_2_5a",
+            }
+            assert "mdf_per_m2" not in prices
+            assert "hardware_per_cab" not in prices
+            assert "finish_per_cab" not in prices
+            assert price_db.get_price("mdf_m2", 0.0) == 180.0
+            assert price_db.get_price("borne_cab", 0.0) == 25.0
+            assert price_db.get_price("parafuso_m4", 0.0) == 0.8
+            assert price_db.get_price("pptc_5a", 0.0) == 3.5
+            assert price_db.get_price("pptc_2_5a", 0.0) == 3.0
         finally:
             price_db.PRICES_DIR = original
 
@@ -544,12 +553,32 @@ class TestPriceDb:
         price_db.PRICES_DIR = tmp_path / "prices"
         try:
             price_db.ensure_default_prices()
-            price_db.save_price(price_db.PriceSpec(key="mdf_per_m2", label="MDF", unit="m²", price_brl=250.0))
-            assert price_db.get_price("mdf_per_m2", 0.0) == 250.0
-            assert price_db.delete_price("mdf_per_m2")
-            assert price_db.get_price("mdf_per_m2", 99.0) == 99.0
+            price_db.save_price(price_db.PriceSpec(key="mdf_m2", label="MDF", unit="m²", price_brl=250.0))
+            assert price_db.get_price("mdf_m2", 0.0) == 250.0
+            assert price_db.delete_price("mdf_m2")
+            assert price_db.get_price("mdf_m2", 99.0) == 99.0
         finally:
             price_db.PRICES_DIR = original
+
+    def test_granular_hardware_cost_in_dossier(self):
+        from report.dossier import build_dossier
+        from config.profile import resolve_profile
+
+        profile = resolve_profile("default")
+        # A derivação usa DossierCabinet; testa via build_dossier (topologia 2.1)
+        d = build_dossier(profile)
+        assert d.hardware_items
+        keys = {k for k, _, _ in d.hardware_items}
+        assert keys == {"borne_cab", "parafuso_m4", "parafuso_m6", "bucha_americana",
+                        "manta_m2", "fibra_siliconada_kg", "cola_pva_l", "pptc_5a", "pptc_2_5a"}
+        qty_by_key = {k: q for k, q, _ in d.hardware_items}
+        assert qty_by_key["borne_cab"] == 4.0   # 2 sat (1 cada) + 1 sub (2)
+        assert qty_by_key["parafuso_m4"] == 8.0  # 2 tweeters × 4
+        assert qty_by_key["parafuso_m6"] == 32.0  # (2 woofer + 2 sub) × 8
+        assert qty_by_key["pptc_2_5a"] == 2.0
+        assert qty_by_key["pptc_5a"] == 4.0
+        assert d.hardware_cost > 0
+        assert d.total_cost == d.mdf_cost + d.drivers_cost + d.hardware_cost + d.finish_cost
 
     def test_driver_price_brl_feeds_dossier(self):
         from acoustic.driver_db import load_all_specs

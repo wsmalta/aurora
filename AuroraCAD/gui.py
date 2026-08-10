@@ -49,7 +49,7 @@ from config.profile import (
     DesignConfig,
 )
 from acoustic.driver_db import load_all_specs, save_spec, delete_spec, load_spec, DriverSpec, DRIVERS_DIR
-from config.price_db import load_all_prices, save_price, PriceSpec, ensure_default_prices
+from config.price_db import load_all_prices, save_price, PriceSpec
 from cut_plan.optimizer import _render_cutplan_svg, plan_to_layout, apply_layout
 from config.profile import build_satellite_spec, build_subwoofer_spec
 from report.dossier import build_dossier
@@ -5579,36 +5579,42 @@ def prices_page():
                 ui.label("Itens de projeto e insumos usados no orçamento.").classes("text-sm text-gray-400")
             prices = load_all_prices()
 
-            def _render_price_row(key: str, spec: "PriceSpec"):
+            def _open_edit_dialog(key: str, spec: "PriceSpec"):
+                with ui.dialog() as d, ui.card().props("flat bordered").classes("p-6 w-[420px]"):
+                    ui.label("Editar Preço").classes("text-lg font-bold text-primary")
+                    ui.label(spec.label).classes("text-sm font-medium text-gray-700 q-mt-sm")
+                    ui.label(f"{key} — {spec.unit}").classes("text-xs text-gray-400 q-mb-md")
+                    inp = ui.input(
+                        "Preço (R$)",
+                        value=f"{spec.price_brl:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."),
+                    ).props("outlined dense style=max-width:200px")
+
+                    def _save(k=key, s=spec, v=inp):
+                        try:
+                            val = float(v.value.replace(".", "").replace(",", "."))
+                        except (ValueError, TypeError):
+                            ui.notify(f"Preço inválido para '{s.label}'", type="negative")
+                            return
+                        save_price(PriceSpec(key=k, label=s.label, unit=s.unit, price_brl=val))
+                        ui.notify(f"'{s.label}' atualizado!", type="positive")
+                        d.close()
+                        _navigate("/prices")
+
+                    with ui.row().classes("gap-2 justify-end w-full q-mt-md"):
+                        ui.button("Cancelar", on_click=d.close).props("flat")
+                        ui.button("Salvar", on_click=_save, icon="save").props("color=positive")
+                d.open()
+
+            for key in sorted(prices):
+                spec = prices[key]
                 with ui.card().props("flat bordered").classes("w-full"):
                     with ui.row().classes("items-center justify-between w-full"):
                         with ui.column().classes("gap-0 flex-1"):
                             ui.label(spec.label).classes("text-sm font-bold text-primary")
-                            ui.label(key).classes("text-xs text-gray-400")
+                            ui.label(f"{key} — {spec.unit}").classes("text-xs text-gray-400")
                         with ui.row().classes("items-center gap-3"):
-                            value = ui.input("Preço (R$)", value=f"{spec.price_brl:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
-                            value.props("outlined dense style=max-width:150px")
-                            def _save(k=key, s=spec, v=value):
-                                try:
-                                    val = float(v.value.replace(".", "").replace(",", "."))
-                                except (ValueError, TypeError):
-                                    ui.notify(f"Preço inválido para '{s.label}'", type="negative")
-                                    return
-                                save_price(PriceSpec(key=k, label=s.label, unit=s.unit, price_brl=val))
-                                ui.notify(f"'{s.label}' atualizado!", type="positive")
-                                _navigate("/prices")
-                            ui.button("Salvar", on_click=_save, icon="save").props("flat dense size=sm color=positive")
-
-            for key in sorted(prices):
-                spec = prices[key]
-                _render_price_row(key, spec)
-
-            ui.button("Restaurar padrões", on_click=lambda: _reset_prices(), icon="restore").props("flat color=warning")
-
-            def _reset_prices():
-                ensure_default_prices()
-                ui.notify("Preços padrão restaurados!", type="positive")
-                _navigate("/prices")
+                            ui.label(f"R$ {spec.price_brl:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")).classes("text-sm font-bold")
+                            ui.button(on_click=lambda k=key, s=spec: _open_edit_dialog(k, s), icon="edit").props("flat dense size=sm color=primary").tooltip("Editar preço")
 
 
 # ── Dialogs ───────────────────────────────────────────────────────────────────

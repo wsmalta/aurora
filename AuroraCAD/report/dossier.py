@@ -83,6 +83,49 @@ def _driver_fallback_price(cab_type: str) -> float:
     return 280.0
 
 
+def _hardware_quantities(cabinets: list["DossierCabinet"]) -> dict[str, float]:
+    """Deriva quantidades dos insumos de ferragens a partir da topologia real.
+
+    Regras de derivação (alinhadas à BOM GEN-003):
+    - bornes: 1 por satélite/central/atmos + 2 por subwoofer (dual)
+    - parafuso M4: 4 por tweeter (satélite/central/atmos têm 1 tweeter cada)
+    - parafuso M6 / bucha americana: 8 por woofer/sub (sub dual = 2 drivers)
+    - manta: área interna a forrar (topo + base + 2 laterais + fundo), em m²
+    - fibra siliconada: ~25 g/L do volume interno total (kg)
+    - cola PVA: 1 L por sistema
+    - PPTC 5A: 1 por driver de graves (proteção)
+    - PPTC 2.5A: 1 por tweeter (proteção)
+    """
+    n_sat = sum(c.qty for c in cabinets if c.cab_type == "satellite")
+    n_cen = sum(c.qty for c in cabinets if c.cab_type == "center")
+    n_atm = sum(c.qty for c in cabinets if c.cab_type == "atmos")
+    n_sub = sum(c.qty for c in cabinets if c.cab_type == "subwoofer")
+    n_tweeter = n_sat + n_cen + n_atm
+    n_woofer = n_sat + n_cen + n_atm
+    n_sub_drivers = n_sub * 2
+
+    total_vol_l = sum(c.internal_volume * c.qty for c in cabinets)
+    manta_m2 = 0.0
+    for c in cabinets:
+        w = c.int_w or 0
+        h = c.int_h or 0
+        d = c.int_d or 0
+        area_mm2 = (w * h) + 2 * (w * d) + 2 * (h * d)
+        manta_m2 += area_mm2 / 1e6 * c.qty
+
+    return {
+        "borne_cab": float(n_sat + n_cen + n_atm + n_sub * 2),
+        "parafuso_m4": float(n_tweeter * 4),
+        "parafuso_m6": float((n_woofer + n_sub_drivers) * 8),
+        "bucha_americana": float((n_woofer + n_sub_drivers) * 8),
+        "manta_m2": round(manta_m2, 2),
+        "fibra_siliconada_kg": round(total_vol_l * 25 / 1000, 2),
+        "cola_pva_l": 1.0,
+        "pptc_5a": float(n_sub_drivers + n_woofer),
+        "pptc_2_5a": float(n_tweeter),
+    }
+
+
 
 @dataclass
 class DossierDriver:
@@ -157,6 +200,7 @@ class ConsolidatedDossier:
     drivers_cost: float = 0
     hardware_cost: float = 0
     finish_cost: float = 0
+    hardware_items: list[tuple[str, float, float]] = field(default_factory=list)
     total_cost: float = 0
     structural_reports: list = field(default_factory=list)
     crossover_result: Optional[CrossoverResult] = None
@@ -294,16 +338,21 @@ def build_dossier(profile: ProjectProfile | str | None = None) -> ConsolidatedDo
                 notes.append(f"{d.position_name}: Qtc={d.qtc:.2f} < 0.5 (Gabinete muito grande: graves magros/secos e menor SPL máximo).")
 
     total_mdf_area = sum(c.mdf_area_m2 * c.qty for c in cabinets)
-    mdf_price = get_price("mdf_per_m2", 180.0)
-    hardware_price = get_price("hardware_per_cab", 80.0)
-    finish_price = get_price("finish_per_cab", 90.0)
+    mdf_price = get_price("mdf_m2", 180.0)
+    finish_price = get_price("acabamento_cab", 90.0)
     mdf_cost = total_mdf_area * mdf_price
     drivers_cost = 0
     for d in driver_info:
         unit = d.unit_price if d.unit_price > 0 else _driver_fallback_price(d.cab_type)
         drivers_cost += unit * d.qty
     total_cabs_qty = sum(c.qty for c in cabinets)
-    hardware_cost = hardware_price * total_cabs_qty
+    hardware_items: list[tuple[str, float, float]] = []
+    hardware_cost = 0.0
+    for key, qty in _hardware_quantities(cabinets).items():
+        unit = get_price(key, 0.0)
+        subtotal = unit * qty
+        hardware_items.append((key, qty, subtotal))
+        hardware_cost += subtotal
     finish_cost = finish_price * total_cabs_qty
     total_cost = mdf_cost + drivers_cost + hardware_cost + finish_cost
 
@@ -370,6 +419,7 @@ def build_dossier(profile: ProjectProfile | str | None = None) -> ConsolidatedDo
         drivers_cost=drivers_cost,
         hardware_cost=hardware_cost,
         finish_cost=finish_cost,
+        hardware_items=hardware_items,
         total_cost=total_cost,
         structural_reports=structural_reports,
         crossover_result=crossover_res,
@@ -736,11 +786,35 @@ def dossier_to_pdf(d: ConsolidatedDossier, filepath: str | Path) -> None:
     for label, val in [
         ("MDF Ultra (Corte e Chapas)", f"R$ {d.mdf_cost:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")),
         ("Transdutores (Drivers)", f"R$ {d.drivers_cost:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")),
-        ("Ferragens & Acessórios (Bornes/Parafusos/Manta)", f"R$ {d.hardware_cost:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")),
         ("Acabamento (Seladora & PU Acetinado)", f"R$ {d.finish_cost:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")),
         ("Custo Total Estimado", f"R$ {d.total_cost:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")),
     ]:
         y = _draw_row(label, val, y)
+
+    y -= 8
+    c.setFont("Helvetica-Bold", 10)
+    c.setFillColor(HexColor("#1a1a2e"))
+    c.drawString(mx + 5, y, "Insumos de Ferragens & Consumíveis")
+    y -= 14
+    c.setFont("Helvetica", 9)
+    c.setFillColor(black)
+    for key, qty, subtotal in d.hardware_items:
+        if y < 30 * mm:
+            y = _new_page()
+            _page_header("8 - Orçamento Estimado do Projeto — cont.")
+            y -= 18
+        label = {
+            "borne_cab": "Bornes bananeira",
+            "parafuso_m4": "Parafuso M4 (tweeter)",
+            "parafuso_m6": "Parafuso M6 (woofer/sub)",
+            "bucha_americana": "Bucha americana M6",
+            "manta_m2": "Manta poliéster 40 mm",
+            "fibra_siliconada_kg": "Fibra siliconada",
+            "cola_pva_l": "Cola PVA D3",
+            "pptc_5a": "PPTC 5A 72V",
+            "pptc_2_5a": "PPTC 2.5A 72V",
+        }.get(key, key)
+        y = _draw_row(f"  {label}  (qtd {qty:g})", f"R$ {subtotal:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."), y)
 
     # ── Page 5: BOM ──
     y = _new_page()
