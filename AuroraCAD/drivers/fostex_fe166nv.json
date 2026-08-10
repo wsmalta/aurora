@@ -11,12 +11,13 @@
   "sd_cm2": 132.7,
   "xmax": 2.5,
   "re": 6.0,
-  "le": 0.30,
+  "le": 0.3,
   "sensitivity": 90.0,
   "power_rms": 20,
   "impedance": 8,
   "cone_material": "Paper",
   "surround_material": "Foam",
   "frame_material": "Steel",
-  "notes": "Fostex FE166NV — full-range 6.5\" papel, alta sensibilidade, ideal para bass-reflex"
+  "notes": "Fostex FE166NV — full-range 6.5\" papel, alta sensibilidade, ideal para bass-reflex",
+  "price_brl": 700.0
 }

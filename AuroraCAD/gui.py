@@ -49,6 +49,7 @@ from config.profile import (
     DesignConfig,
 )
 from acoustic.driver_db import load_all_specs, save_spec, delete_spec, load_spec, DriverSpec, DRIVERS_DIR
+from config.price_db import load_all_prices, save_price, PriceSpec, ensure_default_prices
 from cut_plan.optimizer import _render_cutplan_svg, plan_to_layout, apply_layout
 from config.profile import build_satellite_spec, build_subwoofer_spec
 from report.dossier import build_dossier
@@ -5272,6 +5273,7 @@ def _sidebar(dark_toggle=None):
             ("/presets", "auto_awesome", "Presets"),
             ("/dossier", "description", "Relatório"),
             ("/drivers", "speaker", "Drivers"),
+            ("/prices", "payments", "Preços"),
             (f"/manual/{MANUAL_STATIC_REL}", "menu_book", "Manual"),
         ]:
             def nav(h=href):
@@ -5356,11 +5358,12 @@ def drivers_page():
                             ui.label(" | ".join(parts)).classes("text-xs text-gray-400")
                         with ui.row().classes("gap-1"):
                             ui.label(f"Fs={spec.fs:.1f}Hz  Qts={spec.qts:.2f}  Vas={spec.vas:.1f}L  Sd={spec.sd_cm2:.1f}cm\u00b2").classes("text-xs text-gray-400 q-mr-md")
+                            if spec.price_brl:
+                                ui.label(f"R$ {spec.price_brl:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")).classes("text-xs font-bold text-green-700 q-mr-md")
                             ui.button("Editar", on_click=lambda k=key: _navigate(f"/driver_edit/{k}"),
                                       icon="edit").props("flat dense round size=sm")
                             ui.button("", on_click=lambda k=key: _confirm_driver_delete(k),
                                       icon="delete").props("flat dense round size=sm color=negative")
-            _log_section()
 
 
 @ui.page("/driver_new")
@@ -5524,6 +5527,9 @@ def driver_edit(key: str):
                         bind("surround_material", "Suspensão", spec.surround_material)
                         bind("frame_material", "Quadro", spec.frame_material)
                         bind("notes", "Notas", spec.notes)
+                    with ui.card().props("flat bordered").classes("flex-1"):
+                        ui.label("Preço (referência)").classes("text-base font-bold q-mb-sm")
+                        bind_float("price_brl", "Preço unitário (R$)", spec.price_brl or 0)
 
                 def save():
                     diam = data.get("diameter", spec.diameter)
@@ -5553,12 +5559,56 @@ def driver_edit(key: str):
                         surround_material=data.get("surround_material", spec.surround_material),
                         frame_material=data.get("frame_material", spec.frame_material),
                         notes=data.get("notes", spec.notes),
+                        price_brl=float(data.get("price_brl", spec.price_brl or 0)) or None,
                     )
                     save_spec(updated)
                     ui.notify(f"Driver '{key}' atualizado!", type="positive")
                     _navigate("/drivers")
 
                 ui.button("Salvar", on_click=save, icon="save").props("color=positive").classes("w-full q-mt-md")
+
+
+@ui.page("/prices")
+def prices_page():
+    _header("AuroraCAD — Preços de Projeto")
+    with ui.row().classes("w-full items-stretch"):
+        _sidebar()
+        with ui.column().classes("flex-1 p-6 gap-4"):
+            with ui.row().classes("w-full items-center justify-between"):
+                ui.label("Preços de Projeto").classes("text-xl font-bold")
+                ui.label("Itens de projeto e insumos usados no orçamento.").classes("text-sm text-gray-400")
+            prices = load_all_prices()
+
+            def _render_price_row(key: str, spec: "PriceSpec"):
+                with ui.card().props("flat bordered").classes("w-full"):
+                    with ui.row().classes("items-center justify-between w-full"):
+                        with ui.column().classes("gap-0 flex-1"):
+                            ui.label(spec.label).classes("text-sm font-bold text-primary")
+                            ui.label(key).classes("text-xs text-gray-400")
+                        with ui.row().classes("items-center gap-3"):
+                            value = ui.input("Preço (R$)", value=f"{spec.price_brl:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
+                            value.props("outlined dense style=max-width:150px")
+                            def _save(k=key, s=spec, v=value):
+                                try:
+                                    val = float(v.value.replace(".", "").replace(",", "."))
+                                except (ValueError, TypeError):
+                                    ui.notify(f"Preço inválido para '{s.label}'", type="negative")
+                                    return
+                                save_price(PriceSpec(key=k, label=s.label, unit=s.unit, price_brl=val))
+                                ui.notify(f"'{s.label}' atualizado!", type="positive")
+                                _navigate("/prices")
+                            ui.button("Salvar", on_click=_save, icon="save").props("flat dense size=sm color=positive")
+
+            for key in sorted(prices):
+                spec = prices[key]
+                _render_price_row(key, spec)
+
+            ui.button("Restaurar padrões", on_click=lambda: _reset_prices(), icon="restore").props("flat color=warning")
+
+            def _reset_prices():
+                ensure_default_prices()
+                ui.notify("Preços padrão restaurados!", type="positive")
+                _navigate("/prices")
 
 
 # ── Dialogs ───────────────────────────────────────────────────────────────────
@@ -5680,7 +5730,7 @@ def _export_consolidated_all_formats():
     doc = build_consolidated_document(profile)
     base_out = OUTPUT_DIR / "dossier" / "Dossie_Engenharia_Aurora_2.1"
     base_out.parent.mkdir(parents=True, exist_ok=True)
-    export_document_all_formats(doc, base_out)
+    export_document_all_formats(doc, base_out, profile_name=profile_name)
     ui.download(base_out.with_suffix(".pdf"))
     ui.notify("Dossiê completo gerado (.pdf, .txt, .md, .docx)!", type="positive")
 

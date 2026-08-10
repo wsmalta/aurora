@@ -11,12 +11,13 @@
   "sd_cm2": 143.0,
   "xmax": 2.5,
   "re": 6.0,
-  "le": 0.30,
+  "le": 0.3,
   "sensitivity": 90.0,
   "power_rms": 80,
   "impedance": 8,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Aluminum",
-  "notes": "Eighteen Sound 6ND410 — midrange 6.5\" profissional, altíssima sensibilidade e potência"
+  "notes": "Eighteen Sound 6ND410 — midrange 6.5\" profissional, altíssima sensibilidade e potência",
+  "price_brl": 850.0
 }

@@ -3,7 +3,7 @@
 from datetime import date
 from drawings.orthographic import OrthoView
 from config.master_spec import SatelliteSpec, SubwooferSpec
-from acoustic.calculator import DRIVERS, sealed_box
+from acoustic.calculator import DRIVERS, sealed_box, net_driver_volume_liters
 from exporters.output_config import _SVG_FONTS as FONTS
 
 
@@ -39,7 +39,7 @@ def _content_index(
 def generate_satellite_cover(spec=None, sat_driver_key="BOMBER6-100-4", project_name="PROJETO AURORA 2.1", project_subtitle="SISTEMA HI-FI 2.1 PASSIVO") -> OrthoView:
     ss = spec if spec is not None else SatelliteSpec()
     ds = DRIVERS[sat_driver_key]
-    rs = sealed_box(ds, ss.internal_volume_liters)
+    rs = sealed_box(ds, net_driver_volume_liters(ss))
 
     view = OrthoView("SAT-001 — CAPA", 400, 277)
     w = 400
@@ -113,8 +113,7 @@ def generate_satellite_cover(spec=None, sat_driver_key="BOMBER6-100-4", project_
     y += 14
     for label, val in [
         ("Projeto:", project_name),
-        ("Autor:", "Walter"),
-        ("Assistencia:", "OpenAI GPT-5.5"),
+        ("Autor:", "AuroraCAD"),
         ("Revisao:", "A"),
         ("Data:", date.today().strftime("%d/%m/%Y")),
         ("Status:", "GEOMETRIA CONGELADA"),
@@ -160,7 +159,8 @@ def generate_satellite_cover(spec=None, sat_driver_key="BOMBER6-100-4", project_
     specs_summary = [
         ("Dimensões:", f"{ss.width:.0f}×{ss.height:.0f}×{ss.depth:.0f} mm"),
         ("Tipo:", "Caixa Selada"),
-        ("Volume útil:", f"~{ss.internal_volume_liters:.1f} L"),
+        ("Driver:", f"{ds.name} (6.5\")"),
+        ("Volume:", f"Bruto: {ss.internal_volume_liters:.1f} / Líq.: {net_driver_volume_liters(ss):.1f} L"),
         ("Material:", f"MDF Ultra {ss.panel:.0f} mm"),
         ("Frente:", f"Dupla {ss.front:.0f} mm"),
         ("Qtc / Fc:", f"{rs.qtc:.2f} / {rs.fc:.0f} Hz"),
@@ -168,7 +168,7 @@ def generate_satellite_cover(spec=None, sat_driver_key="BOMBER6-100-4", project_
     sy = by + 24
     for slabel, sval in specs_summary:
         view.text(bx + 8, sy + 6, slabel, font_size=8, font_weight="bold", fill="#333", font_family="Courier New")
-        view.text(bx + 75, sy + 6, sval, font_size=8, fill="#555", font_family="Courier New")
+        view.text(bx + 80, sy + 6, sval, font_size=8, fill="#555", font_family="Courier New")
         sy += 14
 
     return view
@@ -177,7 +177,7 @@ def generate_satellite_cover(spec=None, sat_driver_key="BOMBER6-100-4", project_
 def generate_subwoofer_cover(spec=None, sub_driver_key="BOMBER10-4", project_name="PROJETO AURORA 2.1", project_subtitle="SISTEMA HI-FI 2.1 PASSIVO") -> OrthoView:
     sw = spec if spec is not None else SubwooferSpec()
     dw = DRIVERS[sub_driver_key]
-    rw = sealed_box(dw, sw.internal_volume_liters_per_chamber)
+    rw = sealed_box(dw, net_driver_volume_liters(sw))
 
     view = OrthoView("SUB-001 — ESPECIFICACAO GERAL", 400, 290)
     w = 400
@@ -201,8 +201,7 @@ def generate_subwoofer_cover(spec=None, sub_driver_key="BOMBER10-4", project_nam
     y += 16
     for label, val in [
         ("Projeto:", project_name),
-        ("Autor:", "Walter"),
-        ("Assistencia:", "OpenAI GPT-5.5"),
+        ("Autor:", "AuroraCAD"),
         ("Revisao:", "A"),
         ("Data:", date.today().strftime("%d/%m/%Y")),
         ("Status:", "GEOMETRIA CONGELADA"),
@@ -250,7 +249,8 @@ def generate_subwoofer_cover(spec=None, sub_driver_key="BOMBER10-4", project_nam
     specs_summary = [
         ("Dimensões:", f"{sw.width:.0f}×{sw.height:.0f}×{sw.depth:.0f} mm"),
         ("Tipo:", "Dual Câmara Selada"),
-        ("Vol./Câmara:", f"~{sw.internal_volume_liters_per_chamber:.1f} L"),
+        ("Driver:", f"{dw.name} (10\")"),
+        ("Vol./Câmara:", f"Bruto: {sw.internal_volume_liters_per_chamber:.1f} / Líq.: {net_driver_volume_liters(sw):.1f} L"),
         ("Material:", f"MDF Ultra {sw.panel:.0f} mm"),
         ("Frente:", f"Dupla {sw.front:.0f} mm"),
         ("Qtc / Fc:", f"{rw.qtc:.2f} / {rw.fc:.0f} Hz"),
@@ -285,7 +285,7 @@ def generate_center_cover(spec=None, center_driver_key="BOMBER6-100-4", project_
     view.text(20, y + 7, "DADOS DO PROJETO", font_size=FONTS.section_heading, font_weight="bold", fill="#34495e", font_family="Courier New")
     y += 14
     for label, val in [
-        ("Projeto:", project_name), ("Autor:", "Walter"), ("Assistencia:", "OpenAI GPT-5.5"),
+        ("Projeto:", project_name),         ("Autor:", "AuroraCAD"),
         ("Revisao:", "A"), ("Data:", date.today().strftime("%d/%m/%Y")), ("Status:", "GEOMETRIA CONGELADA"),
     ]:
         view.text(20, y + 6, label, font_size=FONTS.field_label, font_weight="bold", fill="#222", font_family="Courier New")
@@ -311,7 +311,7 @@ def generate_center_cover(spec=None, center_driver_key="BOMBER6-100-4", project_
     specs_summary = [
         ("Dimensões:", f"{s.width:.0f}×{s.height:.0f}×{s.depth:.0f} mm"),
         ("Tipo:", "Caixa Selada Horizontal"),
-        ("Volume útil:", f"~{s.internal_volume_liters:.1f} L"),
+        ("Volume:", f"Bruto: {s.internal_volume_liters:.1f} / Líq.: {net_driver_volume_liters(s):.1f} L"),
         ("Material:", f"MDF Ultra {s.panel:.0f} mm"),
         ("Layout:", "MTM 2x4\"" if s.layout == "mtm" else "Lado a Lado 6.5\""),
     ]

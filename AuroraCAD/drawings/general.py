@@ -11,7 +11,7 @@ from config.master_spec import (
     FRONT_THICKNESS,
     DIVIDER_THICKNESS,
 )
-from acoustic.calculator import DRIVERS, sealed_box
+from acoustic.calculator import DRIVERS, sealed_box, net_driver_volume_liters
 from exporters.output_config import _SVG_FONTS as FONTS
 
 
@@ -130,7 +130,8 @@ def generate_gen001(sat_spec=None, sub_spec=None, sat_driver_key="BOMBER6-100-4"
         ["Largura interna", f"{ss.internal_width:.0f}", "mm", "SAT-INT-W"],
         ["Altura interna", f"{ss.internal_height:.0f}", "mm", "SAT-INT-H"],
         ["Profundidade interna", f"{ss.internal_depth:.0f}", "mm", "SAT-INT-D"],
-        ["Volume util", f"{ss.internal_volume_liters:.2f}", "L", "SAT-VOL"],
+        ["Volume bruto (interno)", f"{ss.internal_volume_liters:.2f}", "L", "SAT-VOL-G"],
+        ["Volume liquido (sint.),", f"{net_driver_volume_liters(ss):.2f}", "L", "SAT-VOL-N"],
         ["Centro tweeter Y", f"{ss.tweeter_center_y:.0f}", "mm", "SAT-TW-Y"],
         ["Centro woofer Y", f"{ss.woofer_center_y:.0f}", "mm", "SAT-WF-Y"],
         ["Travessa largura", f"{ss.brace_width:.0f}", "mm", "SAT-BR-W"],
@@ -153,7 +154,8 @@ def generate_gen001(sat_spec=None, sub_spec=None, sat_driver_key="BOMBER6-100-4"
         ["Largura por camara", f"{sw.chamber_width:.0f}", "mm", "SUB-CH-W"],
         ["Altura interna", f"{sw.internal_height:.0f}", "mm", "SUB-INT-H"],
         ["Profund. interna", f"{sw.internal_depth:.0f}", "mm", "SUB-INT-D"],
-        ["Vol. por camara", f"{sw.internal_volume_liters_per_chamber:.2f}", "L", "SUB-CH-V"],
+        ["Vol. bruto / camara", f"{sw.internal_volume_liters_per_chamber:.2f}", "L", "SUB-CH-VG"],
+        ["Vol. liquido / camara", f"{net_driver_volume_liters(sw):.2f}", "L", "SUB-CH-VN"],
         ["Centro driver esq", f"{sw.driver_left_x:.0f}", "mm", "SUB-SPK-L-X"],
         ["Centro driver dir", f"{sw.driver_right_x:.0f}", "mm", "SUB-SPK-R-X"],
         ["CC drivers", f"{sw.driver_center_cc:.0f}", "mm", "SUB-SPK-CC"],
@@ -249,8 +251,8 @@ def generate_gen002(sat_spec=None) -> OrthoView:
     y = _section(view, "Montagem Final", 10, y)
     for r in [
         "Gabinete hermetico. Verificar estanqueidade apos montagem",
-        "Parafusos: aco zincado, porcas-garra M5 para alto-falantes",
-        'Torque: 2.0 Nm (woofer 6"), 2.5 Nm (subwoofer 10"), 1.0 Nm (tweeter)',
+        "Parafusos: aco zincado, buchas M6 para alto-falantes",
+        'Torque: 2.5 Nm (woofer/sub 10"), 1.0 Nm (tweeter)',
         "Cabo interno: OFC 2.5 mm² (woofer/sub), 1.5 mm² (tweeter)",
         "Material absorvente: manta poliester 40 mm (topo, laterais, fundo)",
     ]:
@@ -266,12 +268,14 @@ def generate_gen002(sat_spec=None) -> OrthoView:
 def generate_gen003(sat_spec=None, sub_spec=None, sat_driver_key="BOMBER6-100-4", sub_driver_key="BOMBER10-4") -> OrthoView:
     view = OrthoView("GEN-003 — Lista Geral de Materiais (BOM)", 400, 277)
     from config.master_spec import SatelliteSpec, SubwooferSpec
+    from models.satellite import SatelliteCabinet
+    from models.subwoofer import SubwooferCabinet
     ss = sat_spec if sat_spec is not None else SatelliteSpec()
     sw = sub_spec if sub_spec is not None else SubwooferSpec()
+    sat = SatelliteCabinet(spec=ss)
+    sub = SubwooferCabinet(spec=sw)
     sat_drv = DRIVERS[sat_driver_key]
     sub_drv = DRIVERS[sub_driver_key]
-    bp = f"{ss.panel:.0f}"
-    sp = f"{sw.panel:.0f}"
 
     view.text(
         200,
@@ -285,26 +289,31 @@ def generate_gen003(sat_spec=None, sub_spec=None, sat_driver_key="BOMBER6-100-4"
     )
 
     y = 22
-    y = _section(view, "MDF e Estrutura (por sistema completo 2.1)", 10, y, w=380)
+    y = _section(view, "MDF e Estrutura (por sistema completo 2.1: 2x Satelite + 1x Subwoofer)", 10, y, w=380)
     cw = [90, 70, 60, 80, 80]
     y = _table_header(view, ["Peca", "Dimensoes (mm)", "Qtde", "Material", "Obs"], 14, y, cw, rh=5.5)
-    for row in [
-        ["Frente ext SAT", f"{ss.width:.0f}x{ss.height:.0f}x{bp}", "2", "MDF Ultra", "Rebaixos"],
-        ["Frente int SAT", f"{ss.width:.0f}x{ss.height:.0f}x{bp}", "2", "MDF Ultra", "Furos+chanfro"],
-        ["Fundo SAT", f"{ss.internal_width:.0f}x{ss.internal_height:.0f}x{bp}", "2", "MDF Ultra", f"Furo borne Ø{ss.terminal_hole_diameter:.0f}mm"],
-        ["Lateral SAT", f"{ss.height:.0f}x{ss.depth:.0f}x{bp}", "4", "MDF Ultra", "Estrutural"],
-        ["Topo SAT", f"{ss.internal_width:.0f}x{ss.depth:.0f}x{bp}", "2", "MDF Ultra", "Entre laterais"],
-        ["Base SAT", f"{ss.internal_width:.0f}x{ss.depth:.0f}x{bp}", "2", "MDF Ultra", "Entre laterais"],
-        ["Travessa SAT", f"{ss.brace_width:.0f}x{ss.brace_height:.0f}x{bp}", f"{ss.brace_quantity or 0}", "MDF Ultra", f"{ss.brace_type}"] if ss.brace_type != "none" and (ss.brace_quantity or 0) > 0 else ["Travessa SAT", "-", "0", "MDF Ultra", "Sem travessa"],
-        ["Frente ext SUB", f"{sw.width:.0f}x{sw.height:.0f}x{sp}", "1", "MDF Ultra", "Rebaixos"],
-        ["Frente int SUB", f"{sw.width:.0f}x{sw.height:.0f}x{sp}", "1", "MDF Ultra", "Furos+chanfro"],
-        ["Fundo SUB", f"{sw.internal_width:.0f}x{sw.internal_height:.0f}x{sp}", "1", "MDF Ultra", f"{sw.num_drivers} furos borne Ø{sw.terminal_hole_diameter:.0f}mm"],
-        ["Lateral SUB", f"{sw.height:.0f}x{sw.depth:.0f}x{sp}", "2", "MDF Ultra", "Estrutural"],
-        ["Topo SUB", f"{sw.internal_width:.0f}x{sw.depth:.0f}x{sp}", "1", "MDF Ultra", "Entre laterais"],
-        ["Base SUB", f"{sw.internal_width:.0f}x{sw.depth:.0f}x{sp}", "1", "MDF Ultra", "Entre laterais"],
-        ["Divisoria A/B", f"{sw.internal_height:.0f}x{sw.depth:.0f}x{sp}", "2", "MDF Ultra", f"Coladas={sw.divider:.0f}mm"],
-        ["Travessa SUB", f"{sw.brace_width:.0f}x{sw.brace_height:.0f}x{sp}", f"{sw.brace_quantity or 0}", "MDF Ultra", f"{sw.brace_type}"] if sw.brace_type != "none" and (sw.brace_quantity or 0) > 0 else ["Travessa SUB", "-", "0", "MDF Ultra", "Sem travessa"],
-    ]:
+    
+    gen_rows = []
+    # Satelite parts (x2 for 2 satellites)
+    for p in sat.panels:
+        gen_rows.append([
+            f"{p.name} (SAT)",
+            f"{p.width:.0f}x{p.height:.0f}x{p.thickness:.0f}",
+            str(p.quantity * 2),
+            "MDF Ultra",
+            p.notes or "Estrutural"
+        ])
+    # Subwoofer parts (x1 for 1 subwoofer)
+    for p in sub.panels:
+        gen_rows.append([
+            f"{p.name} (SUB)",
+            f"{p.width:.0f}x{p.height:.0f}x{p.thickness:.0f}",
+            str(p.quantity),
+            "MDF Ultra",
+            p.notes or "Estrutural"
+        ])
+
+    for row in gen_rows:
         y = _row(view, row, 14, y, cw, rh=5.5)
 
     y += 2
@@ -326,8 +335,8 @@ def generate_gen003(sat_spec=None, sub_spec=None, sat_driver_key="BOMBER6-100-4"
     y = _section(view, "Ferragens e Consumiveis", 10, y, w=380)
     y = _table_header(view, ["Componente", "Especificacao", "Qtde", "Obs"], 14, y, cw2, rh=5.5)
     for row in [
-        ["Parafuso M4", "Aco zincado 12 mm", "16", "Tweeter+porca-garra"],
-        ["Parafuso M5", "Aco zincado 16 mm", "24", "Woofer/sub+porca-garra"],
+        ["Parafuso M4", "Aco zincado 12 mm", "8", "Tweeter+porca-garra"],
+        ["Parafuso M6", "Aco zincado 20 mm", "32", "Woofer/sub+buchas americanas"],
         ["Cola PVA D3", "1 L", "1", "Todas as juntas"],
         ["Manta poliester", "40 mm esp., 1 m2", "1", "Interno"],
         ["Tinta PU preto", "Fosco/acetinado 1 L", "1", "Acabamento"],

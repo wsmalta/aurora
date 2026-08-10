@@ -11,12 +11,13 @@
   "sd_cm2": 345.0,
   "xmax": 11.0,
   "re": 3.0,
-  "le": 1.50,
+  "le": 1.5,
   "sensitivity": 84.0,
   "power_rms": 300,
   "impedance": 4,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Steel",
-  "notes": "JL Audio 10W1v3-4 — subwoofer 10\" confiável, boa resposta em sub-graves"
+  "notes": "JL Audio 10W1v3-4 — subwoofer 10\" confiável, boa resposta em sub-graves",
+  "price_brl": 600.0
 }

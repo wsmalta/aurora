@@ -11,12 +11,13 @@
   "sd_cm2": 220.0,
   "xmax": 4.0,
   "re": 6.0,
-  "le": 0.50,
+  "le": 0.5,
   "sensitivity": 90.0,
   "power_rms": 100,
   "impedance": 8,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Steel",
-  "notes": "JBL Selenium 8WM300 — woofer 8\" profissional, alta sensibilidade, Qts alto para selada"
+  "notes": "JBL Selenium 8WM300 — woofer 8\" profissional, alta sensibilidade, Qts alto para selada",
+  "price_brl": 480.0
 }

@@ -11,12 +11,13 @@
   "sd_cm2": 506.7,
   "xmax": 15.0,
   "re": 3.0,
-  "le": 2.00,
+  "le": 2.0,
   "sensitivity": 83.0,
   "power_rms": 400,
   "impedance": 4,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Steel",
-  "notes": "Dayton Audio Ultimax UM12-22 — subwoofer 12\" referência home theater, máxima excursão"
+  "notes": "Dayton Audio Ultimax UM12-22 — subwoofer 12\" referência home theater, máxima excursão",
+  "price_brl": 1050.0
 }

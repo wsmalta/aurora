@@ -11,7 +11,7 @@
   "sd_cm2": 322.0,
   "xmax": 9.5,
   "re": 3.2,
-  "le": 1.10,
+  "le": 1.1,
   "sensitivity": 88.0,
   "power_rms": 350,
   "bl": null,
@@ -23,5 +23,6 @@
   "surround_material": "Rubber",
   "frame_material": "Steel",
   "weight_kg": null,
-  "notes": "Subwoofer driver — referência para o Projeto Aurora 2.1"
+  "notes": "Subwoofer driver — referência para o Projeto Aurora 2.1",
+  "price_brl": 420.0
 }

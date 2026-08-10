@@ -148,10 +148,10 @@
 | P01 | Frente externa | 1 | 200 × 470 × 18 | Rebaixos transdutores |
 | P02 | Frente interna | 1 | 200 × 470 × 18 | Furos passantes + chanfros |
 | P03 | Fundo | 1 | 164 × 434 × 18 | Furo do borne |
-| P04 | Lateral esquerda | 1 | 470 × 235 × 18 | Painel estrutural |
-| P05 | Lateral direita | 1 | 470 × 235 × 18 | Painel estrutural |
-| P06 | Topo | 1 | 164 × 235 × 18 | Entre laterais |
-| P07 | Base | 1 | 164 × 235 × 18 | Entre laterais |
+| P04 | Lateral esquerda | 1 | 470 × 199 × 18 | Painel estrutural |
+| P05 | Lateral direita | 1 | 470 × 199 × 18 | Painel estrutural |
+| P06 | Topo | 1 | 164 × 199 × 18 | Entre laterais |
+| P07 | Base | 1 | 164 × 199 × 18 | Entre laterais |
 | P08 | Travessa estrutural | 1 | 164 × 160 × 18 | 4 janelas ovais |
 
 ### 3.7 Estimativas
@@ -260,38 +260,38 @@
 | P01 | Frente externa | 1 | 620 × 420 × 18 |
 | P02 | Frente interna | 1 | 620 × 420 × 18 |
 | P03 | Fundo | 1 | 584 × 384 × 18 |
-| P04 | Lateral esquerda | 1 | 420 × 340 × 18 |
-| P05 | Lateral direita | 1 | 420 × 340 × 18 |
-| P06 | Topo | 1 | 584 × 340 × 18 |
-| P07 | Base | 1 | 584 × 340 × 18 |
+| P04 | Lateral esquerda | 1 | 420 × 304 × 18 |
+| P05 | Lateral direita | 1 | 420 × 304 × 18 |
+| P06 | Topo | 1 | 584 × 304 × 18 |
+| P07 | Base | 1 | 584 × 304 × 18 |
 | P08–P11 | Travessas (1–4) | 4 | 274 × 70 × 18 |
-| P12 | Divisória A | 1 | 384 × 340 × 18 |
-| P13 | Divisória B | 1 | 384 × 340 × 18 |
+| P12 | Divisória A | 1 | 384 × 304 × 18 |
+| P13 | Divisória B | 1 | 384 × 304 × 18 |
 
 ---
 
 ## 5. Acústica
 
-### 5.1 Parâmetros Thiele-Small (Subwoofer 10", Bomber Upgrade)
+### 5.1 Parâmetros Thiele-Small (Subwoofer 10", Bomber Upgrade PRO)
 
 | Parâmetro | Valor |
 |-----------|:-----:|
 | Fs | 28 Hz |
-| Vas | 86 L |
-| Qts | 0,45 |
+| Vas | 67 L |
+| Qts | 0,91 |
 | Xmax | 9,5 mm |
-| Re | 3,2 Ω |
-| BL | 9,1 Tm |
-| Potência | 350 W RMS |
+| Re | 3,33 Ω |
+| Potência | 400 W RMS |
 
 ### 5.2 Comportamento esperado
 
 | Parâmetro | Alvo |
 |-----------|:----:|
-| Qtc | ≈0,75 |
-| Tipo | Butterworth (compromisso) |
-| Frequência de corte | ≈30 Hz (com ganho de sala) |
-| Volume líquido/câmara | 26 L |
+| Qtc | ≈1,65 |
+| Tipo | Fechada (Home Theater / Impacto) |
+| Frequência de ressonância (Fc) | 50,8 Hz |
+| Frequência de corte (F3) | 35,0 Hz |
+| Volume líquido/câmara | 29,29 L |
 
 ---
 

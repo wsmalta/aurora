@@ -6,7 +6,7 @@
   "driver_type": "woofer",
   "fs": 74.54,
   "qts": 1.54,
-  "qes": 2.30,
+  "qes": 2.3,
   "qms": 4.71,
   "vas": 9.55,
   "sd_cm2": 123.0,
@@ -27,5 +27,6 @@
   "cutout_mm": 140.8,
   "depth_mm": 55.9,
   "screw_pcd_mm": 155,
-  "notes": "Kit Two Way Upgrade 6\" Bomber Speakers — woofer 60W RMS (cod. 1.07.023). Multi-furações para PCD 155 mm."
+  "notes": "Kit Two Way Upgrade 6\" Bomber Speakers — woofer 60W RMS (cod. 1.07.023). Multi-furações para PCD 155 mm.",
+  "price_brl": 220.0
 }

@@ -5,7 +5,7 @@ Volume III: technical specs, materials, wiring, positioning, QA/QC.
 
 from drawings.orthographic import OrthoView
 from config.master_spec import SatelliteSpec, SubwooferSpec
-from acoustic.calculator import DRIVERS, sealed_box
+from acoustic.calculator import DRIVERS, sealed_box, net_driver_volume_liters
 from exporters.output_config import _SVG_FONTS as FONTS
 
 # ── helpers ──────────────────────────────────────────────────────────────────
@@ -112,8 +112,8 @@ def generate_mem001(sat_spec=None, sub_spec=None, sat_driver_key="BOMBER6-100-4"
     sw = sub_spec if sub_spec is not None else SubwooferSpec()
     ds = DRIVERS[sat_driver_key]
     dw = DRIVERS[sub_driver_key]
-    rs = sealed_box(ds, ss.internal_volume_liters)
-    rw = sealed_box(dw, sw.internal_volume_liters_per_chamber)
+    rs = sealed_box(ds, net_driver_volume_liters(ss))
+    rw = sealed_box(dw, net_driver_volume_liters(sw))
 
     view = OrthoView("MEM-001 — Especificações Técnicas", 400, 277)
     _header(view, 400, "ESPECIFICACOES TECNICAS — MEM-001")
@@ -285,7 +285,7 @@ def generate_mem002(sat_spec=None) -> OrthoView:
     for row in [
         ["Parafuso M4", "Aco zincado, 12 mm", "Tigre / Ciser", "Tweeter + porca-garra"],
         [
-            "Parafuso M5",
+            "Parafuso M6",
             "Aco zincado, 16 mm",
             "Tigre / Ciser",
             "Woofer/sub + porca-garra",
@@ -630,7 +630,7 @@ def generate_mem005(sat_spec=None, sub_spec=None) -> OrthoView:
         "Polaridade correta (fase + no borne positivo)",
         "Varredura 50 Hz - 20 kHz (sem vibracoes)",
         "Torque tweeter: 1.0 Nm, apertar em cruz",
-        "Torque woofer: 2.0 Nm, apertar em cruz",
+        "Torque woofer: 2.5 Nm, apertar em cruz",
     ]
     for row in sat_qc:
         y = _table_row(view, [row, "[ ] OK / [ ] NOK"], 14, y, cw, rh=7)
@@ -658,7 +658,7 @@ def generate_mem005(sat_spec=None, sub_spec=None) -> OrthoView:
     y += 2
     y = _section(view, "Manutencao Periodica", 10, y)
     maint = [
-        "A cada 6 meses: verificar apertos dos parafusos dos drivers",
+        "A cada 6 meses: reapertar para 2.5 Nm (woofer/sub) e 1.0 Nm (tweeter)",
         "Anualmente: inspecionar cabos internos e bornes (oxidacao)",
         "Anualmente: limpar terminais com contato limpo",
         "A cada 2 anos: reaplicar selante nos bornes se necessario",

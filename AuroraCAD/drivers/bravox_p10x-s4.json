@@ -11,12 +11,13 @@
   "sd_cm2": 330.0,
   "xmax": 8.0,
   "re": 3.0,
-  "le": 2.00,
+  "le": 2.0,
   "sensitivity": 84.0,
   "power_rms": 300,
   "impedance": 4,
   "cone_material": "Cellulose",
   "surround_material": "Rubber",
   "frame_material": "Steel",
-  "notes": "Bravox Premium Plus P10X-S4 — subwoofer 10\" Qts alto, ideal para caixa selada pequena"
+  "notes": "Bravox Premium Plus P10X-S4 — subwoofer 10\" Qts alto, ideal para caixa selada pequena",
+  "price_brl": 450.0
 }

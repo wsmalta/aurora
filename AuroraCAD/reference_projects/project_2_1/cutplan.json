@@ -1,8 +1,8 @@
 {
   "total_parts": 31,
   "sheet_count": 1,
-  "utilization": 0.604793,
-  "waste_m2": 1.9889,
+  "utilization": 0.602046,
+  "waste_m2": 2.0027,
   "sheets": [
     [
       {
@@ -62,19 +62,19 @@
         "rotated": true
       },
       {
-        "name": "SUB/Divisória A",
+        "name": "SUB/Divis\u00f3ria A",
         "x": 730,
         "y": 423,
-        "width": 304,
+        "width": 286,
         "height": 384,
         "rotated": true
       },
       {
-        "name": "SUB/Divisória B",
+        "name": "SUB/Divis\u00f3ria B",
         "x": 730,
         "y": 810,
         "width": 384,
-        "height": 304,
+        "height": 286,
         "rotated": false
       },
       {
@@ -88,7 +88,7 @@
       {
         "name": "SAT1/Frente interna",
         "x": 894,
-        "y": 1117,
+        "y": 1099,
         "width": 200,
         "height": 470,
         "rotated": true
@@ -96,7 +96,7 @@
       {
         "name": "SAT2/Frente externa",
         "x": 1060,
-        "y": 1590,
+        "y": 1572,
         "width": 470,
         "height": 200,
         "rotated": false
@@ -104,71 +104,71 @@
       {
         "name": "SAT2/Frente interna",
         "x": 1097,
-        "y": 1117,
+        "y": 1099,
         "width": 200,
         "height": 470,
         "rotated": true
       },
       {
         "name": "SAT1/Lateral esquerda",
-        "x": 1037,
-        "y": 0,
-        "width": 199,
-        "height": 470,
-        "rotated": true
-      },
-      {
-        "name": "SAT1/Lateral direita",
-        "x": 1037,
-        "y": 473,
+        "x": 1019,
+        "y": 423,
         "width": 470,
         "height": 199,
         "rotated": false
       },
       {
+        "name": "SAT1/Lateral direita",
+        "x": 1117,
+        "y": 625,
+        "width": 199,
+        "height": 470,
+        "rotated": true
+      },
+      {
         "name": "SAT2/Lateral esquerda",
-        "x": 1239,
-        "y": 0,
+        "x": 1300,
+        "y": 1098,
         "width": 199,
         "height": 470,
         "rotated": true
       },
       {
         "name": "SAT2/Lateral direita",
-        "x": 1441,
-        "y": 0,
+        "x": 1319,
+        "y": 625,
         "width": 199,
         "height": 470,
         "rotated": true
       },
       {
         "name": "SUB/Travessa estrutural 1",
-        "x": 1117,
-        "y": 675,
+        "x": 1037,
+        "y": 0,
         "width": 274,
         "height": 285,
         "rotated": true
       },
       {
         "name": "SUB/Travessa estrutural 2",
-        "x": 1300,
-        "y": 963,
+        "x": 1314,
+        "y": 0,
         "width": 274,
         "height": 285,
         "rotated": true
       },
       {
         "name": "SUB/Travessa estrutural 3",
-        "x": 1394,
-        "y": 675,
+        "x": 1492,
+        "y": 288,
         "width": 274,
         "height": 285,
         "rotated": true
       },
       {
         "name": "SUB/Travessa estrutural 4",
-        "x": 1300,
-        "y": 1251,
+        "x": 1591,
+        "y": 0,
         "width": 274,
         "height": 285,
         "rotated": true
@@ -183,72 +183,72 @@
       },
       {
         "name": "SAT2/Fundo",
-        "x": 1510,
-        "y": 473,
-        "width": 434,
-        "height": 164,
-        "rotated": false
+        "x": 1502,
+        "y": 1098,
+        "width": 164,
+        "height": 434,
+        "rotated": true
       },
       {
         "name": "SAT1/Topo",
         "x": 1533,
-        "y": 1539,
+        "y": 1535,
         "width": 164,
         "height": 199,
         "rotated": true
       },
       {
         "name": "SAT1/Base",
-        "x": 1643,
-        "y": 0,
+        "x": 1521,
+        "y": 576,
         "width": 164,
         "height": 199,
         "rotated": true
       },
       {
         "name": "SAT2/Topo",
-        "x": 1643,
-        "y": 202,
+        "x": 1521,
+        "y": 778,
         "width": 164,
         "height": 199,
         "rotated": true
       },
       {
         "name": "SAT2/Base",
-        "x": 1810,
-        "y": 0,
+        "x": 1669,
+        "y": 980,
         "width": 164,
         "height": 199,
         "rotated": true
       },
       {
         "name": "SAT1/Travessa estrutural",
-        "x": 1810,
-        "y": 202,
+        "x": 1669,
+        "y": 1182,
         "width": 164,
         "height": 181,
         "rotated": true
       },
       {
         "name": "SAT1/Travessa estrutural",
-        "x": 1577,
-        "y": 963,
+        "x": 1669,
+        "y": 1366,
+        "width": 181,
+        "height": 164,
+        "rotated": false
+      },
+      {
+        "name": "SAT2/Travessa estrutural",
+        "x": 1700,
+        "y": 1533,
         "width": 164,
         "height": 181,
         "rotated": true
       },
       {
         "name": "SAT2/Travessa estrutural",
-        "x": 1671,
-        "y": 640,
-        "width": 164,
-        "height": 181,
-        "rotated": true
-      },
-      {
-        "name": "SAT2/Travessa estrutural",
-        "x": 1577,
-        "y": 1147,
+        "x": 1688,
+        "y": 576,
         "width": 164,
         "height": 181,
         "rotated": true

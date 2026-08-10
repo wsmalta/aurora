@@ -11,12 +11,13 @@
   "sd_cm2": 227.0,
   "xmax": 3.5,
   "re": 6.0,
-  "le": 0.50,
+  "le": 0.5,
   "sensitivity": 92.0,
   "power_rms": 150,
   "impedance": 8,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Aluminum",
-  "notes": "Eighteen Sound 8NMB420 — woofer 8\" profissional, baixíssimo Qts, alta potência"
+  "notes": "Eighteen Sound 8NMB420 — woofer 8\" profissional, baixíssimo Qts, alta potência",
+  "price_brl": 1000.0
 }

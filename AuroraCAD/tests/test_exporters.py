@@ -377,6 +377,94 @@ class TestDocumentEngineTweeterLabel:
             assert "DC28F-8" not in text
 
 
+class TestDocumentSlug:
+    """Nome de arquivo com código + título (GEN-00x/MEM-00x)."""
+
+    def test_mem001_slug(self):
+        from config.profile import default_profile, build_satellite_spec, build_subwoofer_spec
+        from exporters.document_engine import document_slug, build_mem001
+
+        p = default_profile()
+        s = build_satellite_spec(p)
+        w = build_subwoofer_spec(p)
+        assert document_slug(build_mem001(p, s, w)) == "MEM-001_especificacoes_tecnicas"
+
+    def test_gen005_slug(self):
+        from config.profile import default_profile
+        from exporters.document_engine import document_slug, build_gen005
+
+        assert document_slug(build_gen005(default_profile())) == "GEN-005_glossario_de_termos_tecnicos"
+
+    def test_slug_is_ascii_lowercase(self):
+        from config.profile import default_profile, build_satellite_spec
+        from exporters.document_engine import document_slug, build_gen002
+
+        p = default_profile()
+        slug = document_slug(build_gen002(p, build_satellite_spec(p)))
+        assert slug == slug.encode("ascii", "ignore").decode("ascii")
+        code, title = slug.split("_", 1)
+        assert title.islower()
+
+
+class TestGlossary:
+    """Glossário de termos técnicos (GEN-005 + anexo do dossiê)."""
+
+    def test_gen005_in_all_documents(self):
+        from config.profile import default_profile
+        from exporters.document_engine import get_all_documents
+
+        docs = get_all_documents(default_profile())
+        assert "GEN-005" in docs
+
+    def test_gen005_has_glossary_tables(self):
+        from config.profile import default_profile
+        from exporters.document_engine import build_gen005
+
+        doc = build_gen005(default_profile())
+        tables = [b for b in doc.blocks if hasattr(b, "rows")]
+        assert len(tables) >= 6  # 6 seções
+        terms = {row[0].replace("<b>", "").replace("</b>", "") for t in tables for row in t.rows}
+        for expected in ("Qtc", "Fs", "Vas", "MDF", "Travessa (brace)"):
+            assert expected in terms, f"Glossário não cobre o termo {expected}"
+
+    def test_glossary_annex_in_consolidated_dossier(self):
+        from config.profile import default_profile
+        from exporters.document_engine import build_consolidated_document
+
+        doc = build_consolidated_document(default_profile())
+        text = " ".join(str(getattr(b, "text", "")) for b in doc.blocks)
+        assert "GLOSSÁRIO DE TERMOS TÉCNICOS" in text
+        assert "Thiele-Small" in text
+        assert "MDF" in text
+
+
+class TestRelatorioConsolidado:
+    """Relatório técnico consolidado PDF (botão 'Gerar Dossier PDF' da GUI)."""
+
+    def test_dossier_to_pdf_generates(self, tmp_path):
+        from report.dossier import build_dossier, dossier_to_pdf
+
+        d = build_dossier("default")
+        out = tmp_path / "relatorio_consolidado.pdf"
+        dossier_to_pdf(d, out)
+        assert out.exists()
+        assert out.stat().st_size > 100_000  # inclui relatório + desenhos apensados
+
+    def test_consolidated_dossier_append_drawings(self, tmp_path):
+        from config.profile import default_profile
+        from exporters.document_engine import build_consolidated_document, export_document_all_formats
+
+        doc = build_consolidated_document(default_profile())
+        base = tmp_path / "dossie"
+        base.mkdir(parents=True, exist_ok=True)
+        # Gera com apensamento; desenhos já existem em output/ (gerados pelo all)
+        export_document_all_formats(doc, base / "Dossie", profile_name="default")
+        pdf = base / "Dossie.pdf"
+        assert pdf.exists()
+        # Dossier 2 precisa ter mais que o texto puro (desenhos apensados tornam o PDF maior)
+        assert pdf.stat().st_size > 500_000
+
+
 class TestSvgRasterA4Fit:
     """Export dos desenhos do 'ajustar' em PDF A4 com enquadramento maximizado."""
 
@@ -429,4 +517,52 @@ class TestSvgRasterA4Fit:
         w, h = vals[2], vals[3]
         # sem fit_page a página segue o tamanho natural do desenho (615 x 1166 mm)
         assert w > 800.0  # > A4 em largura (841pt no A4; natural ~1738pt)
+
+
+class TestPriceDb:
+    """Base de preços de projeto (config/price_db.py) + custos no dossier."""
+
+    def test_default_prices_loaded(self, tmp_path):
+        from config import price_db
+
+        original = price_db.PRICES_DIR
+        price_db.PRICES_DIR = tmp_path / "prices"
+        try:
+            price_db.ensure_default_prices()
+            prices = price_db.load_all_prices()
+            assert set(prices) >= {"mdf_per_m2", "hardware_per_cab", "finish_per_cab"}
+            assert price_db.get_price("mdf_per_m2", 0.0) == 180.0
+            assert price_db.get_price("hardware_per_cab", 0.0) == 80.0
+            assert price_db.get_price("finish_per_cab", 0.0) == 90.0
+        finally:
+            price_db.PRICES_DIR = original
+
+    def test_save_and_delete_price(self, tmp_path):
+        from config import price_db
+
+        original = price_db.PRICES_DIR
+        price_db.PRICES_DIR = tmp_path / "prices"
+        try:
+            price_db.ensure_default_prices()
+            price_db.save_price(price_db.PriceSpec(key="mdf_per_m2", label="MDF", unit="m²", price_brl=250.0))
+            assert price_db.get_price("mdf_per_m2", 0.0) == 250.0
+            assert price_db.delete_price("mdf_per_m2")
+            assert price_db.get_price("mdf_per_m2", 99.0) == 99.0
+        finally:
+            price_db.PRICES_DIR = original
+
+    def test_driver_price_brl_feeds_dossier(self):
+        from acoustic.driver_db import load_all_specs
+        from report.dossier import _driver_unit_price, _driver_fallback_price
+
+        # Com price_brl preenchido na base, o custo unitário do driver vem do DB
+        b6 = load_all_specs()["BOMBER6-100-4"]
+        assert b6.price_brl == 280.0
+        assert _driver_unit_price("BOMBER6-100-4") == 280.0
+        assert _driver_unit_price("BOMBER10-4") == 380.0
+        # Fallback per-type permanece para drivers sem preço
+        assert _driver_fallback_price("subwoofer") == 380.0
+        assert _driver_fallback_price("center") == 350.0
+        assert _driver_fallback_price("satellite") == 280.0
+
 

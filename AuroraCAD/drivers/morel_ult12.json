@@ -11,12 +11,13 @@
   "sd_cm2": 346.0,
   "xmax": 13.0,
   "re": 3.0,
-  "le": 2.00,
+  "le": 2.0,
   "sensitivity": 85.0,
   "power_rms": 500,
   "impedance": 4,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Cast Aluminum",
-  "notes": "Morel Ultimo Ti 104 — subwoofer 10\" alta excursão, referência SPL/qualidade"
+  "notes": "Morel Ultimo Ti 104 — subwoofer 10\" alta excursão, referência SPL/qualidade",
+  "price_brl": 1500.0
 }

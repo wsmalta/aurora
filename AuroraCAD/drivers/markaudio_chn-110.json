@@ -11,12 +11,13 @@
   "sd_cm2": 147.8,
   "xmax": 4.0,
   "re": 6.0,
-  "le": 0.40,
+  "le": 0.4,
   "sensitivity": 86.0,
   "power_rms": 30,
   "impedance": 8,
   "cone_material": "Paper",
   "surround_material": "Foam",
   "frame_material": "Steel",
-  "notes": "Markaudio CHN-110 — full-range 6.5\" cone papel, referência em projetos de alto rendimento"
+  "notes": "Markaudio CHN-110 — full-range 6.5\" cone papel, referência em projetos de alto rendimento",
+  "price_brl": 480.0
 }

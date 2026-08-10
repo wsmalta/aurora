@@ -11,12 +11,13 @@
   "sd_cm2": 488.0,
   "xmax": 14.5,
   "re": 3.0,
-  "le": 2.00,
+  "le": 2.0,
   "sensitivity": 84.0,
   "power_rms": 400,
   "impedance": 4,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Steel",
-  "notes": "JL Audio 12W6v3-D4 — subwoofer 12\" alta excursão, SPL e qualidade"
+  "notes": "JL Audio 12W6v3-D4 — subwoofer 12\" alta excursão, SPL e qualidade",
+  "price_brl": 1200.0
 }

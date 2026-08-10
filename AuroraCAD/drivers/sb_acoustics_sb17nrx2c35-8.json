@@ -11,12 +11,13 @@
   "sd_cm2": 118.0,
   "xmax": 5.0,
   "re": 6.0,
-  "le": 0.60,
+  "le": 0.6,
   "sensitivity": 87.0,
   "power_rms": 50,
   "impedance": 8,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Aluminum",
-  "notes": "SB Acoustics SB17NRX2C35-8 — woofer 6.5\" papel, resposta linear"
+  "notes": "SB Acoustics SB17NRX2C35-8 — woofer 6.5\" papel, resposta linear",
+  "price_brl": 850.0
 }

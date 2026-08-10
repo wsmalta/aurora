@@ -32,6 +32,7 @@ __all__ = [
     "frequency_response",
     "system_summary",
     "DRIVERS",
+    "net_driver_volume_liters",
     "classify_alignment",
     "effective_volume_with_fiber",
     "fiber_nominal_pct",
@@ -109,6 +110,28 @@ def _ensure_json_drivers():
 
 
 _json_loaded = False
+
+
+def net_driver_volume_liters(spec) -> float:
+    """Volume líquido que cada driver efetivamente carrega (por câmara no subwoofer).
+
+    Fonte canônica de Vb para TODAS as análises acústicas dos documentos,
+    alinhada ao Goal-Driven Design Loop e ao Dossiê Consolidado
+    (design.json usa 12.53 L no satélite e 29.29 L por câmara no subwoofer).
+    Para o subwoofer dual retorna o volume POR CÂMARA (líquido), nunca o
+    total das duas câmaras — cada driver enxerga apenas a própria câmara.
+    """
+    for attr in (
+        "net_chamber_volume_liters",
+        "net_internal_volume_liters",
+        "internal_volume_liters_per_chamber",
+        "chamber_volume_liters",
+        "internal_volume_liters",
+    ):
+        v = getattr(spec, attr, 0.0) or 0.0
+        if v > 0:
+            return float(v)
+    return 0.0
 
 
 def system_summary(driver: DriverTS, vb_liters: float) -> str:

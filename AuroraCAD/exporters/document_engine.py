@@ -3,6 +3,7 @@
 import os
 import re
 import math
+import unicodedata
 from datetime import date, datetime
 from pathlib import Path
 
@@ -31,7 +32,7 @@ from config.profile import (
     build_center_spec, build_atmos_spec,
 )
 from config.builders import resolve_topology, get_driver_label
-from acoustic.calculator import sealed_box, DRIVERS
+from acoustic.calculator import sealed_box, DRIVERS, net_driver_volume_liters
 from exporters.bom import generate_bom, format_bom_text
 from models.satellite import SatelliteCabinet
 from models.subwoofer import SubwooferCabinet
@@ -39,6 +40,7 @@ from models.center import CenterCabinet
 from models.atmos import AtmosCabinet
 from structural.advisor import analyze_cabinet_structure
 from acoustic.crossover import design_crossover
+from exporters.glossary import GLOSSARY_SECTIONS
 
 
 def _tweeter_driver_label(profile: ProjectProfile) -> str:
@@ -130,6 +132,23 @@ class Document:
 
     def divider(self):
         self.blocks.append(DividerBlock())
+
+
+def document_slug(doc: Document) -> str:
+    """Filename slug for a document: code + normalized title.
+
+    Example: Document("MEM-001 — Especificações Técnicas", ...) -> "MEM-001_especificacoes_tecnicas".
+    The code prefix is kept and the rest of the title is lowercased, ASCII-folded and
+    joined with underscores.
+    """
+    code = doc.code or ""
+    title = doc.title or ""
+    if title.lower().startswith(code.lower()):
+        title = title[len(code):].lstrip(" -–—")
+    title = unicodedata.normalize("NFKD", title)
+    title = "".join(ch for ch in title if not unicodedata.combining(ch))
+    title = re.sub(r"[^a-zA-Z0-9]+", "_", title).strip("_").lower()
+    return f"{code}_{title}".strip("_")
 
 
 # ── PDF Numbered Canvas ──────────────────────────────────────────────────────
@@ -747,8 +766,10 @@ def build_mem001(profile: ProjectProfile, sat_spec, sub_spec) -> Document:
     
     ds = DRIVERS[profile.satellite_driver]
     dw = DRIVERS[profile.subwoofer_driver]
-    rs = sealed_box(ds, sat_spec.internal_volume_liters)
-    rw = sealed_box(dw, sub_spec.internal_volume_liters_per_chamber)
+    rs = sealed_box(ds, net_driver_volume_liters(sat_spec))
+    rw = sealed_box(dw, net_driver_volume_liters(sub_spec))
+    sat_cab = SatelliteCabinet(spec=sat_spec)
+    sub_cab = SubwooferCabinet(spec=sub_spec)
     
     doc.heading("1. Especificações Gerais do Sistema", level=2)
     doc.table(
@@ -768,16 +789,17 @@ def build_mem001(profile: ProjectProfile, sat_spec, sub_spec) -> Document:
         [
             ["Gabinete / Modelo", "S-165 (Selada)"],
             ["Dimensões Externas (LxAxP)", f"{sat_spec.width:.0f} × {sat_spec.height:.0f} × {sat_spec.depth:.0f} mm"],
-            ["Volume Útil Interno", f"{sat_spec.internal_volume_liters:.2f} L"],
+            ["Volume Bruto (geométrico interno)", f"{sat_spec.internal_volume_liters:.2f} L"],
+            ["Volume Líquido (sintonia efetiva)", f"{net_driver_volume_liters(sat_spec):.2f} L (subtraídos transdutores e travessas)"],
             ["Espessura Baffle Frontal", f"{sat_spec.front:.0f} mm (MDF Colado)"],
             ["Espessura Painéis", f"{sat_spec.panel:.0f} mm"],
             ["Midwoofer", f"{ds.name} (6.5\")"],
             ["Tweeter", f"{_tweeter_driver_label(profile)} (1\" dome)"],
-            ["Crossover", "Passivo de 2 vias (~2.5 kHz)"],
+            ["Crossover (Satélite)", "Passivo de 2 vias (~2.5 kHz). Crossover ativo SAT↔SUB: ~80-100 Hz (externo)"],
             ["Frequência de Ressonância (Fc)", f"{rs.fc:.1f} Hz"],
             ["Qtc do Sistema", f"{rs.qtc:.3f} ({rs.alignment})"],
             ["Frequência de Corte (F3)", f"{rs.f3:.1f} Hz"],
-            ["Massa Estimada", "~11.3 kg por caixa"],
+            ["Massa Estimada", f"~{sat_cab.estimate_weight_kg():.1f} kg por caixa"],
         ]
     )
     
@@ -787,15 +809,17 @@ def build_mem001(profile: ProjectProfile, sat_spec, sub_spec) -> Document:
         [
             ["Gabinete / Modelo", "Dual 10\" Selada"],
             ["Dimensões Externas (LxAxP)", f"{sub_spec.width:.0f} × {sub_spec.height:.0f} × {sub_spec.depth:.0f} mm"],
-            ["Volume Útil por Câmara", f"{sub_spec.internal_volume_liters_per_chamber:.2f} L"],
+            ["Volume Bruto por Câmara (geométrico)", f"{sub_spec.internal_volume_liters_per_chamber:.2f} L"],
+            ["Volume Líquido por Câmara (sintonia)", f"{net_driver_volume_liters(sub_spec):.2f} L (subtraídos transdutores e travessas)"],
             ["Espessura Baffle Frontal", f"{sub_spec.front:.0f} mm (MDF Colado)"],
             ["Divisória Interna Dupla", f"{sub_spec.divider:.0f} mm (MDF Colado)"],
             ["Drivers Subwoofer", f"2 × {dw.name} (10\")"],
             ["Potência Admissível", f"2 × {dw.power_rms:.0f} W RMS"],
+            ["Crossover (Subwoofer)", "Apenas crossover ativo externo (~80-100 Hz). Não há crossover passivo interno."],
             ["Frequência de Ressonância (Fc)", f"{rw.fc:.1f} Hz"],
             ["Qtc do Sistema", f"{rw.qtc:.3f} ({rw.alignment})"],
             ["Frequência de Corte (F3)", f"{rw.f3:.1f} Hz"],
-            ["Massa Estimada", "~34.1 kg"],
+            ["Massa Estimada", f"~{sub_cab.estimate_weight_kg():.1f} kg"],
         ]
     )
     
@@ -813,7 +837,7 @@ def build_mem001(profile: ProjectProfile, sat_spec, sub_spec) -> Document:
         ]
     )
     
-    doc.paragraph("<b>Observações sobre o comportamento acústico:</b> O Qtc do satélite foi otimizado para uma resposta rápida a transientes (levemente underdamped) mantendo uma resposta de frequência seca e clara para a faixa de voz humana. O subwoofer foi sintonizado para excelente autoridade nos graves, gerando uma resposta plana ideal para música e home-theater.")
+    doc.paragraph("<b>Observações sobre o comportamento acústico:</b> O Qtc do satélite (~1.30) corresponde a um alinhamento subamortecido com elevação na região de ~110 Hz, priorizando impacto e compactação (<b>alinhamento compacto de alto impacto — Hi-Fi / HT</b>). O subwoofer (Qtc ~1.65) produz um pico de ~4.7 dB em ~55 Hz, característico de caixa selada compacta com alta autoridade em graves de impacto. Não se trata de resposta plana (Butterworth Qtc=0.707), e sim de um alinhamento deliberado para gabinetes compactos com elevada energia na faixa sub-graves. O sistema completo é selado, sem dutos, e o crossover ativo externo em ~80-100 Hz completa a transição entre satélites e subwoofer.")
     
     return doc
 
@@ -856,7 +880,7 @@ def build_mem002(profile: ProjectProfile, sat_spec) -> Document:
         ["Componente", "Especificação", "Fornecedor Sugerido", "Observações"],
         [
             ["Parafusos Tweeter", "Parafuso M4 sextavado", "Ciser / Tigre", "Fixação do tweeter utilizando porca-garra."],
-            ["Parafusos Woofer/Sub", "Parafuso M5 sextavado", "Ciser / Tigre", "Fixação dos alto-falantes de graves com porca-garra."],
+            ["Parafusos Woofer/Sub", "Parafuso M6 sextavado (bucha americana)", "Ciser / Tigre", "Fixação dos alto-falantes de graves com bucha americana M6."],
             ["Pinos Guia", "6 mm × 30 mm", "Tigre / Ciser", "Para alinhamento das chapas da frente dupla colada."],
             ["Pés de Borracha", "Diâmetro de 30 mm", "3M / Diversos", "Para amortecimento da base do subwoofer (4 unidades)."],
             ["Espuma Piramidal", "Espessura de 30 mm", "Sonex / Termicol", "Aplicação parcial interna para otimizar amortecimento."],
@@ -988,7 +1012,7 @@ def build_mem005(profile: ProjectProfile) -> Document:
         [
             ["Gabinete (Acabamento)", "Remover poeira fina", "Semanalmente", "Pano de microfibra macio, seco ou levemente úmido com água"],
             ["Suspensão de Borracha", "Evitar ressecamento solar", "Semanal", "Manter caixas distantes de incidência direta de radiação solar"],
-            ["Parafusos de Fixação", "Reaperto de torques", "Semestral", "Chave allen/sextavada para manter 2.0 Nm nos parafusos dos transdutores"],
+            ["Parafusos de Fixação", "Reaperto de torques", "Semestral", "Chave para manter 2.5 Nm (woofer/sub) e 1.0 Nm (tweeter)"],
             ["Contatos Traseiros", "Limpeza de bornes", "Anual", "Álcool isopropílico para remover oxidações metálicas"],
         ]
     )
@@ -1070,7 +1094,7 @@ def build_gen002(profile: ProjectProfile, sat_spec) -> Document:
     doc.bullet_list([
         "<b>Recortes Circulares:</b> Executar obrigatoriamente utilizando tupia manual com compasso de corte ou centro de usinagem computadorizado (CNC). Evitar totalmente o uso de serra tico-tico manual, que gera ovalização indesejada.",
         "<b>Chanfro Traseiro (Chamfer):</b> Chanfrar as bordas internas traseiras dos recortes circulares dos midwoofers em 45° (cerca de 12 mm a 18 mm de largura). Isso garante o fluxo de ar livre traseiro sem reflexões precoces de compressão.",
-        "<b>Porcas-Garra (T-Nuts):</b> Instalar de forma robusta porcas-garra do tipo rosca métrica (M4 para tweeters, M5 para woofers e subwoofers) na face traseira interna do baffle duplo antes de fechar a caixa com a tampa traseira.",
+        "<b>Buchas Americanas (T-Nuts):</b> Instalar de forma robusta buchas americanas do tipo rosca métrica (M4 para tweeters, M6 para woofers e subwoofers) na face traseira interna do baffle duplo antes de fechar a caixa com a tampa traseira.",
     ])
     
     return doc
@@ -1080,41 +1104,33 @@ def build_gen003(profile: ProjectProfile, sat_spec, sub_spec) -> Document:
     doc = Document("GEN-003 — Lista Geral de Materiais (BOM)", "BOM Consolidada", code="GEN-003")
     doc.heading("Volume I — Geral: Lista Geral de Materiais - BOM Geral (GEN-003)", level=1)
     
-    # Generate cabinets for BOM
     sat_cab = SatelliteCabinet(spec=sat_spec)
     sub_cab = SubwooferCabinet(spec=sub_spec)
     
-    doc.heading("1. Painéis de MDF (para o sistema completo 2.1)", level=2)
+    doc.heading("1. Painéis de MDF (para o sistema completo 2.1: 2x Satélite + 1x Subwoofer)", level=2)
+    
+    panel_rows = []
+    for p in sat_cab.panels:
+        panel_rows.append(["SAT", f"{p.name}", f"{p.width:.0f} × {p.height:.0f} × {p.thickness:.0f}", str(p.quantity * 2), p.notes or "Estrutural"])
+    for p in sub_cab.panels:
+        panel_rows.append(["SUB", f"{p.name}", f"{p.width:.0f} × {p.height:.0f} × {p.thickness:.0f}", str(p.quantity), p.notes or "Estrutural"])
+
     doc.table(
-        ["Módulo", "Peça", "Dimensões (mm)", "Qtde", "Função / Obs"],
-        [
-            ["SAT", "SAT-P01 (Frente Ext)", f"{sat_spec.width:.0f} × {sat_spec.height:.0f} × {sat_spec.panel:.0f}", "2", "Baffle externo com rebaixo dos drivers"],
-            ["SAT", "SAT-P02 (Frente Int)", f"{sat_spec.width:.0f} × {sat_spec.height:.0f} × {sat_spec.panel:.0f}", "2", "Baffle interno com furo passante"],
-            ["SAT", "SAT-P03 (Fundo)", f"{sat_spec.internal_width:.0f} × {sat_spec.internal_height:.0f} × {sat_spec.panel:.0f}", "2", "Painel de fundo estrutural"],
-            ["SAT", "SAT-P04/05 (Laterais)", f"{sat_spec.height:.0f} × {sat_spec.depth:.0f} × {sat_spec.panel:.0f}", "4", "Laterais do gabinete satélite"],
-            ["SAT", "SAT-P06/07 (Topo/Base)", f"{sat_spec.internal_width:.0f} × {sat_spec.depth:.0f} × {sat_spec.panel:.0f}", "4", "Topo e base fechados entre as laterais"],
-            ["SAT", "SAT-P08 (Travessa)", f"{sat_spec.brace_width:.0f} × {sat_spec.brace_height:.0f} × {sat_spec.panel:.0f}", f"{sat_spec.brace_quantity * 2 if sat_spec.brace_type != 'none' else 0}", f"{sat_spec.brace_type} brace sintonizada"],
-            ["SUB", "SUB-P01 (Frente Ext)", f"{sub_spec.width:.0f} × {sub_spec.height:.0f} × {sub_spec.panel:.0f}", "1", "Baffle externo do subwoofer dual 10\""],
-            ["SUB", "SUB-P02 (Frente Int)", f"{sub_spec.width:.0f} × {sub_spec.height:.0f} × {sub_spec.panel:.0f}", "1", "Baffle interno com rebaixo traseiro 45°"],
-            ["SUB", "SUB-P03 (Fundo)", f"{sub_spec.internal_width:.0f} × {sub_spec.internal_height:.0f} × {sub_spec.panel:.0f}", "1", "Painel traseiro com furos de borne"],
-            ["SUB", "SUB-P04/05 (Laterais)", f"{sub_spec.height:.0f} × {sub_spec.depth:.0f} × {sub_spec.panel:.0f}", "2", "Painéis laterais principais do sub"],
-            ["SUB", "SUB-P06/07 (Topo/Base)", f"{sub_spec.internal_width:.0f} × {sub_spec.depth:.0f} × {sub_spec.panel:.0f}", "2", "Painéis de topo e base estruturais"],
-            ["SUB", "SUB-P10/11 (Divisórias)", f"{sub_spec.internal_height:.0f} × {sub_spec.depth:.0f} × {sub_spec.panel:.0f}", "2", f"Divisória colada dupla ({sub_spec.divider:.0f} mm)"],
-            ["SUB", "SUB-P08/09 (Travessa)", f"{sub_spec.brace_width:.0f} × {sub_spec.brace_height:.0f} × {sub_spec.panel:.0f}", f"{sub_spec.brace_quantity if sub_spec.brace_type != 'none' else 0}", f"{sub_spec.brace_type} brace sintonizada"],
-        ]
+        ["Módulo", "Peça", "Dimensões de Corte (mm)", "Qtde Total", "Função / Obs"],
+        panel_rows
     )
     
     doc.heading("2. Transdutores e Ferragens do Sistema", level=2)
     doc.table(
         ["Componente", "Especificação Comercial", "Qtde", "Aplicação e Detalhes"],
         [
-            ["Woofer 6.5\"", f"{DRIVERS[profile.satellite_driver].name}", "2", "Gama média e vocal nos módulos satélite"],
+            ["Midwoofer 6.5\"", f"{DRIVERS[profile.satellite_driver].name}", "2", "Gama média e vocal nos módulos satélite"],
             ["Tweeter 1\"", _tweeter_driver_label(profile), "2", "Agudos de alta fidelidade e palco sonoro"],
-            ["Subwoofer 10\"", f"{DRIVERS[profile.subwoofer_driver].name}", "2", " Graves de alto impacto (um por câmara)"],
-            ["Parafusos M4", "Aço zincado, 12 mm sextavados", "16", "Fixação do tweeter em porca-garra"],
-            ["Parafusos M5", "Aço zincado, 16 mm sextavados", "24", "Fixação de woofer e subwoofer"],
-            ["Porcas-Garra M4", "Rosca métrica M4 em aço", "16", "Embutidos no fundo do baffle do tweeter"],
-            ["Porcas-Garra M5", "Rosca métrica M5 em aço", "24", "Embutidos no fundo dos baffles de woofers"],
+            ["Subwoofer 10\"", f"{DRIVERS[profile.subwoofer_driver].name}", "2", "Graves de alto impacto (um por câmara)"],
+            ["Parafusos M4", "Aço zincado, 12 mm sextavados", "8", "Fixação do tweeter em porca-garra (4 por tweeter × 2 satélites)"],
+            ["Parafusos M6", "Aço zincado, 20 mm sextavados", "32", "Fixação de woofers e subwoofers com buchas americanas (8 por driver × 4 drivers)"],
+            ["Porcas / Buchas M4", "Rosca métrica M4 em aço", "8", "Embutidos no fundo do baffle do tweeter"],
+            ["Buchas M6", "Rosca métrica M6 para madeira", "32", "Embutidos no fundo dos baffles de woofers e subwoofers"],
         ]
     )
     
@@ -1135,6 +1151,7 @@ def build_gen004(profile: ProjectProfile) -> Document:
             ["GEN-002", "Especificação Geral de Fabricação", "A", date.today().strftime("%d/%m/%Y"), "Documento A4"],
             ["GEN-003", "Lista Geral de Materiais (BOM)", "A", date.today().strftime("%d/%m/%Y"), "Documento A4"],
             ["GEN-004", "Índice e Controle de Revisões", "A", date.today().strftime("%d/%m/%Y"), "Documento A4"],
+            ["GEN-005", "Glossário de Termos Técnicos", "A", date.today().strftime("%d/%m/%Y"), "Documento A4"],
             ["SAT-001", "Capa do Satélite", "A", date.today().strftime("%d/%m/%Y"), "Documento A4"],
             ["SAT-002", "Vistas Ortográficas (S-165)", "A", date.today().strftime("%d/%m/%Y"), "Desenho A3"],
             ["SAT-003", "Cortes A-A, B-B e C-C (S-165)", "A", date.today().strftime("%d/%m/%Y"), "Desenho A3"],
@@ -1171,6 +1188,33 @@ def build_gen004(profile: ProjectProfile) -> Document:
     return doc
 
 
+def append_glossary_tables(doc: Document) -> None:
+    """Appends the full glossary of technical terms to the given document.
+
+    Shared by the standalone GEN-005 and the consolidated dossier annex.
+    """
+    doc.heading("Glossário de Termos Técnicos", level=2)
+    doc.paragraph(
+        "Definições dos termos técnicos, abreviações e parâmetros utilizados ao longo de toda a "
+        "documentação do Projeto Aurora 2.1. Consulte este glossário sempre que encontrar um termo desconhecido."
+    )
+    for section_title, terms in GLOSSARY_SECTIONS:
+        doc.heading(section_title, level=3)
+        doc.table(
+            ["Termo / Abreviação", "Definição"],
+            [[f"<b>{term}</b>", definition] for term, definition in terms],
+            col_aligns=["left", "left"],
+            col_widths=[0.30, 0.70],
+        )
+
+
+def build_gen005(profile: ProjectProfile) -> Document:
+    doc = Document("GEN-005 — Glossário de Termos Técnicos", "Referência de Terminologia", code="GEN-005")
+    doc.heading("Volume I — Geral: Glossário de Termos Técnicos (GEN-005)", level=1)
+    append_glossary_tables(doc)
+    return doc
+
+
 def build_bom_document(prefix: str, cab) -> Document:
     title = f"{prefix}-007 — Lista de Peças"
     doc = Document(title, f"Mapeamento de Painéis de Corte para {cab.name}", code=f"{prefix}-007")
@@ -1202,8 +1246,8 @@ def build_bom_document(prefix: str, cab) -> Document:
         ["Indicador de Matéria-Prima", "Cálculo do Otimizador"],
         [
             ["Área Bruta de MDF de 18 mm", f"{cab.total_mdf_area_m2:.2f} m²"],
-            ["Massa Estimada de Painéis Secos", f"{cab.estimate_weight_kg() - 2.0:.1f} kg"],
-            ["Massa Estimada Completa (com alto-falantes)", f"{cab.estimate_weight_kg():.1f} kg"],
+            ["Massa do MDF (painéis secos)", f"{cab.total_mdf_mass_kg:.1f} kg"],
+            ["Massa Estimada Completa (com drivers/acessórios)", f"{cab.estimate_weight_kg():.1f} kg"],
         ]
     )
     
@@ -1231,7 +1275,7 @@ def build_manual_document(prefix: str, cab, spec) -> Document:
             "<b>Seladora e primer:</b> Aplique duas demãos de seladora isolante com lixamento 320 entre as demãos. Aplique fundo Primer PU e faça o lixamento fino final.",
             "<b>Pintura e acabamento:</b> Aplique pintura por pulverização com tinta PU Preto Acetinado ou Fosco. Aguarde 48 horas para cura completa em ambiente seco e livre de poeira.",
             "<b>Instalação elétrica e bornes:</b> Instale o borne traseiro banana duplo e solde a placa de crossover passivo. Solde os cabos OFC de 2.5 mm² para woofer e 1.5 mm² para tweeter.",
-            "<b>Montagem dos alto-falantes:</b> Instale a manta de poliéster 40mm. Parafuse o tweeter com parafusos M4 (torque 1.0 Nm) e o woofer com parafusos M5 (torque 2.0 Nm) em cruz.",
+            "<b>Montagem dos alto-falantes:</b> Instale a manta de poliéster 40mm. Parafuse o tweeter com parafusos M4 com porca-garra (torque 1.0 Nm) e o woofer com parafusos M6 com bucha americana (torque 2.5 Nm) em cruz.",
         ]
     elif is_sub:
         steps = [
@@ -1243,7 +1287,7 @@ def build_manual_document(prefix: str, cab, spec) -> Document:
             "<b>Aplicação de primer e selagem:</b> Sele o MDF com seladora apropriada e primer PU para impedir a absorção excessiva da tinta de acabamento.",
             "<b>Pintura PU acetinado:</b> Pulverize a tinta PU preto acetinado de alta resistência. Respeite as 48 horas de cura completa das resinas em estufa ou oficina seca.",
             "<b>Fiação dos bornes de contato:</b> Instale os dois bornes traseiros individuais. Passe os cabos OFC de 2.5 mm² blindados e instale a manta de poliéster de 40 mm.",
-            "<b>Instalação e parafusamento dos subwoofers:</b> Fixe os dois drivers de 10\" com parafusos M5 sextavados em cruz aplicando torque de 2.5 Nm para evitar escape de ar.",
+            "<b>Instalação e parafusamento dos subwoofers:</b> Fixe os dois drivers de 10\" com parafusos M6 sextavados e buchas americanas em cruz aplicando torque de 2.5 Nm para evitar escape de ar.",
         ]
     else:
         steps = [
@@ -1252,7 +1296,7 @@ def build_manual_document(prefix: str, cab, spec) -> Document:
             "<b>Lixamento e primer:</b> Remova resíduos de colagem, lixe as juntas e aplique seladora protetora e primer PU de alta espessura.",
             "<b>Pintura final de acabamento:</b> Aplique spray de tinta PU preta acetinada em cabine de pintura limpa.",
             "<b>Bornes e isolamento térmico:</b> Instale os bornes bananeira e preencha internamente com poliéster de 40 mm de absorção acústica.",
-            "<b>Usinagem e aperto dos drivers:</b> Fixe os alto-falantes utilizando parafusos sextavados de aço M5.",
+            "<b>Usinagem e aperto dos drivers:</b> Fixe os alto-falantes utilizando parafusos sextavados de aço M6 com buchas americanas.",
         ]
         
     doc.numbered_list(steps)
@@ -1293,7 +1337,7 @@ def build_response_document(prefix: str, cab, spec, driver_key: str) -> Document
     doc.heading(f"Módulo {prefix} — Análise de Resposta em Frequência (Código {prefix}-010)", level=1)
     
     ds = DRIVERS[driver_key]
-    vol = spec.internal_volume_liters if hasattr(spec, "internal_volume_liters") else spec.internal_volume_liters_per_chamber
+    vol = net_driver_volume_liters(spec)
     ac_r = sealed_box(ds, vol)
     
     doc.heading("1. Parâmetros Acústicos de Alinhamento", level=2)
@@ -1335,7 +1379,7 @@ def build_report_document(prefix: str, cab, spec, driver_key: str) -> Document:
     doc.heading(f"Módulo {prefix} — Relatório de Engenharia e Simulação (Código {prefix}-011)", level=1)
     
     ds = DRIVERS[driver_key]
-    vol = spec.internal_volume_liters if hasattr(spec, "internal_volume_liters") else spec.internal_volume_liters_per_chamber
+    vol = net_driver_volume_liters(spec)
     ac_r = sealed_box(ds, vol)
     sr = analyze_cabinet_structure(spec, prefix.lower())
     
@@ -1343,7 +1387,9 @@ def build_report_document(prefix: str, cab, spec, driver_key: str) -> Document:
     doc.paragraph(f"O gabinete projetado para o alto-falante <b>{ds.name}</b> foi simulado de forma a otimizar a resposta na faixa útil. O volume sintonizado de {vol:.1f} L resulta em um fator de qualidade (Qtc) de <b>{ac_r.qtc:.3f}</b>.")
     
     if ac_r.qtc > 1.1:
-        doc.paragraph("<b>AVISO DE ENGENHARIA:</b> O Qtc sintonizado está elevado. Isto indica um gabinete muito pequeno, que causará um pico na faixa de 80-120 Hz, gerando graves do tipo 'boomy' e reduzindo a precisão dos transientes e a extensão dos graves profundos.")
+        f_low = int(ac_r.fc * 0.9)
+        f_high = int(ac_r.fc * 1.4)
+        doc.paragraph(f"<b>AVISO DE ENGENHARIA:</b> O Qtc sintonizado está elevado. Isto indica um gabinete muito pequeno, que causará um pico na faixa de {f_low}-{f_high} Hz, gerando graves do tipo 'boomy' e reduzindo a precisão dos transientes e a extensão dos graves profundos.")
     elif ac_r.qtc < 0.55:
         doc.paragraph("<b>AVISO DE ENGENHARIA:</b> O Qtc sintonizado está muito baixo (caixa overdamped). O sistema terá graves extremamente controlados e ótima resposta transiente, mas com menor nível de SPL máximo e extensão fraca sem equalização ativa.")
     else:
@@ -1391,11 +1437,12 @@ def get_all_documents(profile: ProjectProfile) -> dict[str, Document]:
     docs["MEM-004"] = build_mem004(profile)
     docs["MEM-005"] = build_mem005(profile)
     
-    # 2. Geral Volume (GEN-001 to GEN-004)
+    # 2. Geral Volume (GEN-001 to GEN-005)
     docs["GEN-001"] = build_gen001(profile, sat_spec, sub_spec)
     docs["GEN-002"] = build_gen002(profile, sat_spec)
     docs["GEN-003"] = build_gen003(profile, sat_spec, sub_spec)
     docs["GEN-004"] = build_gen004(profile)
+    docs["GEN-005"] = build_gen005(profile)
     
     # 3. Cabinet Specific Documents (BOM, Manual, Response, Report)
     # Satélites
@@ -1496,15 +1543,28 @@ def build_consolidated_document(profile: ProjectProfile) -> Document:
                     
             consolidated.page_break()
             
+    # 3. Glossary annex
+    consolidated.heading("ANEXO — GLOSSÁRIO DE TERMOS TÉCNICOS", level=1)
+    consolidated.divider()
+    append_glossary_tables(consolidated)
+            
     return consolidated
 
 
-def export_document_all_formats(doc: Document, base_filepath_no_ext: str | Path):
-    """Exports a Document object into PDF, TXT, MD, RTF, and DOCX formats."""
+def export_document_all_formats(doc: Document, base_filepath_no_ext: str | Path, profile_name: str = "default", append_drawings: bool = True):
+    """Exports a Document object into PDF, TXT, MD, RTF, and DOCX formats.
+
+    When ``append_drawings`` is True, the technical drawing pranchas (A3, with
+    title block) found in the output tree are appended to the PDF export, mirroring
+    the behavior of the "Gerar Dossier PDF" button (report.dossier._append_drawing_pdfs).
+    """
     base_filepath_no_ext = Path(base_filepath_no_ext)
     
     # 1. PDF
     render_pdf(doc, base_filepath_no_ext.with_suffix(".pdf"))
+    if append_drawings:
+        from report.dossier import _append_drawing_pdfs
+        _append_drawing_pdfs(base_filepath_no_ext.with_suffix(".pdf"), profile_name)
     # 2. Plain Text
     render_txt(doc, base_filepath_no_ext.with_suffix(".txt"))
     # 3. Markdown

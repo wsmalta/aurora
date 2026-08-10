@@ -173,6 +173,55 @@ def generate_cutlist_pdf(cabinet: Cabinet, filepath: str, project_name: str = "P
     c.save()
 
 
+def _content_bbox(view):
+    """Bounding box (view coords, y-down) of every element, floored to the view box.
+
+    Labels/leaders/part_id que saem para fora do view box (ex: P0x acima da
+    borda nos cortes) são incluídos para que o enquadramento no PDF não os
+    jogue por cima do título da prancha.
+    """
+    x0 = y0 = float("inf")
+    x1 = y1 = float("-inf")
+    for elem in view.elements:
+        p = elem.props
+        if elem.type == "rect":
+            ex0, ey0 = p["x"], p["y"]
+            ex1, ey1 = ex0 + p["width"], ey0 + p["height"]
+        elif elem.type == "circle":
+            ex0, ey0 = p["cx"] - p["r"], p["cy"] - p["r"]
+            ex1, ey1 = p["cx"] + p["r"], p["cy"] + p["r"]
+        elif elem.type == "line":
+            ex0, ey0 = min(p["x1"], p["x2"]), min(p["y1"], p["y2"])
+            ex1, ey1 = max(p["x1"], p["x2"]), max(p["y1"], p["y2"])
+        elif elem.type == "text":
+            fs = p.get("font_size", 10)
+            w = len(p.get("text", "")) * fs * 0.6
+            anchor = p.get("text_anchor")
+            if anchor == "middle":
+                ex0, ex1 = p["x"] - w / 2, p["x"] + w / 2
+            elif anchor == "end":
+                ex0, ex1 = p["x"] - w, p["x"]
+            else:
+                ex0, ex1 = p["x"], p["x"] + w
+            ey0, ey1 = p["y"] - fs, p["y"] + fs * 0.3
+        elif elem.type == "hatch":
+            ex0, ey0 = p["x"], p["y"]
+            ex1, ey1 = ex0 + p["width"], ey0 + p["height"]
+        else:
+            continue
+        x0 = min(x0, ex0)
+        y0 = min(y0, ey0)
+        x1 = max(x1, ex1)
+        y1 = max(y1, ey1)
+    if x0 == float("inf"):
+        return 0.0, 0.0, view.width, view.height
+    x0 = min(x0, 0.0)
+    y0 = min(y0, 0.0)
+    x1 = max(x1, view.width)
+    y1 = max(y1, view.height)
+    return x0, y0, x1, y1
+
+
 def generate_document_pdf(
     view, filepath: str, code: str = "", title: str = "", subtitle: str = "", scale: str = "N/A",
     title_color=None, subtitle_color=None,
@@ -183,12 +232,16 @@ def generate_document_pdf(
     if title:
         _draw_sheet_title(c, title, subtitle, title_color, subtitle_color)
 
-    scale_f = _LAYOUT.compute_scale(view.width, view.height) * mm
-    ox, oy = _LAYOUT.center_offset(view.width, view.height, scale_f)
+    x0, y0, x1, y1 = _content_bbox(view)
+    cw = max(x1 - x0, 1.0)
+    ch = max(y1 - y0, 1.0)
+    scale_f = _LAYOUT.compute_scale(cw, ch) * mm
+    ox = _LAYOUT.content_x + (_LAYOUT.content_w - cw * scale_f) / 2 - x0 * scale_f
+    oy = _LAYOUT.content_y + (_LAYOUT.content_h - ch * scale_f) / 2
 
     c.saveState()
     c.translate(ox, oy)
-    _draw_view_on_canvas(c, view, scale_f)
+    _draw_view_on_canvas(c, view, scale_f, vh=y1)
     c.restoreState()
 
     _draw_stamp(c, code=code, scale=scale)
@@ -216,8 +269,9 @@ def generate_combined_views_pdf(
     cx = _LAYOUT.content_x
     cy = _LAYOUT.content_y
 
-    vw_list = [v.width for v in views.values()]
-    vh_list = [v.height for v in views.values()]
+    bboxes = {name: _content_bbox(v) for name, v in views.items()}
+    vw_list = [b[2] - b[0] for b in bboxes.values()]
+    vh_list = [b[3] - b[1] for b in bboxes.values()]
     max_vw = max(vw_list)
     max_vh = max(vh_list)
     n = len(views)
@@ -237,19 +291,20 @@ def generate_combined_views_pdf(
     names_order = list(views.keys())
     for idx, name in enumerate(names_order):
         view = views[name]
+        x0, y0, x1, y1 = bboxes[name]
         col = idx % ncols
         row = idx // ncols
-        ox = cx + col * (max_vw * scale_f + spacing)
+        ox = cx + col * (max_vw * scale_f + spacing) - x0 * scale_f
         oy = cy + (rows_layout - 1 - row) * (max_vh * scale_f + spacing)
 
         c.saveState()
         c.translate(ox, oy)
-        _draw_view_on_canvas(c, view, scale_f)
+        _draw_view_on_canvas(c, view, scale_f, vh=y1)
         c.restoreState()
 
         use.body_bold(c, 8)
-        label_x = ox + view.width * scale_f / 2
-        label_y = oy + view.height * scale_f + 3
+        label_x = ox + (x1 - x0) * scale_f / 2
+        label_y = oy + (y1 - y0) * scale_f + 3
         c.drawCentredString(label_x, label_y, view.name)
 
     _draw_stamp(c, code=code, scale=scale)
@@ -460,8 +515,9 @@ def _safe_hex(color_str: str, default=white):
         return default
 
 
-def _draw_view_on_canvas(c: canvas.Canvas, view, scale: float) -> None:
-    vh = view.height
+def _draw_view_on_canvas(c: canvas.Canvas, view, scale: float, vh: float = None) -> None:
+    if vh is None:
+        vh = view.height
 
     def _draw(elem) -> None:
         t = elem.type
@@ -475,6 +531,16 @@ def _draw_view_on_canvas(c: canvas.Canvas, view, scale: float) -> None:
             fill = p.get("fill", "none")
             stroke = p.get("stroke", "#000")
             sw = float(p.get("stroke_width", 0.5))
+            # fill="none" deve desenhar apenas o contorno — antes virava um
+            # retângulo branco opaco que cobria a manta/as travessas atrás.
+            if fill in (None, "none", "transparent"):
+                if stroke != "none":
+                    c.setStrokeColor(_safe_hex(stroke, black))
+                    c.setLineWidth(sw)
+                    c.rect(x, y, w, h, fill=0, stroke=1)
+                else:
+                    c.rect(x, y, w, h, fill=0, stroke=0)
+                return
             if fill == "#fafafa":
                 c.setFillColor(LIGHT_GREY)
             elif fill == "#e8dcc8" or fill.startswith("url(#"):

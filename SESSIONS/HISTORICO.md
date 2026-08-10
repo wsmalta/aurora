@@ -1,7 +1,246 @@
 ﻿# Histórico de Operações — Projeto Aurora 2.1
 
 > Registro cronológico de todas as alterações no projeto.
-> Cada sessão do opencode deve registrar: data, hora, descrição, arquivos alterados.
+> Cada sessão do opencode deve registrar: data, hora, descrição, artes/arquivos gerados.
+
+---
+
+## 2026-08-10
+
+### Sessão 165 - Sistema de preços persistente (price_db + `price_brl` nos drivers + página `/prices`)
+
+**Horário:** 2026-08-10
+**Descrição:**
+1. **`config/price_db.py` (novo)**: Base de preços de projeto no mesmo formato de persistência dos drivers (um JSON por item em `config/prices/`). `PriceSpec` (pydantic: key/label/unit/price_brl/notes), `load_all_prices`, `save_price`, `delete_price`, `get_price(key, default)`, `ensure_default_prices` (grava 3 itens default: `mdf_per_m2` R$180, `hardware_per_cab` R$80, `finish_per_cab` R$90).
+2. **`price_brl` nos drivers**: campo adicionado ao `DriverSpec` (`acoustic/driver_db.py`); preenchido com valores de referência nos **54 JSONs** de `drivers/` (de R$150 do DC28F-8 a R$1600 do Scan-Speak/SEAS). `report/dossier.py` custeia via `_driver_unit_price` (lê `price_brl` do DB) com fallback per-type; corrigido o import de `date` (`from datetime import date`) usado na nota de fonte/data do orçamento.
+3. **Página `/prices` na GUI**: nova rota para editar os preços de projeto — card por item (label, unidade, input de valor em R$ com formatação pt-BR, botão Salvar) + botão "Restaurar padrões" (`ensure_default_prices` + reload). Link "Preços" adicionado à sidebar.
+4. **Edição de preço do driver**: card "Preço (referência)" no formulário `/driver_edit/{key}` (input `price_brl`, salvo via `save_spec`); listagem em `/drivers` exibe o preço em verde quando definido.
+5. **Fix `_log_section`**: a página `/drivers` chamava `_log_section()` — função **inexistente** (nunca definida/importada) — o que quebraria o render; a página nova `/prices` herdou a chamada. Removida de ambas.
+6. **Orçamento do dossier** reflete os preços reais: satélite BOMBER6-100-4 (2× R$280) + subwoofer BOMBER10-4 (R$380) = R$940 em drivers.
+
+**Validação:**
+- `py -m pytest tests -q` — **444 passed, 1 skipped** (440 anteriores + 4 novos).
+- Novos testes: `TestPriceDb` (3) em `test_exporters.py` (defaults carregadas; save/delete em diretório temporário; `price_brl` alimentando `_driver_unit_price`/`_driver_fallback_price`) + `TestGuiPrices` (1) em `test_gui_prices.py` (smoke render `/prices` via harness `user_simulation`, com `should_see`; iteração `ElementFilter` evitada por deixar `.json.tmp` pendente no teardown).
+- Smoke: `build_dossier('default')` → drivers_cost R$940; `dossier_to_pdf` gera `output/relatorio_consolidado.pdf` (~1.35 MB).
+- `py -m py_compile gui.py` OK.
+
+**Arquivos:**
+- `AuroraCAD/config/price_db.py` (novo)
+- `AuroraCAD/acoustic/driver_db.py` (campo `price_brl`)
+- `AuroraCAD/report/dossier.py` (import `date`)
+- `AuroraCAD/gui.py` (página `/prices`, campo preço no driver edit/list, `_log_section` removido)
+- `AuroraCAD/drivers/*.json` (54 arquivos com `price_brl`)
+- `AuroraCAD/config/prices/*.json` (defaults gravados)
+- `AuroraCAD/tests/test_exporters.py` (`TestPriceDb`), `AuroraCAD/tests/test_gui_prices.py` (novo)
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+## 2026-08-09
+
+### Sessão 164 - Desenhos técnicos A3 apensados ao Dossiê Consolidado Multi-Formato (dossier 2)
+
+**Horário:** 2026-08-09
+**Descrição:**
+1. **Problema**: O botão "Gerar Dossier PDF" (dossier 1, `output/relatorio_consolidado.pdf`) apensa os desenhos técnicos A3 via `report/dossier._append_drawing_pdfs`, mas o "Dossiê Consolidado Multi-Formato" (dossier 2, `output/dossier/Dossie_Engenharia_Aurora_2.*`) juntava apenas os documentos A4 de texto (`build_consolidated_document`), sem as pranchas de desenho.
+2. **Fix**: `export_document_all_formats` (`exporters/document_engine.py`) ganhou os parâmetros `profile_name` e `append_drawings=True`; após renderizar o PDF, chama `report.dossier._append_drawing_pdfs` para apensar as pranchas A3 (mesma lógica do dossier 1). CLI `aurora.py dossier` e GUI `_export_consolidated_all_formats` passam o perfil ativo.
+
+**Validação:**
+- Dossier 2 passou de texto puro para 53 páginas (desenhos A3 apensados ao final, páginas 39-53: vistas, cortes, explodida, painel frontal, travamento, planta de corte).
+- Novo `TestRelatorioConsolidado.test_consolidated_dossier_append_drawings`.
+- Suíte: **57 testes relevantes passando**.
+
+**Arquivos:**
+- `AuroraCAD/exporters/document_engine.py`
+- `AuroraCAD/aurora.py`
+- `AuroraCAD/gui.py`
+- `AuroraCAD/tests/test_exporters.py`
+- `AuroraCAD/output/dossier/Dossie_Engenharia_Aurora_2.pdf`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+## 2026-08-09
+
+### Sessão 163 - Comando CLI `relatorio` + script de regeneração completa (`gerar_saidas.bat`)
+
+**Horário:** 2026-08-09
+**Descrição:**
+1. **Comando CLI `relatorio` (`aurora.py`)**: O botão da GUI "Gerar Dossier PDF" (`_export_dossier_pdf`) gera `output/relatorio_consolidado.pdf` via `report/dossier.py` (`build_dossier` + `dossier_to_pdf`, que apensa os desenhos técnicos A3 com carimbo). Esse arquivo NÃO era coberto pelo CLI `dossier` (que gera `output/dossier/Dossie_Engenharia_Aurora_2.*` via document_engine). Adicionado o comando `py aurora.py relatorio` que reproduz exatamente o fluxo do botão.
+2. **Script `gerar_saidas.bat`**: Apaga `output/` e regenera tudo: (1) `aurora.py all` (sat/sub/cen/atm/gen/mem/sistema/step/stl), (2) `aurora.py dossier` (dossiê multi-formato), (3) `aurora.py relatorio` (relatório técnico consolidado do botão GUI). Com tratamento de erro (`goto :falhou`) e `pause`.
+
+**Validação:**
+- Novo `TestRelatorioConsolidado` em `tests/test_exporters.py`.
+- Suíte completa: **439/439 testes passando** (1 skip).
+- Script testado ponta a ponta: 98 arquivos em `output/` incluindo `relatorio_consolidado.pdf` (≈1.3 MB).
+
+**Arquivos:**
+- `AuroraCAD/aurora.py`
+- `AuroraCAD/gerar_saidas.bat` (novo)
+- `AuroraCAD/tests/test_exporters.py`
+- `AuroraCAD/output/relatorio_consolidado.pdf`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+## 2026-08-09
+
+### Sessão 162 - Glossário de Termos Técnicos (GEN-005 + anexo do Dossiê) e nomes de arquivo com título
+
+**Horário:** 2026-08-09
+**Descrição:**
+1. **Glossário de Termos Técnicos (`exporters/glossary.py`)**: Nova fonte única de definições com 6 seções (Abreviações/Códigos, Acústica e Thiele-Small, Materiais e Acabamento, Geometria e Desenho Técnico, Estrutura e Montagem, Sistema/Topologia/Eletrônica) — 55 termos no total (SAT, SUB, CEN, ATM, GEN, MEM, BOM, Qtc, Fs, Vas, Vb, Fc, F3, Xmax, Re, MDF, PU, PVA, OFC, manta acústica, rebaixo, corte A-A/B-B/C-C, travessa, window brace, borne, crossover ativo/passivo, torque, timbre matching, etc.).
+2. **Documento autônomo GEN-005** (`build_gen005` em `exporters/document_engine.py`): "GEN-005 — Glossário de Termos Técnicos" gerado como Documento A4 em `general/`, registrado em `get_all_documents()` e no índice GEN-004.
+3. **Anexo no Dossiê consolidado**: `build_consolidated_document` ganhou o volume "ANEXO — GLOSSÁRIO DE TERMOS TÉCNICOS" no final, reutilizando `append_glossary_tables` (mesma fonte do GEN-005).
+4. **Nomes de arquivo com título (MEM/GEN)**: novo helper `document_slug(doc)` (código + título normalizado via NFKD, ex: `MEM-001_especificacoes_tecnicas.pdf`, `GEN-005_glossario_de_termos_tecnicos.pdf`); `generate_general_docs` e `generate_memorial_docs` passaram a usar o slug. Padroniza com os desenhos (ex: `SAT-002_vistas_ortograficas.pdf`).
+
+**Validação:**
+- Novos `TestDocumentSlug` (3 testes) e `TestGlossary` (3 testes) em `tests/test_exporters.py`.
+- Suíte completa: **438/438 testes passando** (1 skip).
+
+**Arquivos:**
+- `AuroraCAD/exporters/glossary.py` (novo)
+- `AuroraCAD/exporters/document_engine.py`
+- `AuroraCAD/aurora.py`
+- `AuroraCAD/tests/test_exporters.py`
+- `AuroraCAD/output/general/GEN-005_glossario_de_termos_tecnicos.pdf`
+- `AuroraCAD/output/memorial/MEM-00x_*.pdf` (renomeados)
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+## 2026-08-09
+
+### Sessão 161 - Ajuste Final de Travessas em GEN-003, Unificação de Torques e Empacotamento ZIP
+
+**Horário:** 2026-08-09
+**Descrição:** Correções finais apontadas pela auditoria de saída:
+1. **Dimensões das Travessas do Subwoofer em GEN-003 (`drawings/general.py`)**: A Lista Geral (GEN-003) agora distingue corretamente o tipo de travessa, exibindo as dimensões corretas da *window brace* (`chamber_width` × `internal_height`, ex: 274 × 384 mm) em vez de herdar a largura/altura da travessa horizontal genérica (274 × 70 mm).
+2. **Unificação de Torques de Manutenção (`exporters/document_engine.py` e `drawings/memorial.py`)**: O checklist de manutenção preventiva (MEM-005) foi alinhado aos manuais de montagem para explicitar a faixa de torques por transdutor (tweeter 1.0 Nm, woofer 2.0 Nm, subwoofer 10" 2.5 Nm).
+3. **Empacotamento Completo de Saída**: Todos os arquivos de saída limpos e gerados novamente foram compactados no arquivo `Aurora21_Dossie_Engenharia.zip`.
+
+**Validação:**
+- Suíte completa: **418/418 testes passando**.
+
+**Arquivos:**
+- `AuroraCAD/drawings/general.py`
+- `AuroraCAD/exporters/document_engine.py`
+- `AuroraCAD/drawings/memorial.py`
+- `Aurora21_Dossie_Engenharia.zip`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+## 2026-08-09
+
+### Sessão 160 - Refinamentos Finais (GEN-001 Gross vs Net e Autoria no Carimbo)
+
+**Horário:** 2026-08-09
+**Descrição:** Ajustes baseados na última auditoria de saída:
+1. **Clarificação de Volume Bruto vs Líquido em GEN-001 (`drawings/general.py`)**: A Matriz Mestra (GEN-001) passou a listar explicitamente tanto o volume bruto interno quanto o volume líquido de sintonia (descontando drivers/travessas) para satélites e subwoofer, eliminando qualquer ambiguidade entre 12,88L / 12,53L e 30,09L / 29,29L.
+2. **Autoria no Carimbo Técnico (`drawings/title_block.py`)**: Atualizado o projetista padrão para **"Walter + AuroraCAD (GPT-5.5)"**, unificando a autoria nas pranchas CAD e PDF com a especificação do projeto.
+
+**Validação:**
+- Suíte completa: **418/418 testes passando**.
+
+**Arquivos:**
+- `AuroraCAD/drawings/general.py`
+- `AuroraCAD/drawings/title_block.py`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+## 2026-08-09
+
+### Sessão 159 - Correção de Nomenclatura e Dupla Contagem de Massa no Dossiê Consolidado
+
+**Horário:** 2026-08-09
+**Descrição:** Correções baseadas na reanálise dos arquivos gerados (NotebookLM):
+1. **Divergência de Massa no Dossiê Consolidado (`report/dossier.py`)**: O relatório exibia `cab.estimate_weight_kg()` (massa total com drivers) rotulada como "Gabinete vazio", e em seguida somava novamente o peso dos drivers ("Sistema completo"), gerando confusão e duplicação. **Correção:** Adicionado `mdf_mass_kg` (`cab.total_mdf_mass_kg`) no dataclass `DossierCabinet`, rotulando claramente **"Massa do MDF (gabinete vazio)"** (~7.8 kg sat / ~26.0 kg sub) e **"Massa total estimada (com drivers)"** (~11.3 kg sat / ~35.5 kg sub), alinhando o Dossiê com as listas `.txt` e os memoriais.
+
+**Validação:**
+- Suíte completa: **418/418 testes passando**.
+
+**Arquivos:**
+- `AuroraCAD/report/dossier.py`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+## 2026-08-09
+
+### Sessão 158 - Correção de Ajustes Finos (BOM de Ferragens e Alerta Acústico Dinâmico)
+
+**Horário:** 2026-08-09
+**Descrição:** Ajustes baseados na reanálise dos relatórios de saída:
+1. **Quantidade de Parafusos M5 na Lista Geral (GEN-003)**: Atualizado de 24 para **32 unidades** (`drawings/general.py`), cobrindo rigorosamente a demanda de 8 parafusos por transdutor em 4 woofers/subwoofers (2 satélites + 1 subwoofer dual 10"). Parafusos M4 ajustados para 8 unidades.
+2. **Aviso de Engenharia de Qtc Elevado em SUB-011**: O aviso textuais hard-codava a faixa "80-120 Hz" (adequada ao satélite). **Correção:** Tornou-se dinâmico (`f"faixa de {f_low}-{f_high} Hz"` com base no `ac_r.fc` real do gabinete) em `exporters/document_engine.py`.
+
+**Validação:**
+- Suíte completa: **418/418 testes passando**.
+
+**Arquivos:**
+- `AuroraCAD/drawings/general.py`
+- `AuroraCAD/exporters/document_engine.py`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+## 2026-08-09
+
+### Sessão 157 - Investigação e Correção de Inconsistências Técnicas (Análise NotebookLM)
+
+**Horário:** 2026-08-09
+**Descrição:** Investigação detalhada e resolução de divergências técnicas, dimensionais e acústicas a partir da auditoria (NotebookLM):
+1. **Divergência Acústica do Subwoofer (Crítica)**: `build_response_document` e `build_report_document` (SUB-010/011) usavam incorretamente o volume TOTAL bruto de ambas as câmaras (~64.14 L) para analisar um driver individual, gerando Fc=40 Hz e Qtc=1.301. **Correção:** Criado helper canônico `net_driver_volume_liters(spec)` em `acoustic/calculator.py` que padroniza todas as análises acústicas em relatórios/memoriais sobre o **volume líquido por câmara** (~29.29 L), unificando os relatórios individuais com o Dossiê Consolidado (Fc=50.8 Hz, Qtc=1.65, F3=35.0 Hz).
+2. **Canal Central Fantasma no SISTEMA-007**: O relatório unificado fixava "1x Canal Central C-100" na composição de um sistema puramente 2.1. **Correção:** `generate_system_report` em `exporters/report.py` e seu caller em `aurora.py` tornados topologia-conscientes (`center_qty`, `atmos_qty`), exibindo a composição real do sistema.
+3. **Dimensões de Painéis em GEN-003**: A lista geral de materiais (`drawings/general.py`) utilizava o `depth` externo (235/340 mm) para laterais, topo, base e divisórias em vez do `body_depth` real (`depth - front` = 199/304 mm). **Correção:** Ajustado para refletir a profundidade real do corpo do gabinete.
+4. **Massa Estimada em MEM-001**: O memorial descritivo hard-codava o sub em ~34.1 kg. **Correção:** Dinamizado para calcular via `SubwooferCabinet.estimate_weight_kg()` (~35.5 kg).
+5. **Dossiê Consolidado (Texto A4 vs A3)**: O texto do relatório citava "Formato A4" para os desenhos técnicos anexados. **Correção:** Ajustado para "Formato A3 (Carimbo Oficial)".
+6. **Atualização da Especificação**: `ESPECIFICACOES_PROJETO_AURORA.md` atualizada nas seções 3.6, 4.7, 5.1 e 5.2 para refletir dimensões reais de painéis e parâmetros reais do driver BOMBER10-4.
+
+**Validação:**
+- Suíte completa: **418/418 testes passando**.
+
+**Arquivos:**
+- `AuroraCAD/acoustic/calculator.py`
+- `AuroraCAD/exporters/document_engine.py`
+- `AuroraCAD/exporters/report.py`
+- `AuroraCAD/aurora.py`
+- `AuroraCAD/drawings/covers.py`
+- `AuroraCAD/drawings/memorial.py`
+- `AuroraCAD/drawings/general.py`
+- `AuroraCAD/report/dossier.py`
+- `ESPECIFICACOES_PROJETO_AURORA.md`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+## 2026-08-09
+
+### Sessão 156 - Fix retângulo opaco no PDF (fill=none tapava manta/travessas) + enquadramento por content-bbox + travessa inferior no corte B-B do satélite
+
+**Horário:** 2026-08-09
+**Descrição:** Três correções de desenho/exportação:
+
+1. **Bug do `fill="none"` no PDF** (`exporters/pdf.py`): retângulos com `fill="none"` (travessas tracejadas fora do plano, manta) eram desenhados como retângulo **branco opaco** — tapavam o que estava atrás (a manta/acústica era encoberta pelas travessas na vista B-B). `_draw_view_on_canvas` agora trata `fill in (None, "none", "transparent")` desenhando apenas o contorno (`fill=0, stroke=1`).
+
+2. **Enquadramento por content-bbox** (`exporters/pdf.py`): antes o desenho era posicionado pelo view box (`view.width × view.height`), então rótulos/líderes/part_id que saem para fora do view box (ex: P0x acima da borda nos cortes) eram jogados por cima do título da prancha. Novo helper `_content_bbox()` calcula o bounding box **de todos os elementos** (rect/circle/line/text/hatch, com estimativa de caixa de texto por âncora), floored ao view box, e `generate_document_pdf`/`generate_combined_views_pdf` usam esse bbox para o enquadramento (escala + centralização + label das vistas). O texto é compensado pelo topo do bbox (`vh=y1`) em vez do view box.
+
+3. **Travessa inferior visível no corte B-B do satélite** (`drawings/sections.py`): o plano B-B (horizontal, vista superior) cruza a travessa inferior (shelf) — antes ela era desenhada tracejada e "fora do plano", e quando os cantos eram trocados a janela ficava encoberta pela manta. Agora o tipo `horizontal` desenha a **placa cortada** cobrindo a face interna (depth × width, `fill="#d8c8a8"`) com a janela central arredondada (`fill="#f5f0e8"`, raio `brace_window_radius` default 15) e chamada "Travessa inferior (corte) — janela WxH mm"; a **manta é desenhada por último** (fica sempre visível por cima). Vertical/window continuam fora do plano (tracejadas), inalterados.
+
+**Validação:**
+- `py_compile` OK em `pdf.py`/`sections.py`.
+- Ordem dos elementos no B-B confirmada programaticamente (travessa idx 13, manta idx 17–20 → manta por cima).
+- Smoke de PDFs gerados sem erro: SAT-002, SAT-003 (único + combinado) e SUB-003.
+- Golden L4 `drawings.json` regenerado (satellite sections rect 37→38 pela nova placa + janela); `test_project_golden` 7/7.
+- Suíte completa: **418/418 testes passando**.
+
+**Arquivos:**
+- `AuroraCAD/exporters/pdf.py`
+- `AuroraCAD/drawings/sections.py`
+- `AuroraCAD/reference_projects/project_2_1/drawings.json`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
 
 ---
 

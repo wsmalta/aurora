@@ -17,7 +17,7 @@ class SatelliteSpec(BaseModel):
     woofer_recess_diameter: float = Field(default=168, description="Woofer rebaixo diâmetro (mm)")
     woofer_recess_depth: float = Field(default=7, description="Woofer rebaixo profundidade (mm)")
     woofer_screw_count: int = Field(default=8, description="Woofer parafusos (multi-furações)")
-    woofer_screw_size: str = Field(default="M5")
+    woofer_screw_size: str = Field(default="M6")
     woofer_screw_pcd: float = Field(default=157, description="Woofer PCD (mm)")
 
     tweeter_diameter: float = Field(default=25, description='Tweeter 1" diâmetro (mm)')
@@ -130,7 +130,7 @@ class SubwooferSpec(BaseModel):
     )
     driver_recess_depth: float = Field(default=7, description="Subwoofer rebaixo profundidade (mm)")
     driver_screw_count: int = Field(default=8, description="Subwoofer parafusos")
-    driver_screw_size: str = Field(default="M5")
+    driver_screw_size: str = Field(default="M6")
     driver_screw_pcd: float = Field(default=242, description="Subwoofer PCD (mm) (não consta no manual — verificar)")
 
     driver_center_y: float = Field(

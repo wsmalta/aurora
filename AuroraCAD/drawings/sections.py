@@ -318,10 +318,10 @@ def generate_satellite_sections(spec=None, sat_driver_key="BOMBER6-100-4") -> di
     aa.mdf_section(10 + s.depth - s.panel, 10, s.panel, s.height)
 
     # Identificação de peças (IDs da BOM)
-    aa.part_id(10 + s.depth / 2, 10, "P01", "Topo", "up")
-    aa.part_id(10 + s.depth / 2, 10 + s.height, "P08", "Base", "down")
-    aa.part_id(10 + s.front / 2, 10 + s.height / 2 - 30, "P04", f"Frente (2×{s.panel:.0f})", "right")
-    aa.part_id(10 + s.depth - s.panel / 2, 10 + s.height / 2, "P09", "Fundo", "left")
+    aa.part_id(10 + s.depth / 2, 10, "P06", "Topo", "up")
+    aa.part_id(10 + s.depth / 2, 10 + s.height, "P07", "Base", "down")
+    aa.part_id(10 + s.front / 2, 10 + s.height / 2 - 30, "P01", f"Frente (2×{s.panel:.0f})", "right")
+    aa.part_id(10 + s.depth - s.panel / 2, 10 + s.height / 2, "P03", "Fundo", "left")
 
     # Internal volume
     int_x = 10 + s.front
@@ -412,10 +412,10 @@ def generate_satellite_sections(spec=None, sat_driver_key="BOMBER6-100-4") -> di
     bb.mdf_section(10 + s.depth - s.panel, 10, s.panel, s.width)
 
     # Identificação de peças (IDs da BOM) — vista B-B
-    bb.part_id(10 + s.depth / 2, 10, "P05", "Lat. esq.", "up")
-    bb.part_id(10 + s.depth / 2, 10 + s.width, "P06", "Lat. dir.", "down")
-    bb.part_id(10 + s.front / 2, 10 + s.width / 2, "P04", "Frente", "right")
-    bb.part_id(10 + s.depth - s.panel / 2, 10 + s.width / 2, "P09", "Fundo", "left")
+    bb.part_id(10 + s.depth / 2, 10, "P04", "Lat. esq.", "up")
+    bb.part_id(10 + s.depth / 2, 10 + s.width, "P05", "Lat. dir.", "down")
+    bb.part_id(10 + s.front / 2, 10 + s.width / 2, "P01", "Frente", "right")
+    bb.part_id(10 + s.depth - s.panel / 2, 10 + s.width / 2, "P03", "Fundo", "left")
 
     # Internal space
     bb_int_x = 10 + s.front
@@ -424,17 +424,15 @@ def generate_satellite_sections(spec=None, sat_driver_key="BOMBER6-100-4") -> di
     bb_int_h = s.width - 2 * s.panel
     bb.rect(bb_int_x, bb_int_y, bb_int_w, bb_int_h, fill="#f5f0e8", stroke="#000", stroke_width=0.5)
 
-    # Manta along internal perimeter
-    m_b = _MANTA_T
-    bb.manta_strip(bb_int_x + 2, bb_int_y + 2, bb_int_w - 4, m_b)
-    bb.manta_strip(bb_int_x + 2, bb_int_y + bb_int_h - 2 - m_b, bb_int_w - 4, m_b)
-    bb.manta_strip(bb_int_x + 2, bb_int_y + 2, m_b, bb_int_h - 4)
-    bb.manta_strip(bb_int_x + bb_int_w - 2 - m_b, bb_int_y + 2, m_b, bb_int_h - 4)
-
-    # Travessas (fora do plano de corte), mostradas tracejadas em vista superior
+    # Travessas — o plano B-B cruza a travessa inferior (shelf): ela cobre a
+    # face interna (depth × width) e aparece como seção cheia com a janela
+    # central (furo). Vertical/window continuam fora do plano (tracejadas).
     b_type = getattr(s, "brace_type", "horizontal")
     if b_type != "none" and (s.brace_quantity or 0) > 0:
-        bbx = bb_int_x + 4
+        bbx = bb_int_x + 2
+        bby = bb_int_y + 2
+        bbw = bb_int_w - 4
+        bbh = bb_int_h - 4
         if b_type == "vertical":
             bby = bb_int_y + (bb_int_h - s.panel) / 2
             bb.rect(bbx, bby, int_w - 8, s.panel, fill="none", stroke="#999", stroke_width=0.3, stroke_dasharray="6,3")
@@ -449,9 +447,22 @@ def generate_satellite_sections(spec=None, sat_driver_key="BOMBER6-100-4") -> di
             bb.rect(win_x, win_y, win_w, win_h, fill="#f5f0e8", stroke="#666", stroke_width=0.3, stroke_dasharray="3,3")
             _brace_callout(bb, bbx + int_w / 2, bby, f"Travessas {_brace_type_label(b_type)}")
         else:
-            bby = bb_int_y + (bb_int_h - s.brace_height) / 2
-            bb.rect(bbx, bby, int_w - 8, s.brace_height, fill="none", stroke="#999", stroke_width=0.3, stroke_dasharray="6,3")
-            _brace_callout(bb, bbx + int_w / 2, bby, f"Travessas {_brace_type_label(b_type)} (fora do plano)")
+            # horizontal (shelf): placa cortada cobrindo a face interna
+            rr = getattr(s, "brace_window_radius", 15)
+            bb.rect(bbx, bby, bbw, bbh, fill="#d8c8a8", stroke="#000", stroke_width=0.4)
+            ww = getattr(s, "brace_window_w", bbw * 0.6)
+            wh = getattr(s, "brace_window_h", bbh * 0.5)
+            win_x = bbx + (bbw - ww) / 2
+            win_y = bby + (bbh - wh) / 2
+            bb.rect(win_x, win_y, ww, wh, rx=rr, fill="#f5f0e8", stroke="#666", stroke_width=0.3, stroke_dasharray="3,3")
+            _brace_callout(bb, bbx + bbw / 2, bby, f"Travessa inferior (corte) — janela {ww:.0f}x{wh:.0f} mm")
+
+    # Manta along internal perimeter (por cima da placa, para continuar visível)
+    m_b = _MANTA_T
+    bb.manta_strip(bb_int_x + 2, bb_int_y + 2, bb_int_w - 4, m_b)
+    bb.manta_strip(bb_int_x + 2, bb_int_y + bb_int_h - 2 - m_b, bb_int_w - 4, m_b)
+    bb.manta_strip(bb_int_x + 2, bb_int_y + 2, m_b, bb_int_h - 4)
+    bb.manta_strip(bb_int_x + bb_int_w - 2 - m_b, bb_int_y + 2, m_b, bb_int_h - 4)
 
     # Woofer and tweeter near front panel (matching A-A position)
     cx = bb_int_x + 20
@@ -583,10 +594,10 @@ def generate_subwoofer_sections(spec=None, sub_driver_key="BOMBER10-4") -> dict[
     aa.mdf_section(10 + s.depth - s.panel, 10, s.panel, s.height)
 
     # Identificação de peças (IDs da BOM) — corte A-A
-    aa.part_id(10 + s.depth / 2, 10, "P01", "Topo", "up")
-    aa.part_id(10 + s.depth / 2, 10 + s.height, "P09", "Base", "down")
-    aa.part_id(10 + s.front / 2, 10 + s.height / 2, "P03", f"Frente (2×{s.panel:.0f})", "right")
-    aa.part_id(10 + s.depth - s.panel / 2, 10 + s.height / 2, "P10", "Fundo", "down")
+    aa.part_id(10 + s.depth / 2, 10, "P06", "Topo", "up")
+    aa.part_id(10 + s.depth / 2, 10 + s.height, "P07", "Base", "down")
+    aa.part_id(10 + s.front / 2, 10 + s.height / 2, "P01", f"Frente (2×{s.panel:.0f})", "right")
+    aa.part_id(10 + s.depth - s.panel / 2, 10 + s.height / 2, "P03", "Fundo", "down")
 
     # Internal volume (between top/bottom panels, between front/back panels)
     int_x = 10 + s.front
@@ -704,8 +715,8 @@ def generate_subwoofer_sections(spec=None, sub_driver_key="BOMBER10-4") -> dict[
     # Identificação de peças (IDs da BOM) — vista B-B
     bb_sec.part_id(10 + s.depth / 2, bb_y0, "P04", "Lat. esq.", "up")
     bb_sec.part_id(10 + s.depth / 2, bb_y0 + s.width, "P05", "Lat. dir.", "down")
-    bb_sec.part_id(10 + s.front / 2, bb_y0 + s.width / 2, "P03", "Frente", "right")
-    bb_sec.part_id(10 + s.depth - s.panel / 2, bb_y0 + s.width / 2, "P10", "Fundo", "left")
+    bb_sec.part_id(10 + s.front / 2, bb_y0 + s.width / 2, "P01", "Frente", "right")
+    bb_sec.part_id(10 + s.depth - s.panel / 2, bb_y0 + s.width / 2, "P03", "Fundo", "left")
 
     # Internal space
     bb_int_x = 10 + s.front

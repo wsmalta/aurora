@@ -185,7 +185,7 @@ def generate_satellite_assembly(spec=None, cabinet_name: str = "SATELITE S-165")
     n += 1
     steps.append((n, 'Instalar tweeter [ID 3]', "M4, torque 1.0 Nm. Polaridade +."))
     n += 1
-    steps.append((n, 'Instalar woofer [ID 2]', "M5, torque 2.0 Nm. Polaridade +. Apertar em cruz."))
+    steps.append((n, 'Instalar woofer [ID 2]', "M6 (bucha americana), torque 2.5 Nm. Polaridade +. Apertar em cruz."))
 
     y_a = step_y_start
     y_b = step_y_start
@@ -212,7 +212,7 @@ def generate_satellite_assembly(spec=None, cabinet_name: str = "SATELITE S-165")
         "Estanqueidade (retorno lento)",
         "Teste de polaridade",
         "Varredura 50 Hz - 20 kHz",
-        "Torque: 2.0 Nm woofer, 1.0 Nm tw.",
+        "Torque: 2.5 Nm woofer, 1.0 Nm tw.",
     ]
     for i, item in enumerate(qc_items):
         col = i % 2

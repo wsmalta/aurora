@@ -30,9 +30,9 @@ ID   Código   Peça                   Qtde   Dimensões (mm)            Obs
 ---  SUB-P09  Travessa estrutural 2  1      286 x 274 x 18            Travessa horizontal com janela
 ---  SUB-P10  Travessa estrutural 3  1      286 x 274 x 18            Travessa horizontal com janela
 ---  SUB-P11  Travessa estrutural 4  1      286 x 274 x 18            Travessa horizontal com janela
----  SUB-P12  Divisória A            1      384 x 304 x 18            Metade da divisória dupla     
----  SUB-P13  Divisória B            1      384 x 304 x 18            Metade da divisória dupla     
+---  SUB-P12  Divisória A            1      384 x 286 x 18            Metade da divisória dupla     
+---  SUB-P13  Divisória B            1      384 x 286 x 18            Metade da divisória dupla     
 -------------------------------------------------------------------------------------
-Area total de MDF: 1.90 m²
-Massa estimada do MDF: 26.0 kg
-Massa total estimada: 35.5 kg
+Area total de MDF: 1.89 m²
+Massa estimada do MDF: 25.8 kg
+Massa total estimada: 35.3 kg

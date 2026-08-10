@@ -11,12 +11,13 @@
   "sd_cm2": 330.0,
   "xmax": 11.0,
   "re": 3.0,
-  "le": 1.50,
+  "le": 1.5,
   "sensitivity": 86.0,
   "power_rms": 250,
   "impedance": 4,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Cast Aluminum",
-  "notes": "SEAS Design L26ROY — subwoofer 10\" baixo Qts, excelente para caixa selada"
+  "notes": "SEAS Design L26ROY — subwoofer 10\" baixo Qts, excelente para caixa selada",
+  "price_brl": 900.0
 }

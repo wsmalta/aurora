@@ -11,12 +11,13 @@
   "sd_cm2": 220.0,
   "xmax": 3.0,
   "re": 6.0,
-  "le": 0.50,
+  "le": 0.5,
   "sensitivity": 87.0,
   "power_rms": 30,
   "impedance": 8,
   "cone_material": "Paper",
   "surround_material": "Foam",
   "frame_material": "Steel",
-  "notes": "Tang Band W8-1808 — full-range 8\" cone papel, boa resposta estendida"
+  "notes": "Tang Band W8-1808 — full-range 8\" cone papel, boa resposta estendida",
+  "price_brl": 700.0
 }

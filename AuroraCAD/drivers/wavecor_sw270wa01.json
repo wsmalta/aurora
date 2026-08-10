@@ -11,12 +11,13 @@
   "sd_cm2": 346.0,
   "xmax": 9.0,
   "re": 3.0,
-  "le": 1.50,
+  "le": 1.5,
   "sensitivity": 86.0,
   "power_rms": 250,
   "impedance": 4,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Aluminum",
-  "notes": "Wavecor SW270WA01 — subwoofer 10.5\" cone papel, baixo Qts para selada"
+  "notes": "Wavecor SW270WA01 — subwoofer 10.5\" cone papel, baixo Qts para selada",
+  "price_brl": 1600.0
 }

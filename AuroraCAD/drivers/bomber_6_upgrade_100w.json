@@ -12,7 +12,7 @@
   "sd_cm2": 133.0,
   "xmax": 2.0,
   "re": 2.93,
-  "le": 0.40,
+  "le": 0.4,
   "sensitivity": 90.0,
   "power_rms": 100,
   "bl": 4.25,
@@ -27,5 +27,6 @@
   "cutout_mm": 142.3,
   "depth_mm": 73.9,
   "screw_pcd_mm": 157,
-  "notes": "Kit Two Way Upgrade 6\" Bomber Speakers — woofer 100W RMS (cod. 1.07.022). Multi-furações para PCD 157 mm."
+  "notes": "Kit Two Way Upgrade 6\" Bomber Speakers — woofer 100W RMS (cod. 1.07.022). Multi-furações para PCD 157 mm.",
+  "price_brl": 280.0
 }

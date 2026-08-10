@@ -11,12 +11,13 @@
   "sd_cm2": 123.0,
   "xmax": 4.5,
   "re": 6.0,
-  "le": 0.50,
+  "le": 0.5,
   "sensitivity": 88.0,
   "power_rms": 50,
   "impedance": 8,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Steel",
-  "notes": "SICA 6 E 1.5 CS 8Ω — woofer 6.5\" italiano, boa sensibilidade"
+  "notes": "SICA 6 E 1.5 CS 8Ω — woofer 6.5\" italiano, boa sensibilidade",
+  "price_brl": 380.0
 }

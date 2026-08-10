@@ -11,12 +11,13 @@
   "sd_cm2": 82.0,
   "xmax": 5.0,
   "re": 6.0,
-  "le": 0.50,
+  "le": 0.5,
   "sensitivity": 87.0,
   "power_rms": 50,
   "impedance": 8,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Aluminum",
-  "notes": "SB Acoustics SB15NRXC30-8 — midwoofer 5\" cone papel, alta definição"
+  "notes": "SB Acoustics SB15NRXC30-8 — midwoofer 5\" cone papel, alta definição",
+  "price_brl": 800.0
 }

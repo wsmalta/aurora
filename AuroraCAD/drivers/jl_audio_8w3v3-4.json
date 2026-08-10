@@ -11,12 +11,13 @@
   "sd_cm2": 210.0,
   "xmax": 10.0,
   "re": 3.0,
-  "le": 1.20,
+  "le": 1.2,
   "sensitivity": 83.0,
   "power_rms": 200,
   "impedance": 4,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Steel",
-  "notes": "JL Audio 8W3v3-4 — subwoofer 8\" compacto, excelente qualidade de graves"
+  "notes": "JL Audio 8W3v3-4 — subwoofer 8\" compacto, excelente qualidade de graves",
+  "price_brl": 500.0
 }

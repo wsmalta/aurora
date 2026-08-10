@@ -11,12 +11,13 @@
   "sd_cm2": 220.0,
   "xmax": 5.5,
   "re": 6.0,
-  "le": 0.60,
+  "le": 0.6,
   "sensitivity": 88.0,
   "power_rms": 60,
   "impedance": 8,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Cast Aluminum",
-  "notes": "SEAS Prestige U22REX/P-SL — woofer 9\" cone papel, baixa frequência excepcional"
+  "notes": "SEAS Prestige U22REX/P-SL — woofer 9\" cone papel, baixa frequência excepcional",
+  "price_brl": 700.0
 }

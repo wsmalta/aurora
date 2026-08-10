@@ -11,12 +11,13 @@
   "sd_cm2": 314.0,
   "xmax": 13.0,
   "re": 3.0,
-  "le": 1.80,
+  "le": 1.8,
   "sensitivity": 84.0,
   "power_rms": 400,
   "impedance": 4,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Steel",
-  "notes": "Sundown Audio E-10 v.4 — subwoofer 10\" SPL, alta excursão, construção robusta"
+  "notes": "Sundown Audio E-10 v.4 — subwoofer 10\" SPL, alta excursão, construção robusta",
+  "price_brl": 750.0
 }

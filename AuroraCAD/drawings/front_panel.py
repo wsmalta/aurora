@@ -141,7 +141,7 @@ font_size=FONTS.note,
     )
 
     view.text(p + 2, tw_y + p - 2, f"{s.tweeter_screw_count}x M4 90°", font_size=FONTS.note_small, fill="#888")
-    view.text(p + 2, wf_y + p - 2, f"{s.woofer_screw_count}x M5 45°", font_size=FONTS.note_small, fill="#888")
+    view.text(p + 2, wf_y + p - 2, f"{s.woofer_screw_count}x M6 (bucha americana)", font_size=FONTS.note_small, fill="#888")
 
     return view
 
@@ -234,7 +234,7 @@ def generate_subwoofer_front_panel(spec=None) -> OrthoView:
         fill="#666",
     )
 
-    view.text(p + 2, cy + p - 2, f"{s.driver_screw_count}x M5", font_size=8, fill="#888")
+    view.text(p + 2, cy + p - 2, f"{s.driver_screw_count}x M6 (bucha americana)", font_size=8, fill="#888")
 
     return view
 
@@ -257,7 +257,7 @@ def generate_center_front_panel(spec=None, center_driver_key="BOMBER6-100-4") ->
         view.text(x + p, s.transducer_center_y + p - s.woofer_cutout / 2 - 8, s.woofer_label, text_anchor="middle", font_size=FONTS.annotation, fill="#555")
         view.leader(x + p, s.transducer_center_y + p, f'Furo woofer Ø{s.woofer_cutout:.0f}')
         view.leader(x + p + 18, s.transducer_center_y + p - 10, f'Rebaixo Ø{s.woofer_recess_diameter:.0f} ({s.woofer_recess_depth:.0f} mm)', direction="right")
-        view.leader(x + p + s.woofer_screw_pcd / 2 + 6, s.transducer_center_y + p + 14, f'PCD {s.woofer_screw_pcd:.0f} ({s.woofer_screw_count}x M5)', direction="right")
+        view.leader(x + p + s.woofer_screw_pcd / 2 + 6, s.transducer_center_y + p + 14, f'PCD {s.woofer_screw_pcd:.0f} ({s.woofer_screw_count}x M6)', direction="right")
 
     # Tweeter (right / center no MTM)
     view.circle(s.tweeter_center_x + p, s.transducer_center_y + p, s.tweeter_recess_diameter / 2, fill="none", stroke="#666", stroke_width=0.3, stroke_dasharray="4,2")

@@ -11,12 +11,13 @@
   "sd_cm2": 95.0,
   "xmax": 5.0,
   "re": 6.0,
-  "le": 0.50,
+  "le": 0.5,
   "sensitivity": 87.0,
   "power_rms": 50,
   "impedance": 8,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Steel",
-  "notes": "Scan-Speak Discovery 15W/4524T02 — midwoofer 5.5\" papel, resposta linear"
+  "notes": "Scan-Speak Discovery 15W/4524T02 — midwoofer 5.5\" papel, resposta linear",
+  "price_brl": 850.0
 }

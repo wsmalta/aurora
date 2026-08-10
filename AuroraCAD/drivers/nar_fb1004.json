@@ -11,12 +11,13 @@
   "sd_cm2": 330.0,
   "xmax": 10.0,
   "re": 3.0,
-  "le": 2.00,
+  "le": 2.0,
   "sensitivity": 85.0,
   "power_rms": 350,
   "impedance": 4,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Steel",
-  "notes": "Nar Audio 1004-SW-2 — subwoofer 10\" versátil, bom para selada e reflex"
+  "notes": "Nar Audio 1004-SW-2 — subwoofer 10\" versátil, bom para selada e reflex",
+  "price_brl": 280.0
 }

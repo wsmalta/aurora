@@ -26,7 +26,7 @@ from models.subwoofer import SubwooferCabinet
 from models.center import CenterCabinet
 from models.atmos import AtmosCabinet
 from cut_plan.optimizer import optimize, report as cutplan_report
-from acoustic.calculator import sealed_box, system_summary, DRIVERS
+from acoustic.calculator import sealed_box, system_summary, DRIVERS, net_driver_volume_liters
 from exporters.fonts import use
 from exporters.fonts import use
 from exporters.pdf_styles import (
@@ -182,7 +182,7 @@ def _draw_multiline(c: canvas.Canvas, lines: list, x: float, y: float, font_name
 def generate_report(cabinet: Cabinet, filepath: str, driver_key: str = None, material_name: str = "MDF Ultra Premium 18 mm", finish: str = "PU Preto Acetinado", project_name: str = "PROJETO AURORA 2.1", project_subtitle: str = "SISTEMA HI-FI 2.1 PASSIVO") -> None:
     """Generate technical report PDF for a cabinet."""
     from cut_plan.optimizer import optimize
-    from acoustic.calculator import sealed_box, system_summary, DRIVERS
+    # acoustic imported at module level
 
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     spec = cabinet.spec
@@ -192,7 +192,7 @@ def generate_report(cabinet: Cabinet, filepath: str, driver_key: str = None, mat
     single_cab = is_sat or is_cen or is_atm
     if driver_key is None:
         driver_key = "BOMBER6-100-4" if single_cab else "BOMBER10-4"
-    vol = cabinet.internal_volume_liters if single_cab else cabinet.chamber_volume_liters
+    vol = net_driver_volume_liters(cabinet.spec)
     driver = DRIVERS[driver_key]
     ac_r = sealed_box(driver, vol)
 
@@ -326,7 +326,7 @@ def generate_report(cabinet: Cabinet, filepath: str, driver_key: str = None, mat
     c.save()
 
 
-def generate_system_report(filepath: str, sat_driver_key="BOMBER6-100-4", sub_driver_key="BOMBER10-4", project_name: str = "PROJETO AURORA 2.1", project_subtitle: str = "SISTEMA HI-FI 2.1 PASSIVO", material_name: str = "MDF Ultra Premium", finish: str = "PU Preto Acetinado") -> None:
+def generate_system_report(filepath: str, sat_driver_key="BOMBER6-100-4", sub_driver_key="BOMBER10-4", project_name: str = "PROJETO AURORA 2.1", project_subtitle: str = "SISTEMA HI-FI 2.1 PASSIVO", material_name: str = "MDF Ultra Premium", finish: str = "PU Preto Acetinado", center_qty: int = 0, atmos_qty: int = 0, center_driver_key: str = None) -> None:
     """Generate a unified A4 PDF report for the complete Aurora 2.1 system."""
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     sat = SatelliteCabinet()
@@ -334,6 +334,16 @@ def generate_system_report(filepath: str, sat_driver_key="BOMBER6-100-4", sub_dr
     total_pages = 5
     c = canvas.Canvas(filepath, pagesize=A4)
     c.setTitle(f"RELATORIO TECNICO — {project_name}")
+
+    composition_lines = [
+        f"  2x Satelite ({DRIVERS[sat_driver_key].name})",
+        f"  1x Subwoofer Dual 10 ({DRIVERS[sub_driver_key].name})",
+    ]
+    if center_qty and center_qty > 0:
+        cen_name = DRIVERS[center_driver_key].name if center_driver_key and center_driver_key in DRIVERS else "BOMBER6-100-4"
+        composition_lines.append(f"  {center_qty}x Canal Central C-100 ({cen_name})")
+    if atmos_qty and atmos_qty > 0:
+        composition_lines.append(f"  {atmos_qty}x Atmos A-100")
 
     # ── Page 1: System cover ────────────────────────────────────────────────
     c.saveState()
@@ -354,9 +364,7 @@ def generate_system_report(filepath: str, sat_driver_key="BOMBER6-100-4", sub_dr
         "Revisao: A",
         "",
         "Composicao do sistema:",
-        f"  2x Satelite ({DRIVERS[sat_driver_key].name})",
-        f"  1x Subwoofer Dual 10 ({DRIVERS[sub_driver_key].name})",
-        "  1x Canal Central C-100",
+    ] + composition_lines + [
         "",
         "Documentos inclusos:",
         "  Pagina 2: Especificacoes — Satelite",
@@ -380,7 +388,7 @@ def generate_system_report(filepath: str, sat_driver_key="BOMBER6-100-4", sub_dr
         ("Largura:", f"{s.width:.0f} mm"),
         ("Altura:", f"{s.height:.0f} mm"),
         ("Profundidade:", f"{s.depth:.0f} mm"),
-        ("Volume interno:", f"{sat.internal_volume_liters:.1f} L"),
+        ("Volume interno:", f"{net_driver_volume_liters(sat.spec):.2f} L"),
         ("Woofer:", f'{DRIVERS[sat_driver_key].name}'),
         ("Tweeter:", 'Dome 1" poliester'),
         ("Massa total:", f"{sat.estimate_weight_kg():.1f} kg"),
@@ -388,7 +396,7 @@ def generate_system_report(filepath: str, sat_driver_key="BOMBER6-100-4", sub_dr
     ]:
         y = _field(c, row[0], row[1], x, y)
     y -= 3 * mm
-    ac_sat = sealed_box(DRIVERS[sat_driver_key], sat.internal_volume_liters)
+    ac_sat = sealed_box(DRIVERS[sat_driver_key], net_driver_volume_liters(sat.spec))
     y = _section_title(c, "Satelite — Analise Acustica", y)
     y -= 3 * mm
     for row in [
@@ -410,7 +418,7 @@ def generate_system_report(filepath: str, sat_driver_key="BOMBER6-100-4", sub_dr
         ("Largura:", f"{s.width:.0f} mm"),
         ("Altura:", f"{s.height:.0f} mm"),
         ("Profundidade:", f"{s.depth:.0f} mm"),
-        ("Volume por camara:", f"{sub.chamber_volume_liters:.1f} L"),
+        ("Volume por camara:", f"{net_driver_volume_liters(sub.spec):.2f} L"),
         ("Driver:", f'{DRIVERS[sub_driver_key].name}'),
         ("Configuracao:", "2 camaras seladas, divisoria dupla 36 mm"),
         ("Massa total:", f"{sub.estimate_weight_kg():.1f} kg"),
@@ -418,7 +426,7 @@ def generate_system_report(filepath: str, sat_driver_key="BOMBER6-100-4", sub_dr
     ]:
         y = _field(c, row[0], row[1], x, y)
     y -= 3 * mm
-    ac_sub = sealed_box(DRIVERS[sub_driver_key], sub.chamber_volume_liters)
+    ac_sub = sealed_box(DRIVERS[sub_driver_key], net_driver_volume_liters(sub.spec))
     y = _section_title(c, "Subwoofer — Analise Acustica", y)
     y -= 3 * mm
     for row in [
@@ -439,10 +447,10 @@ def generate_system_report(filepath: str, sat_driver_key="BOMBER6-100-4", sub_dr
     use.body(c, 8)
     use.body(c, 8)
     acoustic_lines = [
-        f"Satelite ({DRIVERS[sat_driver_key].name}) em {sat.internal_volume_liters:.1f} L:",
+        f"Satelite ({DRIVERS[sat_driver_key].name}) em {net_driver_volume_liters(sat.spec):.2f} L:",
         f"  Fc={ac_sat.fc:.1f} Hz  Qtc={ac_sat.qtc:.3f}  F3={ac_sat.f3:.1f} Hz  [{ac_sat.alignment}]",
         "",
-        f"Subwoofer ({DRIVERS[sub_driver_key].name}) em {sub.chamber_volume_liters:.1f} L por camara:",
+        f"Subwoofer ({DRIVERS[sub_driver_key].name}) em {net_driver_volume_liters(sub.spec):.2f} L por camara:",
         f"  Fc={ac_sub.fc:.1f} Hz  Qtc={ac_sub.qtc:.3f}  F3={ac_sub.f3:.1f} Hz  [{ac_sub.alignment}]",
         "",
         "Crossover sugerido: 80-100 Hz (ativo)",

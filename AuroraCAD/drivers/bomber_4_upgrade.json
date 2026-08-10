@@ -12,7 +12,7 @@
   "sd_cm2": 55.0,
   "xmax": 2.5,
   "re": 3.6,
-  "le": 0.20,
+  "le": 0.2,
   "sensitivity": 87.0,
   "power_rms": 30,
   "bl": 3.2,
@@ -27,5 +27,6 @@
   "cutout_mm": 92.0,
   "depth_mm": 45.0,
   "screw_pcd_mm": 115.0,
-  "notes": "Bomber 4\" Upgrade 30W RMS — ideal para satélites compactos, caixas surround e canais de altura (Atmos)."
+  "notes": "Bomber 4\" Upgrade 30W RMS — ideal para satélites compactos, caixas surround e canais de altura (Atmos).",
+  "price_brl": 160.0
 }

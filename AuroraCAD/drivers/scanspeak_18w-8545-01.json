@@ -11,12 +11,13 @@
   "sd_cm2": 145.0,
   "xmax": 5.5,
   "re": 6.0,
-  "le": 0.60,
+  "le": 0.6,
   "sensitivity": 87.0,
   "power_rms": 60,
   "impedance": 8,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Cast Aluminum",
-  "notes": "Scan-Speak Classic 18W/8545-01 — woofer 7\" referência dinamarquês, baixíssimo Qts"
+  "notes": "Scan-Speak Classic 18W/8545-01 — woofer 7\" referência dinamarquês, baixíssimo Qts",
+  "price_brl": 1500.0
 }

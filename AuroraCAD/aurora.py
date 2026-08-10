@@ -484,7 +484,13 @@ def generate_combined_cut_plan():
     fin = p.finish if p.finish else "PU Preto Acetinado"
     generate_report(sat1, str(base / "SISTEMA-002_relatorio_satelite.pdf"), p.satellite_driver, mat, fin, pn, ps)
     generate_report(sub, str(base / "SISTEMA-003_relatorio_subwoofer.pdf"), p.subwoofer_driver, mat, fin, pn, ps)
-    generate_system_report(str(base / "SISTEMA-007_relatorio_unificado.pdf"), p.satellite_driver, p.subwoofer_driver, pn, ps, mat, fin)
+    generate_system_report(
+        str(base / "SISTEMA-007_relatorio_unificado.pdf"),
+        p.satellite_driver, p.subwoofer_driver, pn, ps, mat, fin,
+        center_qty=1 if _topology_has("center") else 0,
+        atmos_qty=1 if _topology_has("atmos") else 0,
+        center_driver_key=getattr(p, "center_driver", None),
+    )
     log.info("      Relatorios salvos em output/combinado/")
 
 
@@ -492,7 +498,7 @@ def show_info():
     from models.satellite import SatelliteCabinet
     from models.subwoofer import SubwooferCabinet
     from models.center import CenterCabinet
-    from acoustic.calculator import sealed_box, system_summary, DRIVERS
+    from acoustic.calculator import sealed_box, system_summary, DRIVERS, net_driver_volume_liters
     from acoustic.response import export_svg
     from config.profile import build_satellite_spec, build_subwoofer_spec, build_center_spec
 
@@ -515,8 +521,8 @@ def show_info():
     print(f"  Painéis:            {len(sat.panels)}")
     print(f"  Área MDF:           {sat.total_mdf_area_m2:.2f} m²")
     print()
-    r_sat = sealed_box(DRIVERS[p.satellite_driver], sat.internal_volume_liters)
-    print(system_summary(DRIVERS[p.satellite_driver], sat.internal_volume_liters))
+    r_sat = sealed_box(DRIVERS[p.satellite_driver], net_driver_volume_liters(sat.spec))
+    print(system_summary(DRIVERS[p.satellite_driver], net_driver_volume_liters(sat.spec)))
     print()
     print("  [SUBWOOFER]")
     print(f"  Dimensões externas: {sub.spec.width} x {sub.spec.height} x {sub.spec.depth} mm")
@@ -529,8 +535,8 @@ def show_info():
     print(f"  Painéis:            {len(sub.panels)}")
     print(f"  Área MDF:           {sub.total_mdf_area_m2:.2f} m²")
     print()
-    r_sub = sealed_box(DRIVERS[p.subwoofer_driver], sub.chamber_volume_liters)
-    print(system_summary(DRIVERS[p.subwoofer_driver], sub.chamber_volume_liters))
+    r_sub = sealed_box(DRIVERS[p.subwoofer_driver], net_driver_volume_liters(sub.spec))
+    print(system_summary(DRIVERS[p.subwoofer_driver], net_driver_volume_liters(sub.spec)))
     print()
     print()
     print("  [CANAL CENTRAL]")
@@ -551,18 +557,18 @@ def show_info():
 
     (OUTPUT / "satelites").mkdir(parents=True, exist_ok=True)
     (OUTPUT / "subwoofer").mkdir(parents=True, exist_ok=True)
-    export_svg(DRIVERS[p.satellite_driver], sat.internal_volume_liters, str(OUTPUT / "satelites" / "SAT-010_resposta_frequencia.svg"))
-    export_svg(DRIVERS[p.subwoofer_driver], sub.chamber_volume_liters, str(OUTPUT / "subwoofer" / "SUB-010_resposta_frequencia.svg"))
-    export_csv(DRIVERS[p.satellite_driver], sat.internal_volume_liters, str(OUTPUT / "satelites" / "SAT-010_resposta_frequencia.csv"))
-    export_csv(DRIVERS[p.subwoofer_driver], sub.chamber_volume_liters, str(OUTPUT / "subwoofer" / "SUB-010_resposta_frequencia.csv"))
+    export_svg(DRIVERS[p.satellite_driver], net_driver_volume_liters(sat.spec), str(OUTPUT / "satelites" / "SAT-010_resposta_frequencia.svg"))
+    export_svg(DRIVERS[p.subwoofer_driver], net_driver_volume_liters(sub.spec), str(OUTPUT / "subwoofer" / "SUB-010_resposta_frequencia.svg"))
+    export_csv(DRIVERS[p.satellite_driver], net_driver_volume_liters(sat.spec), str(OUTPUT / "satelites" / "SAT-010_resposta_frequencia.csv"))
+    export_csv(DRIVERS[p.subwoofer_driver], net_driver_volume_liters(sub.spec), str(OUTPUT / "subwoofer" / "SUB-010_resposta_frequencia.csv"))
 
 
 def generate_general_docs() -> None:
     """Generate GEN documents using document_engine (A4 standard document format)."""
     from config.profile import build_satellite_spec, build_subwoofer_spec
     from exporters.document_engine import (
-        build_gen001, build_gen002, build_gen003, build_gen004,
-        render_pdf
+        build_gen001, build_gen002, build_gen003, build_gen004, build_gen005,
+        render_pdf, document_slug
     )
 
     p = get_profile()
@@ -577,11 +583,12 @@ def generate_general_docs() -> None:
         "GEN-002": build_gen002(p, sat_spec),
         "GEN-003": build_gen003(p, sat_spec, sub_spec),
         "GEN-004": build_gen004(p),
+        "GEN-005": build_gen005(p),
     }
 
     for code, doc in docs.items():
         log.info("[GEN] Gerando %s (A4 documento)...", code)
-        render_pdf(doc, base / f"{code}.pdf")
+        render_pdf(doc, base / f"{document_slug(doc)}.pdf")
 
 
 def generate_memorial_docs() -> None:
@@ -589,7 +596,7 @@ def generate_memorial_docs() -> None:
     from config.profile import build_satellite_spec, build_subwoofer_spec
     from exporters.document_engine import (
         build_mem001, build_mem002, build_mem003, build_mem004, build_mem005,
-        render_pdf
+        render_pdf, document_slug
     )
 
     p = get_profile()
@@ -609,7 +616,7 @@ def generate_memorial_docs() -> None:
 
     for code, doc in docs.items():
         log.info("[MEM] Gerando %s (A4 documento)...", code)
-        render_pdf(doc, base / f"{code}.pdf")
+        render_pdf(doc, base / f"{document_slug(doc)}.pdf")
 
 
 def generate_topology_docs():
@@ -738,8 +745,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "comando",
         nargs="?",
-        choices=["all", "sat", "sub", "cen", "atm", "gen", "mem", "sistema", "topo", "info", "step", "stl", "validate", "dossier", "optimize", "config", "profile"],
-        help="all=tudo, sat=satélites, sub=subwoofer, cen=canal central, atm=atmos A-100, gen=GEN, mem=MEM, sistema=combinado, topo=por topologia, info=resumo, step=STEP, stl=STL, validate=validar specs, dossier=relatório consolidado PDF, optimize=Goal-Driven Design Loop, config=perfis (legado), profile=gerenciar perfis",
+        choices=["all", "sat", "sub", "cen", "atm", "gen", "mem", "sistema", "topo", "info", "step", "stl", "validate", "dossier", "relatorio", "optimize", "config", "profile"],
+        help="all=tudo, sat=satélites, sub=subwoofer, cen=canal central, atm=atmos A-100, gen=GEN, mem=MEM, sistema=combinado, topo=por topologia, info=resumo, step=STEP, stl=STL, validate=validar specs, dossier=dossiê consolidado multi-formato, relatorio=relatório consolidado PDF (botão GUI), optimize=Goal-Driven Design Loop, config=perfis (legado), profile=gerenciar perfis",
     )
     parser.add_argument(
         "--profile", "-p",
@@ -970,8 +977,16 @@ def main():
         doc = build_consolidated_document(profile_obj)
         base_out = OUTPUT / "dossier" / "Dossie_Engenharia_Aurora_2.1"
         base_out.parent.mkdir(parents=True, exist_ok=True)
-        export_document_all_formats(doc, base_out)
+        export_document_all_formats(doc, base_out, profile_name=profile_obj.name)
         log.info("  Dossiê consolidado completo gerado em múltiplos formatos (.pdf, .txt, .md, .docx) em: %s", base_out.parent)
+        _backup_output(profile_name)
+    elif cmd == "relatorio":
+        from report.dossier import build_dossier, dossier_to_pdf
+        out = OUTPUT / "relatorio_consolidado.pdf"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        d = build_dossier(profile_name)
+        dossier_to_pdf(d, out)
+        log.info("  Relatório técnico consolidado gerado (mesmo do botão 'Gerar Dossier PDF' da GUI) em: %s", out)
         _backup_output(profile_name)
     elif cmd == "optimize":
         _cmd_optimize(args, extra)

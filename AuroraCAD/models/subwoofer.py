@@ -169,10 +169,11 @@ class SubwooferCabinet(Cabinet):
                 self.add_panel(brace)
 
         if s.has_divider:
+            inner_d = s.depth - s.front - s.panel
             div_a = Panel(
                 name="Divisória A",
                 width=s.internal_height,
-                height=body_depth,
+                height=inner_d,
                 thickness=s.panel,
                 quantity=1,
                 notes="Metade da divisória dupla",
@@ -182,7 +183,7 @@ class SubwooferCabinet(Cabinet):
             div_b = Panel(
                 name="Divisória B",
                 width=s.internal_height,
-                height=body_depth,
+                height=inner_d,
                 thickness=s.panel,
                 quantity=1,
                 notes="Metade da divisória dupla",

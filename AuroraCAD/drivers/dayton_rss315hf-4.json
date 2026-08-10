@@ -11,12 +11,13 @@
   "sd_cm2": 506.7,
   "xmax": 14.0,
   "re": 3.0,
-  "le": 2.00,
+  "le": 2.0,
   "sensitivity": 87.0,
   "power_rms": 500,
   "impedance": 4,
   "cone_material": "Aluminum",
   "surround_material": "Rubber",
   "frame_material": "Aluminum",
-  "notes": "Dayton Audio RSS315HF-4 — subwoofer 12\" alta excursão, referência em sub-graves"
+  "notes": "Dayton Audio RSS315HF-4 — subwoofer 12\" alta excursão, referência em sub-graves",
+  "price_brl": 850.0
 }

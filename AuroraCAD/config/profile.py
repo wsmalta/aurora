@@ -371,6 +371,53 @@ def _apply_tweeter_driver(data: dict, profile: ProjectProfile) -> None:
         data["tweeter_screw_size"] = tw.screw_size
 
 
+def _default_screw_count(diameter_mm: float) -> int:
+    """Retorna o número padrão de parafusos com base no diâmetro do driver.
+    4"≤110mm→4, 6"≤170mm→6, 8"≤220mm→8, 10"≤265mm→8, 12"≤320mm→8, >320mm→12.
+    Pode ser sobrescrito pelo banco de drivers (``screw_count`` no JSON)."""
+    if diameter_mm <= 110:   return 4
+    if diameter_mm <= 170:   return 6
+    if diameter_mm <= 265:   return 8
+    if diameter_mm <= 320:   return 8
+    return 12
+
+
+def _apply_woofer_driver(data: dict, profile: ProjectProfile, prefix: str = "") -> None:
+    """Sobrescreve geometria do woofer/subwoofer (furo, rebaixo, parafusos) com dados
+    do banco de drivers. O prefixo determina os campos: 'woofer_' para satélite/central,
+    'driver_' para subwoofer."""
+    key = getattr(profile, f"{prefix}_driver", "") or ""
+    if not key:
+        return
+    specs = load_all_specs()
+    if key not in specs:
+        return
+    drv = specs[key]
+
+    cutout_key = f"{prefix}_cutout"
+    recess_dia_key = f"{prefix}_recess_diameter"
+    recess_dep_key = f"{prefix}_recess_depth"
+    screw_count_key = f"{prefix}_screw_count"
+    screw_pcd_key = f"{prefix}_screw_pcd"
+    screw_size_key = f"{prefix}_screw_size"
+    diameter_key = f"{prefix}_diameter"
+
+    if drv.cutout_mm is not None:
+        data[cutout_key] = drv.cutout_mm
+    if drv.faceplate_diameter_mm is not None:
+        data[recess_dia_key] = drv.faceplate_diameter_mm
+    if drv.recess_depth_mm is not None:
+        data[recess_dep_key] = drv.recess_depth_mm
+    if drv.screw_count is not None:
+        data[screw_count_key] = drv.screw_count
+    elif diameter_key in data:
+        data[screw_count_key] = _default_screw_count(data[diameter_key])
+    if drv.screw_pcd_mm is not None:
+        data[screw_pcd_key] = drv.screw_pcd_mm
+    if drv.screw_size is not None:
+        data[screw_size_key] = drv.screw_size
+
+
 def build_satellite_spec(profile: ProjectProfile) -> SatelliteSpec:
     data = {k: v for k, v in profile.satellite.items() if k in SatelliteSpec.model_fields}
     adv = profile.advanced_engineering.get("satellite", {})
@@ -386,6 +433,7 @@ def build_satellite_spec(profile: ProjectProfile) -> SatelliteSpec:
             data["terminal_hole_diameter"] = float(adv["terminal_hole_diameter"])
         _apply_brace(data, adv, SatelliteSpec, "satellite")
     _apply_tweeter_driver(data, profile)
+    _apply_woofer_driver(data, profile, "woofer")
     if adv and adv.get("tweeter_cutout") is not None and adv.get("tweeter_cutout") != "":
         try:
             data["tweeter_cutout"] = float(adv["tweeter_cutout"])
@@ -414,6 +462,7 @@ def build_subwoofer_spec(profile: ProjectProfile) -> SubwooferSpec:
             data["num_chambers"] = 1 if "simples" in mode.lower() or "1 driver" in mode.lower() else 2
         elif adv.get("num_chambers") is not None:
             data["num_chambers"] = int(adv["num_chambers"])
+    _apply_woofer_driver(data, profile, "driver")
     return SubwooferSpec(**data)
 
 
@@ -473,6 +522,7 @@ def build_center_spec(profile: ProjectProfile) -> CenterSpec:
         _apply_brace(data, adv, CenterSpec, "center")
 
     data["layout"] = layout
+    _apply_woofer_driver(data, profile, "woofer")
     return CenterSpec(**data)
 
 
@@ -496,6 +546,7 @@ def build_atmos_spec(profile: ProjectProfile) -> AtmosSpec:
             except (TypeError, ValueError):
                 pass
         _apply_brace(data, adv, AtmosSpec, "atmos")
+    _apply_woofer_driver(data, profile, "woofer")
     return AtmosSpec(**data)
 
 

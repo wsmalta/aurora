@@ -53,6 +53,8 @@ class DriverSpec(BaseModel):
     screw_size: Optional[str] = None
     depth_mm: Optional[float] = None                # Mounting depth behind baffle
 
+    price_brl: Optional[float] = None               # Unit price in BRL (informational / costing)
+
     def driver_key(self) -> str:
         """Return canonical key. Uses explicit 'key' field if set."""
         if self.key:

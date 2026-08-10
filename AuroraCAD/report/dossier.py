@@ -1,13 +1,16 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
+from datetime import date
 
 from config.profile import (
     ProjectProfile, resolve_profile, build_satellite_spec, build_subwoofer_spec,
     build_center_spec, build_atmos_spec,
 )
 from config.builders import resolve_topology, get_driver_label
-from acoustic.calculator import sealed_box, DRIVERS
+from config.price_db import get_price
+from acoustic.calculator import sealed_box, DRIVERS, net_driver_volume_liters
+from acoustic.driver_db import load_all_specs
 from exporters.bom import generate_bom, format_bom_text
 from cut_plan.optimizer import optimize, report as cutplan_report, CutPlan
 from models.satellite import SatelliteCabinet
@@ -52,6 +55,34 @@ def _cab_has_brace(cab) -> bool:
     return bool(brace_h)
 
 
+_DRIVER_PRICES: dict[str, float] = {}
+
+
+def _driver_unit_price(driver_key: str) -> float:
+    """Unit price (BRL) of a driver from the driver DB (drivers/*.json price_brl).
+
+    Caches the full price lookup; missing prices fall back to 0 (costing falls
+    back to the legacy per-type estimates).
+    """
+    if not _DRIVER_PRICES:
+        try:
+            for key, spec in load_all_specs().items():
+                p = getattr(spec, "price_brl", None)
+                _DRIVER_PRICES[key] = float(p) if p else 0.0
+        except Exception:
+            pass
+    return _DRIVER_PRICES.get(driver_key, 0.0)
+
+
+def _driver_fallback_price(cab_type: str) -> float:
+    """Legacy per-type estimate used when the driver DB has no price_brl."""
+    if cab_type == "subwoofer":
+        return 380.0
+    if cab_type == "center":
+        return 350.0
+    return 280.0
+
+
 
 @dataclass
 class DossierDriver:
@@ -70,6 +101,7 @@ class DossierDriver:
     alignment: str = "N/A"
     type_: str = ""
     mfg_volume_l: float = 0.0
+    unit_price: float = 0.0  # Price in BRL per unit (from driver DB, when available)
 
 
 @dataclass
@@ -81,6 +113,7 @@ class DossierCabinet:
     dimensions: str = ""
     internal_volume: float = 0
     weight_kg: float = 0
+    mdf_mass_kg: float = 0
     panel_count: int = 0
     mdf_area_m2: float = 0
     panel: float = 18
@@ -178,11 +211,11 @@ def build_dossier(profile: ProjectProfile | str | None = None) -> ConsolidatedDo
                 driver_key=rp.driver_key,
                 dimensions=f"{spec.width:.0f} × {spec.height:.0f} × {spec.depth:.0f} mm",
                 internal_volume=(
-                    cab.internal_volume_liters if hasattr(cab, 'internal_volume_liters')
-                    else (cab.chamber_volume_liters * 2 if hasattr(cab, 'chamber_volume_liters') else 0)
+                    net_driver_volume_liters(spec) * (2 if hasattr(cab, 'chamber_volume_liters') else 1)
                 ),
                 weight_kg=cab.estimate_weight_kg(),
-                panel_count=len(cab.panels),
+                mdf_mass_kg=cab.total_mdf_mass_kg,
+                panel_count=sum(p.quantity for p in cab.panels),
                 mdf_area_m2=cab.total_mdf_area_m2,
                 panel=float(spec.panel),
                 int_w=float(getattr(spec, "internal_width", 0)),
@@ -219,6 +252,7 @@ def build_dossier(profile: ProjectProfile | str | None = None) -> ConsolidatedDo
                 alignment=r.alignment if r else "N/A",
                 type_=f'{ts.sd_cm2:.0f} cm²',
                 mfg_volume_l=mfg_vol,
+                unit_price=_driver_unit_price(rp.driver_key),
             ))
 
         if r is not None and cab is not None:
@@ -260,18 +294,17 @@ def build_dossier(profile: ProjectProfile | str | None = None) -> ConsolidatedDo
                 notes.append(f"{d.position_name}: Qtc={d.qtc:.2f} < 0.5 (Gabinete muito grande: graves magros/secos e menor SPL máximo).")
 
     total_mdf_area = sum(c.mdf_area_m2 * c.qty for c in cabinets)
-    mdf_cost = total_mdf_area * 180.0
+    mdf_price = get_price("mdf_per_m2", 180.0)
+    hardware_price = get_price("hardware_per_cab", 80.0)
+    finish_price = get_price("finish_per_cab", 90.0)
+    mdf_cost = total_mdf_area * mdf_price
     drivers_cost = 0
-    for rp in resolved:
-        if rp.cab_type == "subwoofer":
-            drivers_cost += 380.0 * rp.qty
-        elif rp.cab_type == "center":
-            drivers_cost += 350.0 * rp.qty
-        elif rp.cab_type in ("satellite", "atmos"):
-            drivers_cost += 280.0 * rp.qty
+    for d in driver_info:
+        unit = d.unit_price if d.unit_price > 0 else _driver_fallback_price(d.cab_type)
+        drivers_cost += unit * d.qty
     total_cabs_qty = sum(c.qty for c in cabinets)
-    hardware_cost = 80.0 * total_cabs_qty
-    finish_cost = 90.0 * total_cabs_qty
+    hardware_cost = hardware_price * total_cabs_qty
+    finish_cost = finish_price * total_cabs_qty
     total_cost = mdf_cost + drivers_cost + hardware_cost + finish_cost
 
     xo = getattr(profile, "crossover", None)
@@ -445,8 +478,8 @@ def dossier_to_pdf(d: ConsolidatedDossier, filepath: str | Path) -> None:
         if "sub" in cab.cab_type.lower() and cab.qty >= 2:
             rows.append(("Volume líquido / câmara", f"{vol_per_chamber:.1f} L"))
         rows += [
-            ("Gabinete vazio", f"{cab.weight_kg:.1f} kg"),
-            ("Sistema completo (com drivers)", f"{cab.weight_kg + est_driver_wt:.1f} kg"),
+            ("Massa do MDF (gabinete vazio)", f"{cab.mdf_mass_kg:.1f} kg"),
+            ("Massa total estimada (com drivers)", f"{cab.weight_kg:.1f} kg"),
             ("Qtd Painéis", str(cab.panel_count)),
             ("Área MDF (18 mm)", f"{cab.mdf_area_m2:.2f} m²"),
         ]
@@ -693,6 +726,13 @@ def dossier_to_pdf(d: ConsolidatedDossier, filepath: str | Path) -> None:
     y = _new_page()
     _page_header("8 - Orçamento Estimado do Projeto")
     y -= 18
+    c.setFont("Helvetica", 8)
+    c.setFillColor(HexColor("#666666"))
+    c.drawString(mx + 5, y, "Fonte: tabela de preços do projeto (config/prices/) e preço_brl dos drivers (drivers/). Edite na GUI.")
+    y -= 12
+    c.drawString(mx + 5, y, f"Valores de referência capturados em {date.today().strftime('%d/%m/%Y')}.")
+    y -= 12
+    c.setFillColor(HexColor("#000000"))
     for label, val in [
         ("MDF Ultra (Corte e Chapas)", f"R$ {d.mdf_cost:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")),
         ("Transdutores (Drivers)", f"R$ {d.drivers_cost:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")),
@@ -833,13 +873,13 @@ def dossier_to_pdf(d: ConsolidatedDossier, filepath: str | Path) -> None:
     y -= 10
     c.setFont("Helvetica-Bold", 11)
     c.setFillColor(HexColor("#1a1a2e"))
-    c.drawString(mx + 5, y, "Anexo: Desenhos Técnicos em Formato A4")
+    c.drawString(mx + 5, y, "Anexo: Desenhos Técnicos em Formato A3 (Carimbo Oficial)")
     y -= 16
     c.setFont("Helvetica", 9)
     c.setFillColor(HexColor("#444444"))
     c.drawString(mx + 5, y, "Os desenhos técnicos detalhados (Vistas, Cortes A-A/B-B/C-C, Explodida, Painel Frontal,")
     y -= 12
-    c.drawString(mx + 5, y, "Travamento e Manual) estão disponíveis na pasta de saída com enquadramento otimizado A4.")
+    c.drawString(mx + 5, y, "Travamento e Manual) estão apensados no formato A3 original com carimbo e legendas normatizadas.")
     y -= 14
 
     c.save()

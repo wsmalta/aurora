@@ -11,12 +11,13 @@
   "sd_cm2": 349.7,
   "xmax": 13.0,
   "re": 3.0,
-  "le": 1.80,
+  "le": 1.8,
   "sensitivity": 86.0,
   "power_rms": 350,
   "impedance": 4,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Aluminum",
-  "notes": "Dayton Audio RSS265HF-4 — subwoofer 10\" alta fidelidade, ótimo para selada e reflex"
+  "notes": "Dayton Audio RSS265HF-4 — subwoofer 10\" alta fidelidade, ótimo para selada e reflex",
+  "price_brl": 700.0
 }

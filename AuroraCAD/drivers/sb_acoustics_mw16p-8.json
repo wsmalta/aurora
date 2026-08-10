@@ -11,12 +11,13 @@
   "sd_cm2": 124.0,
   "xmax": 6.0,
   "re": 6.0,
-  "le": 0.50,
+  "le": 0.5,
   "sensitivity": 87.0,
   "power_rms": 50,
   "impedance": 8,
   "cone_material": "Paper",
   "surround_material": "Rubber",
   "frame_material": "Cast Aluminum",
-  "notes": "SB Acoustics Satori MW16P-8 — woofer 6.5\" alta fidelidade, cone papel, baixa distorção"
+  "notes": "SB Acoustics Satori MW16P-8 — woofer 6.5\" alta fidelidade, cone papel, baixa distorção",
+  "price_brl": 1100.0
 }

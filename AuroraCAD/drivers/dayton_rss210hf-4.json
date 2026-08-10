@@ -11,12 +11,13 @@
   "sd_cm2": 211.2,
   "xmax": 10.0,
   "re": 3.0,
-  "le": 1.50,
+  "le": 1.5,
   "sensitivity": 86.0,
   "power_rms": 250,
   "impedance": 4,
   "cone_material": "Aluminum",
   "surround_material": "Rubber",
   "frame_material": "Aluminum",
-  "notes": "Dayton Audio RSS210HF-4 — subwoofer 8\" alta excursão, referência em sub-graves compacto"
+  "notes": "Dayton Audio RSS210HF-4 — subwoofer 8\" alta excursão, referência em sub-graves compacto",
+  "price_brl": 600.0
 }
