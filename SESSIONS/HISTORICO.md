@@ -5,7 +5,140 @@
 
 ---
 
+## 2026-08-12
+
+### Sessão 173 - Popup "Ajustar" de elementos com preview 3D (fix do "nenhuma imagem") + teste em subprocesso
+
+**Horário:** 2026-08-12
+**Descrição:**
+1. **Causa raiz do "nenhuma imagem"**: o popup "Ajustar" em `/elements` só abria para drivers com STEP/STL real carregado (caso contrário `ui.notify("Faca upload do modelo 3D primeiro")`), e o preview do BOMBER10-4 carregava um STL de ~12 MB. Para o tweeter DC28F-8 (sem modelo) não havia preview algum.
+2. **`/api/preview_element/{key}` com `mode`** (`auto`/`generic`/`stl`): `generic` sempre renderiza `build_generic_driver_3d` (`core/cad.py`) — placeholder paramétrico (~85 KB) com deslocamento/rotação aplicados — servindo qualquer driver sem depender de modelo carregado.
+3. **`_stl_viewer_js` refatorado** (`gui.py`): `loadModel(url)` carrega o STL e `window.setStlUrl_{cid}` troca a fonte ao vivo (sliders com throttle 0.3 s via timer, cache-bust `&v=<ms>`); elementos companheiros (drivers/bornes) carregados uma única vez; `setElementsVisible_{cid}` movido para fora do callback.
+4. **`_adjust_element_model` reescrito**: o diálogo abre para QUALQUER elemento; novo seletor "Fonte do modelo 3D" (`ui.toggle`): "Imagem genérica" (sempre) e "STL do projeto" (somente quando existe modelo real, default `stl`); hint "Nenhum STEP/STL carregado — usando o placeholder paramétrico" quando não há modelo; dialog 860 px; preview inicial injetado uma vez (IIFE) e atualizado via `setStlUrl`.
+5. **Testes**: novo `tests/_elements_dialog_check.py` (checklist) executado num processo separado por `tests/test_gui_elements.py` via `subprocess` — necessário porque o harness `user_simulation` vaza estado ("NiceGUI has already been started") quando um diálogo é aberto em simulações subsequentes no mesmo processo (bisectado empiricamente; qualquer abertura de dialog na mesma simulação corrompe as simulações seguintes). Valida os 2 cenários: BOMBER10-4 (com modelo → opções `['generic','stl']`, default `stl`) e DC28F-8 (sem modelo → apenas `['generic']`, hint visível).
+6. **Fix da interop FreeCAD (pré-existente, sessão 171)**: com `include_elements=True` default em `export_step` (sessão 171), a validação `check3d`/`test_freecad_interop.py` passou a receber a montagem com drivers/bornes — 2–3 sólidos e +8 mm de profundidade (bornes protraem no painel traseiro), quebrando o contrato "1 sólido + dimensões exatas". Decisão: o **check estrito (1 sólido, dims exatas)** passa a validar a **estrutura MDF** (`include_elements=False`); a **montagem** (`include_elements=True`) é validada à parte (válida, ≥1 sólido, bbox dentro da caixa + bornes). `_run_check3d` ganhou o passo 2 (montagem); `test_freecad_interop.py` ganhou `test_freecad_elements_assembly_import`. Probe real FreeCAD confirmou: estrutura 1 sólido/dims exatas em SAT/SUB/CEN/ATM; montagem 2–3 sólidos com depth +8 mm só pelos bornes.
+
+**Testes:** suíte completa **452 passed, 1 skip** (FreeCAD interop 5/5 incluído).
+
+**Arquivos:**
+- `AuroraCAD/gui.py`
+- `AuroraCAD/core/cad.py` (helper `build_generic_driver_3d`)
+- `AuroraCAD/aurora.py` (`check3d` com passo de montagem)
+- `AuroraCAD/tests/test_gui_elements.py`
+- `AuroraCAD/tests/_elements_dialog_check.py`
+- `AuroraCAD/tests/test_freecad_interop.py`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+## 2026-08-11
+
+### Sessão 172 - Remoção do modo Wireframe + textura de madeira aprimorada (nogueira/teca) no viewer 3D + formatação black
+
+**Horário:** 2026-08-11
+**Descrição:**
+1. **Remoção do Wireframe**: opção "Wireframe" removida do seletor de material do viewer 3D STL (aba SAÍDA) e do `applyMaterial` — agora as opções são Preto acetinado, Madeira/MDF Premium, Azul e Cinza.
+2. **Textura de madeira aprimorada**: `makeWoodTexture()` (`_stl_viewer_js` em `gui.py`) atualizada para paleta de nogueira/teca acústico (base `#8a5830`, veios mais escuros e orgânicos, 110 linhas de grão com maior variação de opacidade/espessura).
+3. **Carregamento inicial corrigido**: viewer 3D agora inicia com `applyMaterial('mdf')` em vez de `'black'` — coerente com o seletor que já estava em `value="mdf"`.
+4. **Formatação black**: aplicado `black` em `core/cad.py` e `tests/test_cabinet.py`; linhas adicionadas em `aurora.py` (wrapping de `export_step`/`export_stl` com `include_elements`) conformadas manualmente ao estilo black sem reformatar código pré-existente.
+
+**Arquivos:**
+- `AuroraCAD/gui.py`
+- `AuroraCAD/core/cad.py`
+- `AuroraCAD/aurora.py`
+- `AuroraCAD/tests/test_cabinet.py`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
 ## 2026-08-10
+
+### Sessão 171 - Elementos 3D completos (drivers e bornes) + alternância Estrutura MDF vs Caixa Completa + MDF (Textura) padrão no viewer 3D
+
+**Horário:** 2026-08-10
+**Descrição:**
+1. **Modelagem de Elementos 3D (`core/cad.py`)**: implementadas representações geométricas paramétricas completas para transdutores (drivers: flange, cone/cesto e estrutura de ímã) e copos de bornes/terminais traseiros, acopladas às cavidades e furos.
+2. **Alternância Estrutura MDF vs Caixa Completa**: adicionado parâmetro `include_elements: bool = True` em `build_satellite_3d`, `build_subwoofer_3d`, `build_center_3d`, `build_atmos_3d`, `_build_for_export`, `export_step` e `export_stl`, permitindo exportar e modelar tanto apenas a estrutura em MDF quanto a caixa com todos os elementos previstos.
+3. **Padrão de Material no Viewer 3D (`gui.py`)**: o seletor de material na aba **SAÍDA** do Gerar (`/generate`) foi configurado para ter **MDF (textura)** como padrão (`value="mdf"`).
+4. **Testes e Validação**: adicionado novo teste unitário validando a inclusão/exclusão de elementos (`TestCabinetElementsToggle`). **49/49 testes passando**.
+
+**Arquivos:**
+- `AuroraCAD/core/cad.py`
+- `AuroraCAD/gui.py`
+- `AuroraCAD/tests/test_cabinet.py`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+## 2026-08-10
+
+### Sessão 170 - Botão e link "Voltar à Aplicação" no manual HTML (`MANUAL_AURORACAD.html`)
+
+**Horário:** 2026-08-10
+**Descrição:**
+1. **Retorno à aplicação (`MANUAL_AURORACAD.html`)**: adicionados links e botões de navegação "Voltar à Aplicação" / "Voltar ao Painel Principal" (apontando para `/`) tanto no topo da barra lateral (sidebar brand) quanto no cabeçalho da seção hero do manual.
+2. **Sincronização**: o script `_sync_manual_file()` em `gui.py` copia automaticamente a versão atualizada para `static/manual/` ao iniciar a aplicação.
+
+**Arquivos:**
+- `MANUAL_AURORACAD.html`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+## 2026-08-10
+
+### Sessão 169 - Rebaixos de flange e chanfros no LADO DE FORA no núcleo 3D (`core/cad.py`)
+
+**Horário:** 2026-08-10
+**Descrição:**
+1. **Rebaixo de embutimento / flange (counterbore)**: ajustado em `_cut_driver` (`core/cad.py`) para ser cortado na **face externa** (lado de fora) do painel frontal, utilizando `recess_diameter` e `recess_depth` do spec.
+2. **Chanfros do lado de fora**: ajustado `_cut_driver` e `_cut_terminal` (`core/cad.py`) para posicionar o chanfro (cone de 45°) na **face externa** (lado de fora) tanto para os transdutores (tweeter, woofer, subwoofers) quanto para o furo do borne no painel traseiro (com rebaixo para o copo do borne e chanfro externo).
+3. **Validação**: todos os 48 testes unitários de gabinetes e furos passaram com sucesso.
+
+**Arquivos:**
+- `AuroraCAD/core/cad.py`
+- `SESSIONS/HISTORico.md`, `PROGRESSO.md`
+
+---
+
+## 2026-08-10
+
+### Sessão 168 - Linhas nas arestas em tom mais escuro nos modelos 3D STL (Three.js)
+
+**Horário:** 2026-08-10
+**Descrição:**
+1. **Arestas 3D (`_stl_viewer_js` em `gui.py`)**: implementada adição de linhas nas arestas dos modelos 3D STL utilizando `THREE.EdgesGeometry` (com threshold de 15° para filtrar superfícies planas e destacar arestas vivas e contornos) e `THREE.LineSegments` com tom escuro (`0x0f172a`), conferindo um aspecto técnico de CAD profissional aos visualizadores 3D interativos da prévia da SAÍDA.
+2. **Dinâmica de materiais**: o encadeamento de visibilidade garante que as arestas fiquem ocultas automaticamente no modo `wireframe` (onde a malha inteira já exibe todas as arestas) e visíveis em todos os outros modos de material (`mdf`, `black`, `blue`, `gray`).
+
+**Arquivos:**
+- `AuroraCAD/gui.py` (`_stl_viewer_js`)
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+## 2026-08-10
+
+### Sessão 167 - Interoperabilidade CadQuery -> FreeCAD (`check3d` + testes + checklist manual)
+
+**Horário:** 2026-08-10
+**Descrição:**
+1. **`exporters/freecad_check.py` (novo)**: motor de validação da interoperabilidade dos STEP gerados pelo núcleo CadQuery (`core/cad.py`) contra o kernel de geometria do FreeCAD (OCCT). `find_freecad_cmd()` localiza o `FreeCADCmd.exe` (env `FREECAD_CMD` → `D:\mega (backup)\FreeCAD\bin\FreeCADCmd.exe` → `D:\Programas\FreeCAD\bin\...` → `C:\Program Files\FreeCAD*\bin\...` → PATH). `_build_probe_script()` gera um script da API FreeCAD que, para cada STEP, faz `Part.Shape().read()`, calcula `isValid()`, nº de sólidos, bbox X/Y/Z e volume, e grava um JSON de relatório (o FreeCAD roda com o Python embutido — isolado do venv do Aurora). `run_check()` executa o `FreeCADCmd` com timeout e retorna dict nome→registro; `compare_against_specs()` confronta com a spec (eixos do box CQ: X=profundidade, Y=largura, Z=altura; tol 0,1 mm; exatamente 1 sólido; volume entre 0 e o cubo externo); `report()` gera a tabela texto ASCII-safe (sem mojibake em console Windows).
+2. **CLI `aurora.py check3d`**: exporta os STEP dos modelos da topologia ativa (sat/sub + cen/atm condicionais) em diretório temporário, roda o probe no FreeCAD, imprime o relatório e retorna exit code 0 (OK) / 1 (falhas) / 2 (FreeCAD ausente). Registrado no `build_parser` (choices + help) e no dispatch.
+3. **`tests/test_freecad_interop.py` (novo, 3 testes)**: `pytestmark = skipif(find_freecad_cmd() is None)` — não quebra sem FreeCAD. Testa `find_freecad_cmd()`, e para SAT/SUB/CEN/ATM a importação no FreeCAD como sólido único válido com dims exatas (tol 0,1 mm) e o relatório limpo.
+4. **`CHECKLIST_INSPECAO_FREECAD.md`** (raiz): checklist manual de inspeção visual no FreeCAD GUI (Part → Check Geometry, medidas de furos/rebaios/travessas/bornes por modelo, cross-check com os PDFs 2D).
+
+**Validação:**
+- `py -m pytest -q` — **448 passed, 1 skipped** (445 anteriores + 3 novos; skip pré-existente de window brace no perfil default).
+- `py aurora.py check3d` — FreeCAD encontrado em `D:\mega (backup)\FreeCAD\bin\FreeCADCmd.exe`; SAT 235×200×470 (1 sólido, 9,142 L) e SUB 340×620×420 (1 sólido, 27,613 L) — **TODOS OS MODELOS OK**, exit 0.
+
+**Arquivos:**
+- `AuroraCAD/exporters/freecad_check.py` (novo)
+- `AuroraCAD/aurora.py` (`check3d` no parser + `_run_check3d`)
+- `AuroraCAD/tests/test_freecad_interop.py` (novo)
+- `CHECKLIST_INSPECAO_FREECAD.md` (novo)
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
 
 ### Sessão 166 - Preços granulares desmembrados + popup de edição na página `/prices`
 

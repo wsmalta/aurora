@@ -55,6 +55,16 @@ class DriverSpec(BaseModel):
 
     price_brl: Optional[float] = None               # Unit price in BRL (informational / costing)
 
+    # 3D model
+    step_model_path: Optional[str] = None           # Path to STEP/STL file in models/step_elements/
+    step_model_offset_mm: Optional[float] = None    # Legacy: X offset (mm), positive = inward
+    step_model_offset_x: Optional[float] = None     # X offset (mm), positive = inward from front face
+    step_model_offset_y: Optional[float] = None     # Y offset (mm), positive = to the right
+    step_model_offset_z: Optional[float] = None     # Z offset (mm), positive = upward
+    step_model_rotation_x: Optional[float] = None   # Rotation around X axis (degrees)
+    step_model_rotation_y: Optional[float] = None   # Rotation around Y axis (degrees)
+    step_model_rotation_z: Optional[float] = None   # Rotation around Z axis (degrees)
+
     def driver_key(self) -> str:
         """Return canonical key. Uses explicit 'key' field if set."""
         if self.key:

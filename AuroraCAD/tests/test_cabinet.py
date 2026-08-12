@@ -100,6 +100,7 @@ class TestSubwooferCabinet:
     def test_single_chamber_subwoofer(self):
         from models.subwoofer import SubwooferCabinet
         from config.master_spec import SubwooferSpec
+
         spec = SubwooferSpec(num_chambers=1)
         cab = SubwooferCabinet(spec=spec)
         assert not spec.has_divider
@@ -122,9 +123,8 @@ class TestCenterCabinet:
 
     def test_internal_volume(self, cab):
         expected = (
-            (cab.spec.internal_width * cab.spec.internal_height * cab.spec.internal_depth)
-            / 1_000_000
-        )
+            cab.spec.internal_width * cab.spec.internal_height * cab.spec.internal_depth
+        ) / 1_000_000
         assert cab.internal_volume_liters == pytest.approx(expected, abs=0.01)
 
     def test_3d_volume_positive(self, cab):
@@ -133,9 +133,7 @@ class TestCenterCabinet:
         assert cab.cad_volume_liters > 0
 
     def test_3d_volume_matches_formula(self, cab):
-        assert cab.cad_internal_volume_liters == pytest.approx(
-            cab.internal_volume_liters, abs=1.0
-        )
+        assert cab.cad_internal_volume_liters == pytest.approx(cab.internal_volume_liters, abs=1.0)
 
     def test_mass_reasonable(self, cab):
         mass = cab.estimate_weight_kg()
@@ -174,6 +172,7 @@ class TestValidation:
     def test_valid_satellite_spec(self):
         from config.master_spec import SatelliteSpec
         from core.validation import validate_spec
+
         spec = SatelliteSpec()
         errors = validate_spec(spec)
         errs = [e for e in errors if e.severity == "ERROR"]
@@ -182,6 +181,7 @@ class TestValidation:
     def test_oversized_driver_satellite_spec(self):
         from config.master_spec import SatelliteSpec
         from core.validation import validate_spec
+
         spec = SatelliteSpec(width=150, woofer_recess_diameter=200)
         errors = validate_spec(spec)
         errs = [e for e in errors if e.severity == "ERROR"]
@@ -197,6 +197,7 @@ class TestTerminalHole:
 
     def test_satellite_back_has_terminal_cutout(self):
         from models.satellite import SatelliteCabinet
+
         s = SatelliteCabinet().spec
         back = self._back_panel(SatelliteCabinet())
         assert len(back.cutouts) == 1
@@ -208,6 +209,7 @@ class TestTerminalHole:
 
     def test_subwoofer_dual_back_has_two_cutouts(self):
         from models.subwoofer import SubwooferCabinet
+
         cab = SubwooferCabinet()
         back = self._back_panel(cab)
         assert len(back.cutouts) == 2
@@ -220,6 +222,7 @@ class TestTerminalHole:
     def test_subwoofer_single_chamber_has_one_cutout(self):
         from models.subwoofer import SubwooferCabinet
         from config.master_spec import SubwooferSpec
+
         cab = SubwooferCabinet(spec=SubwooferSpec(num_chambers=1))
         back = self._back_panel(cab)
         assert len(back.cutouts) == 1
@@ -228,6 +231,7 @@ class TestTerminalHole:
     def test_custom_diameter_respected(self):
         from models.satellite import SatelliteCabinet
         from config.master_spec import SatelliteSpec
+
         spec = SatelliteSpec(terminal_hole_diameter=60.0)
         cab = SatelliteCabinet(spec=spec)
         back = self._back_panel(cab)
@@ -236,6 +240,7 @@ class TestTerminalHole:
 
     def test_center_back_has_terminal_cutout(self):
         from models.center import CenterCabinet
+
         cab = CenterCabinet()
         back = self._back_panel(cab)
         assert len(back.cutouts) == 1
@@ -243,6 +248,7 @@ class TestTerminalHole:
 
     def test_profile_builders_propagate_diameter(self):
         from config.profile import default_profile, build_satellite_spec, build_subwoofer_spec
+
         p = default_profile()
         p.advanced_engineering["satellite"]["terminal_hole_diameter"] = 55.5
         p.advanced_engineering["subwoofer"]["terminal_hole_diameter"] = 52.0
@@ -252,6 +258,7 @@ class TestTerminalHole:
     def test_ortho_rear_view_uses_diameter(self):
         from drawings.orthographic import generate_subwoofer_orthographic
         from config.master_spec import SubwooferSpec
+
         s = SubwooferSpec(terminal_hole_diameter=50.0)
         views = generate_subwoofer_orthographic(s)
         rear = views["rear"]
@@ -265,11 +272,13 @@ class TestTweeterCutout:
 
     def test_default_from_driver_db(self):
         from config.profile import default_profile, build_satellite_spec
+
         spec = build_satellite_spec(default_profile())
         assert spec.tweeter_cutout == pytest.approx(74.0)
 
     def test_advanced_value_overrides_driver_db(self):
         from config.profile import default_profile, build_satellite_spec
+
         p = default_profile()
         p.advanced_engineering["satellite"]["tweeter_cutout"] = 60.0
         spec = build_satellite_spec(p)
@@ -278,6 +287,7 @@ class TestTweeterCutout:
     def test_advanced_value_reflected_in_panel_cutout(self):
         from config.profile import default_profile, build_satellite_spec
         from models.satellite import SatelliteCabinet
+
         p = default_profile()
         p.advanced_engineering["satellite"]["tweeter_cutout"] = 60.0
         spec = build_satellite_spec(p)
@@ -288,6 +298,7 @@ class TestTweeterCutout:
 
     def test_empty_string_falls_back_to_default(self):
         from config.profile import default_profile, build_satellite_spec
+
         p = default_profile()
         p.advanced_engineering["satellite"]["tweeter_cutout"] = ""
         spec = build_satellite_spec(p)
@@ -295,6 +306,7 @@ class TestTweeterCutout:
 
     def test_center_and_atmos_override(self):
         from config.profile import default_profile, build_center_spec, build_atmos_spec
+
         p = default_profile()
         p.advanced_engineering["center"]["tweeter_cutout"] = 58.0
         p.advanced_engineering["atmos"]["tweeter_cutout"] = 50.0
@@ -307,10 +319,12 @@ class TestTweeterDriverApplied:
 
     def _tweeter_from_db(self, key: str):
         from acoustic.driver_db import load_all_specs
+
         return load_all_specs().get(key)
 
     def test_center_follows_tweeter_driver_db(self):
         from config.profile import default_profile, build_center_spec
+
         db = self._tweeter_from_db("CAT378")
         assert db is not None
         p = default_profile()
@@ -324,6 +338,7 @@ class TestTweeterDriverApplied:
 
     def test_atmos_follows_tweeter_driver_db(self):
         from config.profile import default_profile, build_atmos_spec
+
         db = self._tweeter_from_db("SB26ADC")
         assert db is not None
         p = default_profile()
@@ -335,6 +350,7 @@ class TestTweeterDriverApplied:
 
     def test_unknown_tweeter_falls_back_to_defaults(self):
         from config.profile import default_profile, build_center_spec, build_atmos_spec
+
         p = default_profile()
         p.tweeter_driver = "FAKE-TW"
         assert build_center_spec(p).tweeter_cutout == pytest.approx(74.0)
@@ -342,6 +358,7 @@ class TestTweeterDriverApplied:
 
     def test_advanced_cutout_still_overrides_center_atmos(self):
         from config.profile import default_profile, build_center_spec, build_atmos_spec
+
         p = default_profile()
         p.tweeter_driver = "CAT378"
         p.advanced_engineering["center"]["tweeter_cutout"] = 55.0
@@ -349,3 +366,17 @@ class TestTweeterDriverApplied:
         assert build_center_spec(p).tweeter_cutout == pytest.approx(55.0)
         assert build_atmos_spec(p).tweeter_cutout == pytest.approx(45.0)
 
+
+class TestCabinetElementsToggle:
+    def test_satellite_with_and_without_elements(self):
+        from core.cad import build_satellite_3d
+        from config.master_spec import SatelliteSpec
+
+        spec = SatelliteSpec()
+        solid_with = build_satellite_3d(spec, include_elements=True)
+        solid_without = build_satellite_3d(spec, include_elements=False)
+        assert solid_with is not None
+        assert solid_without is not None
+        vol_with = solid_with.val().Volume()
+        vol_without = solid_without.val().Volume()
+        assert vol_with > vol_without

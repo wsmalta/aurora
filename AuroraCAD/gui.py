@@ -93,6 +93,16 @@ def _get_title_prefix(cab_type: str) -> str:
 STATIC_DIR = Path(__file__).parent / "static"
 app.add_static_files("/threejs", STATIC_DIR / "threejs")
 
+# three.js precisa estar disponível em TODAS as páginas (o popup "Ajustar" em /elements
+# e os viewers STL da SAÍDA em /generate). Registrado no contexto compartilhado para
+# que seja carregado mesmo se o usuário abrir /elements sem passar por /generate antes.
+ui.add_head_html(
+    '<script src="/threejs/three.min.js"></script>'
+    '<script src="/threejs/STLLoader.js"></script>'
+    '<script src="/threejs/OrbitControls.js"></script>',
+    shared=True,
+)
+
 MANUAL_STATIC_REL = "MANUAL_AURORACAD.html"
 MANUAL_SOURCE = Path(__file__).resolve().parent.parent / MANUAL_STATIC_REL
 MANUAL_DIR = STATIC_DIR / "manual"
@@ -126,6 +136,90 @@ def _get_stl_file(filepath: str):
     if full_path.exists() and full_path.is_file():
         return FileResponse(full_path)
     return {"error": "Not found"}, 404
+
+
+@app.get("/api/preview_element/{driver_key}")
+def _preview_element(driver_key: str, ox: float = 0, oy: float = 0, oz: float = 0,
+                     rx: float = 0, ry: float = 0, rz: float = 0, mode: str = "auto"):
+    """Generate a lightweight STL preview of an element with given offset/rotation.
+
+    ``mode`` controls the source of the 3D geometry:
+      - "auto" (default): uses the real STEP/STL model when uploaded, otherwise the
+        generic parametric placeholder (``core.cad.build_generic_driver_3d``);
+      - "generic": always the parametric placeholder;
+      - "stl": the real uploaded model (falls back to generic if unavailable).
+
+    This guarantees the "Ajustar" dialog renders a preview for ANY element, and lets
+    the user compare the generic image with the project's real STL.
+    """
+    from core.cad import _load_step, _export_stl_coarse
+    from acoustic.driver_db import load_all_specs
+    specs = load_all_specs()
+    spec = specs.get(driver_key)
+    if not spec:
+        return {"error": "No model"}, 404
+    wp = None
+    if mode != "generic" and spec.step_model_path and (_STEP_ELEMENTS_DIR / spec.step_model_path).exists():
+        wp = _load_step(spec.step_model_path)
+    if wp is None:
+        from core.cad import build_generic_driver_3d
+        wp = build_generic_driver_3d(spec)
+    if wp is None:
+        return {"error": "Failed to load or build model"}, 500
+    try:
+        if rx: wp = wp.rotate((0, 0, 0), (1, 0, 0), rx)
+        if ry: wp = wp.rotate((0, 0, 0), (0, 1, 0), ry)
+        if rz: wp = wp.rotate((0, 0, 0), (0, 0, 1), rz)
+        wp = wp.translate((ox, oy, oz))
+    except Exception:
+        pass
+    preview_dir = Path(__file__).parent / "output" / "stl"
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    stl_path = preview_dir / f"_preview_{driver_key}.stl"
+    _export_stl_coarse(wp, str(stl_path), deflection=3.0)
+    from fastapi.responses import FileResponse
+    return FileResponse(str(stl_path))
+
+
+@app.post("/api/upload_model")
+async def _upload_model(request: Request):
+    from fastapi import UploadFile
+    form = await request.form()
+    driver_key = form.get("driver_key", "")
+    file: UploadFile | None = form.get("file")
+    if not file or not driver_key:
+        return {"status": "error", "msg": "Missing file or key"}
+    content = await file.read()
+    ext = Path(file.filename).suffix.lower().replace(".stp", ".step")
+    dest = _STEP_ELEMENTS_DIR / f"{driver_key}{ext}"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with open(dest, "wb") as f:
+        f.write(content)
+    if driver_key != "terminal":
+        from acoustic.driver_db import load_all_specs, load_spec, save_spec, DRIVERS_DIR
+        specs = load_all_specs()
+        spec = specs.get(driver_key)
+        if spec:
+            new_path = f"{driver_key}{ext}"
+            old_path = spec.step_model_path
+            spec.step_model_path = new_path
+            saved = save_spec(spec)
+            # Remove old STEP file if the path actually changed
+            if old_path and old_path != new_path:
+                old_file = _STEP_ELEMENTS_DIR / old_path
+                if old_file.exists():
+                    old_file.unlink()
+            # Remove stale JSON files with the same key (different filenames)
+            for jf in DRIVERS_DIR.glob("*.json"):
+                if jf.resolve() == saved.resolve():
+                    continue
+                try:
+                    other = load_spec(jf)
+                    if other.driver_key() == driver_key:
+                        jf.unlink()
+                except Exception:
+                    pass
+    return {"status": "ok", "filename": dest.name}
 
 
 @app.get("/api/output_file/{filepath:path}")
@@ -726,12 +820,6 @@ def home():
 def generate():
     _header("AuroraCAD — Gerar Documentos")
     ui.add_head_html(f"<script>{VIEWER_PAN_JS}</script>", shared=False)
-    ui.add_head_html(
-        '<script src="/threejs/three.min.js"></script>'
-        '<script src="/threejs/STLLoader.js"></script>'
-        '<script src="/threejs/OrbitControls.js"></script>',
-        shared=False,
-    )
 
     sections = [
         ("Principal", [
@@ -809,8 +897,75 @@ def generate():
                                                       icon="play_arrow").props(f"color={color} unelevated size=sm").classes("w-full")
 
                 with ui.tab_panel(t_saida):
-                    PREVIEWABLE = (".svg", ".png", ".stl", ".pdf", ".txt")
+                    PREVIEWABLE = (".svg", ".png", ".stl", ".pdf", ".txt", ".step", ".stp")
                     preview_card = [None]
+
+                    async def _browse_freecad_exe(input_field):
+                        def _pick():
+                            try:
+                                import tkinter as tk
+                                from tkinter import filedialog
+                                root = tk.Tk()
+                                root.withdraw()
+                                root.attributes("-topmost", True)
+                                p = filedialog.askopenfilename(
+                                    title="Selecione o executável do FreeCAD (freecad.exe ou FreeCADCmd.exe)",
+                                    filetypes=[("Executável", "*.exe"), ("Todos", "*.*")]
+                                )
+                                root.destroy()
+                                return p
+                            except Exception:
+                                return ""
+                        loop = asyncio.get_running_loop()
+                        path = await loop.run_in_executor(None, _pick)
+                        if path:
+                            input_field.set_value(path)
+
+                    fc_dialog = ui.dialog()
+                    fc_input = [None]
+                    target_file_for_fc = [None]
+
+                    with fc_dialog, ui.card().classes("q-pa-lg min-w-[480px]"):
+                        ui.label("FreeCAD não encontrado automaticamente").classes("text-base font-bold text-negative q-mb-xs")
+                        ui.label("Por favor, indique o caminho completo para o executável do FreeCAD (ex: D:\\...\\freecad.exe ou FreeCADCmd.exe):").classes("text-sm text-gray-700 dark:text-gray-100 q-mb-md")
+                        with ui.row().classes("w-full items-center gap-2 q-mb-md"):
+                            inp = ui.input("Caminho do .exe").classes("flex-1")
+                            fc_input[0] = inp
+                            ui.button("Procurar...", icon="folder_open", on_click=lambda: asyncio.create_task(_browse_freecad_exe(inp))).props("outline size=sm")
+                        with ui.row().classes("w-full justify-end gap-2"):
+                            ui.button("Cancelar", on_click=fc_dialog.close).props("outline color=grey")
+                            def _save_and_launch():
+                                val = fc_input[0].value.strip()
+                                if not val or not Path(val).exists():
+                                    ui.notify("Caminho inválido ou arquivo não encontrado.", type="negative")
+                                    return
+                                from exporters.freecad_check import save_freecad_cmd
+                                save_freecad_cmd(val)
+                                ui.notify("Caminho do FreeCAD salvo com sucesso!", type="positive")
+                                fc_dialog.close()
+                                f_path = target_file_for_fc[0]
+                                if f_path and f_path.exists():
+                                    try:
+                                        subprocess.Popen([val, str(f_path.resolve())])
+                                        ui.notify(f"Abrindo no FreeCAD: {f_path.name}", type="positive")
+                                    except Exception as e:
+                                        ui.notify(f"Erro ao abrir FreeCAD: {e}", type="negative")
+                            ui.button("Salvar e Abrir", on_click=_save_and_launch).props("color=primary unelevated")
+
+                    def open_in_freecad(filepath):
+                        from exporters.freecad_check import find_freecad_app
+                        exe = find_freecad_app()
+                        if exe and Path(exe).exists():
+                            try:
+                                subprocess.Popen([exe, str(filepath.resolve())])
+                                ui.notify(f"Abrindo no FreeCAD: {filepath.name}", type="positive")
+                            except Exception as e:
+                                ui.notify(f"Erro ao abrir FreeCAD: {e}", type="negative")
+                        else:
+                            target_file_for_fc[0] = filepath
+                            if fc_input[0] is not None:
+                                fc_input[0].set_value("")
+                            fc_dialog.open()
 
                     panel_state = {"folders": True, "files": True}
                     panel_btns: dict[str, ui.button] = {}
@@ -900,6 +1055,16 @@ def generate():
                                         ui.button("Abrir em Janela Exclusiva", icon="open_in_new",
                                                   on_click=lambda r=rel_path: ui.run_javascript(f"window.open('/api/output_file/{r}', '_blank');"))\
                                             .props("color=primary unelevated size=md")
+                            elif filepath.suffix in (".step", ".stp"):
+                                rel_path = str(filepath.relative_to(OUTPUT_DIR)).replace("\\", "/")
+                                with ui.element('div').classes("w-full h-full flex flex-col items-center justify-center gap-4 p-8").style("min-height: 450px; height: 100%; background: #f8fafc; border-radius: 8px;"):
+                                    ui.icon("view_in_ar", size="64px").classes("text-deep-purple-500")
+                                    ui.label(filepath.name).classes("text-lg font-bold text-gray-800")
+                                    ui.label("Modelo STEP — abra no FreeCAD para visualização completa.").classes("text-sm text-gray-500")
+                                    with ui.row().classes("gap-3 q-mt-md"):
+                                        ui.button("Download", icon="download",
+                                                  on_click=lambda r=rel_path: ui.run_javascript(f"window.open('/api/output_file/{r}', '_blank');"))\
+                                            .props("color=primary unelevated size=md")
                             elif filepath.suffix == ".stl":
                                 rel_path = str(filepath.relative_to(OUTPUT_DIR)).replace("\\", "/")
                                 _stl_viewer_seq[0] += 1
@@ -910,19 +1075,31 @@ def generate():
                                             ui.label("Modelo 3D").classes("text-md font-bold text-gray-700")
                                             ui.select({
                                                 "black": "Preto acetinado",
-                                                "mdf": "MDF (textura)",
+                                                "mdf": "Madeira / MDF Premium",
                                                 "blue": "Azul",
                                                 "gray": "Cinza",
-                                                "wireframe": "Wireframe",
-                                            }, value="black",
-                                               on_change=lambda e: ui.run_javascript(f"setStlMaterial_{cid}('{e.value}')"))\
+                                            }, value="mdf",
+                                                on_change=lambda e: ui.run_javascript(f"setStlMaterial_{cid}('{e.value}')"))\
                                                 .props("dense outlined options-dense").classes("w-[190px]").tooltip("Material/textura do modelo")
-                                        ui.button("Baixar Arquivo STL", icon="download",
-                                                  on_click=lambda r=rel_path: ui.run_javascript(f"window.open('/api/output_file/{r}', '_blank');"))\
-                                            .props("unelevated size=sm color=primary").tooltip("Baixar arquivo 3D STL")
+                                        base_stem = filepath.stem.replace("_mdf", "").replace("_elements", "")
+                                        elements_rel = str((filepath.parent / f"{base_stem}_elements.stl").relative_to(OUTPUT_DIR)).replace("\\", "/") if (filepath.parent / f"{base_stem}_elements.stl").exists() else ""
+                                        is_elements_only = "_elements" in filepath.stem
+                                        has_elements = bool(elements_rel) and not is_elements_only
+                                        if has_elements:
+                                            ui.separator().props("vertical").classes("q-mx-sm")
+                                            ui.label("Elementos:").classes("text-xs text-gray-600")
+                                            ui.switch(value=True, on_change=lambda e: ui.run_javascript(f"setElementsVisible_{cid}({str(e.value).lower()})"))\
+                                                .props("dense size=sm").tooltip("Mostrar/ocultar drivers e bornes")
+                                        with ui.row().classes("items-center gap-2"):
+                                            ui.button("Baixar Arquivo STL", icon="download",
+                                                      on_click=lambda r=rel_path: ui.run_javascript(f"window.open('/api/output_file/{r}', '_blank');"))\
+                                                .props("unelevated size=sm color=primary").tooltip("Baixar arquivo 3D STL")
+                                            ui.button("Abrir no FreeCAD", icon="open_in_new",
+                                                      on_click=lambda p=filepath: open_in_freecad(p))\
+                                                .props("unelevated size=sm color=deep-purple").tooltip("Abrir modelo no FreeCAD")
                                     with ui.column().classes("w-full flex-1 items-stretch").style("min-height: 400px; background: #ffffff; border-radius: 8px; position: relative;") as stl_3d_box:
                                         ui.html(f'<div id="{cid}" style="width:100%;height:100%;min-height:400px;position:relative"></div>')
-                                ui.run_javascript(_stl_viewer_js(cid, rel_path))
+                                ui.run_javascript(_stl_viewer_js(cid, rel_path, elements_rel, is_elements_only))
                             elif filepath.suffix == ".txt":
                                 try:
                                     txt_content = filepath.read_text(encoding="utf-8")
@@ -4986,16 +5163,27 @@ document.addEventListener('wheel', function(ev) {
 _stl_viewer_seq = [0]
 
 
-def _stl_viewer_js(cid: str, rel_path: str) -> str:
-    """Builds the three.js viewer script for a single STL container.
+def _stl_viewer_js(cid: str, rel_path: str, elements_rel: str = "", is_elements_only: bool = False) -> str:
+    """Builds the three.js viewer script for STL containers.
+
+    Supports a companion elements STL (e.g. SAT_satelite_elements.stl)
+    loaded with a dark metallic material distinct from the cabinet's MDF texture.
+
+    When is_elements_only=True, the loaded file is itself an elements STL
+    and gets a dark gray material instead of the MDF wood texture.
 
     NiceGUI rejects <script> inside ui.html(), so the logic runs via
     ui.run_javascript() against a unique container id.
     """
+    has_elements = bool(elements_rel)
+    initial_mat = "'gray'" if is_elements_only else "'mdf'"
     return f"""(function() {{
   const CONTAINER_ID = '{cid}';
   const STL_URL = '/api/stl_file/{rel_path}';
+  const ELEMENTS_URL = '{'/api/stl_file/' + elements_rel if has_elements else ''}';
   const PREVIEW_URL = '/api/stl_preview/{rel_path}?v={_STL_RENDER_VERSION}';
+  const INITIAL_MAT = {initial_mat};
+  const IS_ELEMENTS_ONLY = {str(is_elements_only).lower()};
   function showFallback(container, why) {{
     container.innerHTML = '<div style="position:relative;width:100%;height:100%">'
       + '<img src="' + PREVIEW_URL + '&t=' + Date.now() + '" alt="Prévia 3D renderizada no servidor" '
@@ -5020,17 +5208,18 @@ def _stl_viewer_js(cid: str, rel_path: str) -> str:
       canvas.width = 512; canvas.height = 512;
       const ctx = canvas.getContext('2d');
       if (!ctx) return null;
-      ctx.fillStyle = '#b28a50';
+      // Rich walnut / acoustic teak veneer base tone
+      ctx.fillStyle = '#8a5830';
       ctx.fillRect(0, 0, 512, 512);
-      for (let i = 0; i < 90; i++) {{
+      for (let i = 0; i < 110; i++) {{
         const y = Math.random() * 512;
-        ctx.strokeStyle = 'rgba(' + (70 + Math.floor(Math.random() * 60)) + ','
-          + (45 + Math.floor(Math.random() * 40)) + ',20,'
-          + (0.08 + Math.random() * 0.25) + ')';
-        ctx.lineWidth = 0.8 + Math.random() * 2.6;
+        ctx.strokeStyle = 'rgba(' + (50 + Math.floor(Math.random() * 50)) + ','
+          + (30 + Math.floor(Math.random() * 30)) + ',15,'
+          + (0.12 + Math.random() * 0.3) + ')';
+        ctx.lineWidth = 1.0 + Math.random() * 3.0;
         ctx.beginPath();
         ctx.moveTo(0, y);
-        ctx.bezierCurveTo(128, y + Math.random() * 10 - 5, 384, y + Math.random() * 10 - 5, 512, y);
+        ctx.bezierCurveTo(128, y + Math.random() * 14 - 7, 384, y + Math.random() * 14 - 7, 512, y);
         ctx.stroke();
       }}
       const tex = new THREE.CanvasTexture(canvas);
@@ -5080,8 +5269,13 @@ def _stl_viewer_js(cid: str, rel_path: str) -> str:
     let camera;
     let mat = null;
     let geometryRef = null;
+    let edgeLinesRef = null;
     let frameOk = false;
     let stopped = false;
+    let meshRef = null;
+    let elemMeshRef = null;
+    let companionAdded = false;
+    let firstFrameChecked = false;
     try {{
       renderer = new THREE.WebGLRenderer({{ antialias: true, preserveDrawingBuffer: true }});
     }} catch (err) {{
@@ -5150,8 +5344,9 @@ def _stl_viewer_js(cid: str, rel_path: str) -> str:
           mat.color.setHex(0x64748b);
           mat.roughness = 0.5;
           mat.metalness = 0.2;
-        }} else if (type === 'wireframe') {{
-          mat.wireframe = true;
+        }}
+        if (edgeLinesRef) {{
+          edgeLinesRef.visible = true;
         }}
         mat.needsUpdate = true;
       }} catch (e) {{
@@ -5166,46 +5361,112 @@ def _stl_viewer_js(cid: str, rel_path: str) -> str:
     window.setStlMaterial_{cid} = applyMaterial;
 
     const loader = new THREE.STLLoader();
-    loader.load(STL_URL,
-      function (geometry) {{
-        try {{
-          geometry.rotateX(-Math.PI / 2);
-          geometry.computeBoundingBox();
-          const box = geometry.boundingBox;
-          const size = new THREE.Vector3();
-          box.getSize(size);
-          const center = new THREE.Vector3();
-          box.getCenter(center);
-          geometry.translate(-center.x, -center.y, -center.z);
-          geometryRef = geometry;
-          mat = new THREE.MeshStandardMaterial({{ color: 0x1e293b, roughness: 0.3, metalness: 0.3 }});
-          scene.add(new THREE.Mesh(geometry, mat));
-          applyMaterial('black');
-          console.log('[stl-viewer] modelo carregado:', geometry.attributes.position.count, 'verts');
-          const radius = size.length() / 2;
-          const dist = (radius * 2.4) / Math.tan((Math.PI / 180) * 22.5);
-          camera.position.set(dist * 0.6, dist * 0.8, dist * 0.7);
-          camera.near = Math.max(radius / 100, 0.1);
-          camera.far = dist * 20;
-          camera.updateProjectionMatrix();
-          controls.target.set(0, 0, 0);
-          controls.update();
-          setTimeout(function () {{
-            if (!frameOk) {{
-              stopped = true;
-              showFallback(container, 'WebGL não produziu quadro (GPU intermitente).');
-            }}
-          }}, 1500);
-        }} catch (e) {{
-          container.innerHTML = '<div style="color:#ef5350;padding:20px;font-family:sans-serif;font-size:14px">Erro ao processar STL: ' + e.message + '</div>';
-        }}
-      }},
-      undefined,
-      function (err) {{
-        const msg = (err && err.message) ? err.message : ('HTTP ' + ((err && err.status) || '?'));
-        container.innerHTML = '<div style="color:#ef5350;padding:20px;font-family:sans-serif;font-size:14px">Erro ao carregar STL: ' + msg + '</div>';
+
+    function loadModel(url) {{
+      if (meshRef) {{
+        scene.remove(meshRef);
+        try {{ meshRef.geometry.dispose(); }} catch (ee) {{}}
+        meshRef = null;
       }}
-    );
+      loader.load(url,
+        function (geometry) {{
+          try {{
+            geometry.rotateX(-Math.PI / 2);
+            geometry.computeBoundingBox();
+            const box = geometry.boundingBox;
+            const size = new THREE.Vector3();
+            box.getSize(size);
+            const center = new THREE.Vector3();
+            box.getCenter(center);
+            geometry.translate(-center.x, -center.y, -center.z);
+            geometryRef = geometry;
+            mat = new THREE.MeshStandardMaterial({{ color: 0x1e293b, roughness: 0.3, metalness: 0.3 }});
+            const mesh = new THREE.Mesh(geometry, mat);
+            const edges = new THREE.EdgesGeometry(geometry, 15);
+            const edgeMat = new THREE.LineBasicMaterial({{ color: 0x0f172a, linewidth: 1 }});
+            const edgeLines = new THREE.LineSegments(edges, edgeMat);
+            edgeLinesRef = edgeLines;
+            mesh.add(edgeLines);
+            scene.add(mesh);
+            meshRef = mesh;
+            applyMaterial(INITIAL_MAT);
+            console.log('[stl-viewer] modelo carregado:', geometry.attributes.position.count, 'verts');
+
+            // Load companion elements STL (drivers, terminals) once, with a dark metallic material
+            if (ELEMENTS_URL && !IS_ELEMENTS_ONLY && !companionAdded) {{
+              companionAdded = true;
+              const elemLoader = new THREE.STLLoader();
+              elemLoader.load(ELEMENTS_URL,
+                function (elemGeom) {{
+                  try {{
+                    elemGeom.rotateX(-Math.PI / 2);
+                    elemGeom.computeBoundingBox();
+                    const eb = elemGeom.boundingBox;
+                    const eSize = new THREE.Vector3();
+                    eb.getSize(eSize);
+                    const eCenter = new THREE.Vector3();
+                    eb.getCenter(eCenter);
+                    elemGeom.translate(-eCenter.x, -eCenter.y, -eCenter.z);
+                    const elemMat = new THREE.MeshStandardMaterial({{
+                      color: 0x1a1a1a, roughness: 0.25, metalness: 0.6,
+                    }});
+                    elemMeshRef = new THREE.Mesh(elemGeom, elemMat);
+                    const elemEdges = new THREE.EdgesGeometry(elemGeom, 15);
+                    const elemEdgeMat = new THREE.LineBasicMaterial({{ color: 0x2a2a2a, linewidth: 1 }});
+                    elemMeshRef.add(new THREE.LineSegments(elemEdges, elemEdgeMat));
+                    scene.add(elemMeshRef);
+                    console.log('[stl-viewer] elementos carregados:', elemGeom.attributes.position.count, 'verts');
+                  }} catch (ee) {{
+                    console.log('[stl-viewer] erro ao processar elementos:', ee.message);
+                  }}
+                }},
+                undefined,
+                function (err) {{
+                  console.log('[stl-viewer] erro ao carregar elementos:', (err && err.message) || err);
+                }}
+              );
+            }}
+
+            const radius = size.length() / 2;
+            const dist = (radius * 2.4) / Math.tan((Math.PI / 180) * 22.5);
+            camera.position.set(dist * 0.6, dist * 0.8, dist * 0.7);
+            camera.near = Math.max(radius / 100, 0.1);
+            camera.far = dist * 20;
+            camera.updateProjectionMatrix();
+            controls.target.set(0, 0, 0);
+            controls.update();
+            if (!firstFrameChecked) {{
+              firstFrameChecked = true;
+              setTimeout(function () {{
+                if (!frameOk) {{
+                  stopped = true;
+                  showFallback(container, 'WebGL não produziu quadro (GPU intermitente).');
+                }}
+              }}, 1500);
+            }}
+          }} catch (e) {{
+            container.innerHTML = '<div style="color:#ef5350;padding:20px;font-family:sans-serif;font-size:14px">Erro ao processar STL: ' + e.message + '</div>';
+          }}
+        }},
+        undefined,
+        function (err) {{
+          const msg = (err && err.message) ? err.message : ('HTTP ' + ((err && err.status) || '?'));
+          container.innerHTML = '<div style="color:#ef5350;padding:20px;font-family:sans-serif;font-size:14px">Erro ao carregar STL: ' + msg + '</div>';
+        }}
+      );
+    }}
+
+    window.setElementsVisible_{cid} = function(visible) {{
+      if (elemMeshRef) elemMeshRef.visible = visible;
+    }};
+
+    loadModel(STL_URL);
+
+    // Live reload for the "Ajustar" dialog (offset / rotation sliders and source mode).
+    // Each call swaps the main model, keeping it lightweight (one mesh at a time).
+    window.setStlUrl_{cid} = function(url) {{
+      loadModel(url);
+    }};
 
     function animate() {{
       if (stopped) return;
@@ -5274,6 +5535,7 @@ def _sidebar(dark_toggle=None):
             ("/dossier", "description", "Relatório"),
             ("/drivers", "speaker", "Drivers"),
             ("/prices", "payments", "Preços"),
+            ("/elements", "view_in_ar", "Modelos 3D"),
             (f"/manual/{MANUAL_STATIC_REL}", "menu_book", "Manual"),
         ]:
             def nav(h=href):
@@ -5356,14 +5618,21 @@ def drivers_page():
                             if spec.impedance:
                                 parts.append(f"{spec.impedance:.0f}\u03a9")
                             ui.label(" | ".join(parts)).classes("text-xs text-gray-400")
-                        with ui.row().classes("gap-1"):
+                        with ui.row().classes("gap-1 items-center"):
                             ui.label(f"Fs={spec.fs:.1f}Hz  Qts={spec.qts:.2f}  Vas={spec.vas:.1f}L  Sd={spec.sd_cm2:.1f}cm\u00b2").classes("text-xs text-gray-400 q-mr-md")
                             if spec.price_brl:
                                 ui.label(f"R$ {spec.price_brl:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")).classes("text-xs font-bold text-green-700 q-mr-md")
-                            ui.button("Editar", on_click=lambda k=key: _navigate(f"/driver_edit/{k}"),
-                                      icon="edit").props("flat dense round size=sm")
-                            ui.button("", on_click=lambda k=key: _confirm_driver_delete(k),
-                                      icon="delete").props("flat dense round size=sm color=negative")
+                            mdl_path = spec.step_model_path or ""
+                            if mdl_path and (_STEP_ELEMENTS_DIR / mdl_path).exists():
+                                ui.icon("check_circle", size="14px").classes("text-green-600")
+                                ui.label("3D").classes("text-xs text-green-600")
+                            else:
+                                ui.label("s/ 3D").classes("text-xs text-gray-400")
+                            _plus_upload(key)
+                            ui.button(on_click=lambda k=key: _navigate(f"/driver_edit/{k}"),
+                                      icon="edit").props("flat dense round size=sm").tooltip("Editar driver")
+                            ui.button(on_click=lambda k=key: _confirm_driver_delete(k),
+                                      icon="delete").props("flat dense round size=sm color=negative").tooltip("Excluir")
 
 
 @ui.page("/driver_new")
@@ -5615,6 +5884,284 @@ def prices_page():
                         with ui.row().classes("items-center gap-3"):
                             ui.label(f"R$ {spec.price_brl:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")).classes("text-sm font-bold")
                             ui.button(on_click=lambda k=key, s=spec: _open_edit_dialog(k, s), icon="edit").props("flat dense size=sm color=primary").tooltip("Editar preço")
+
+
+# ── Elementos 3D (STEP/STL) ─────────────────────────────────────────────────────
+
+_STEP_ELEMENTS_DIR = Path(__file__).parent / "models" / "step_elements"
+
+
+@ui.page("/elements")
+def elements_page():
+    _header("AuroraCAD — Modelos 3D dos Elementos")
+    with ui.row().classes("w-full items-stretch"):
+        _sidebar()
+        with ui.column().classes("flex-1 p-6 gap-4"):
+            with ui.row().classes("w-full items-center justify-between"):
+                ui.label("Modelos 3D de Drivers e Componentes").classes("text-xl font-bold")
+                ui.label("Adicione modelos STEP/STL reais para substituir as geometrias paramétricas.").classes("text-sm text-gray-400")
+
+            specs = load_all_specs()
+
+            for key in sorted(specs):
+                spec = specs[key]
+                current_path = spec.step_model_path or ""
+                full_path = _STEP_ELEMENTS_DIR / current_path if current_path else None
+                has_model = full_path is not None and full_path.exists()
+
+                with ui.card().props("flat bordered").classes("w-full"):
+                    with ui.row().classes("items-center justify-between w-full"):
+                        with ui.column().classes("gap-0 flex-1"):
+                            label = f"{spec.manufacturer} {spec.model}" if spec.manufacturer else key
+                            ui.label(label).classes("text-sm font-bold text-primary")
+                            ui.label(key).classes("text-xs text-gray-400")
+                        with ui.row().classes("items-center gap-2"):
+                            if has_model:
+                                ui.label("Carregado").classes("text-xs text-green-600")
+                                ui.label(current_path).classes("text-xs text-gray-600")
+                                ui.button(on_click=lambda k=key: _remove_element_model(k), icon="delete")\
+                                    .props("flat dense round size=sm color=negative").tooltip("Remover")
+                            else:
+                                ui.label("Nenhum modelo").classes("text-xs text-gray-400")
+                                ui.label("(placeholder genérico)").classes("text-xs text-gray-400")
+                            ui.button(icon="tune", on_click=lambda k=key: _adjust_element_model(k))\
+                                .props("flat dense round size=sm color=primary").tooltip("Ajustar posicao/rotacao")
+                            _plus_upload(key)
+
+            with ui.card().props("flat bordered").classes("w-full q-mt-sm"):
+                with ui.row().classes("items-center justify-between w-full"):
+                    with ui.column().classes("gap-0 flex-1"):
+                        ui.label("Terminal (Borne)").classes("text-sm font-bold text-primary")
+                        ui.label("terminal.step — modelo padrao para o borne traseiro").classes("text-xs text-gray-400")
+                    with ui.row().classes("items-center gap-2"):
+                        term_path = _STEP_ELEMENTS_DIR / "terminal.step"
+                        if term_path.exists():
+                            ui.label("Carregado").classes("text-xs text-green-600")
+                            ui.label("terminal.step").classes("text-xs text-gray-600")
+                        else:
+                            ui.label("Nenhum modelo").classes("text-xs text-gray-400")
+                        _plus_upload("terminal")
+
+            with ui.card().props("flat bordered").classes("w-full q-mt-sm"):
+                ui.label("Onde encontrar modelos 3D").classes("text-sm font-bold q-mb-sm")
+                ui.html(
+                    '<div class="text-xs text-gray-500">'
+                    '<ul class="q-ml-md">'
+                    '<li><a href="https://grabcad.com" target="_blank" class="text-primary">GrabCAD</a> — maior biblioteca de modelos CAD gratuitos</li>'
+                    '<li><a href="https://www.daytonaudio.com" target="_blank" class="text-primary">Dayton Audio</a> — alguns modelos disponiveis</li>'
+                    '<li><a href="https://www.bombertech.com.br" target="_blank" class="text-primary">Bomber Tech</a> — fabricante nacional</li>'
+                    '</ul>'
+                    '<p class="q-mt-sm"><b>Convencao:</b> origem no centro da face de montagem, eixo do driver ao longo de X.</p>'
+                    '</div>'
+                )
+
+
+_plus_seq = [0]
+
+
+def _plus_upload(driver_key: str):
+    """Upload icon (just the +, no border/rectangle). Native file picker via JS."""
+    seq = _plus_seq[0]
+    _plus_seq[0] += 1
+    uid = f"fu_{seq}"
+    ui.button(icon="add", on_click=lambda: ui.run_javascript(
+        f"var i=document.createElement('input');i.type='file';"
+        f"i.style='display:none';document.body.appendChild(i);"
+        f"i.onchange=function(){{if(!this.files.length)return;"
+        f"document.body.removeChild(i);"
+        f"var fd=new FormData();fd.append('file',this.files[0]);"
+        f"fd.append('driver_key','{driver_key}');"
+        f"fetch('/api/upload_model',{{method:'POST',body:fd}})"
+        f".then(function(r){{return r.json();}})"
+        f".then(function(d){{if(d.status==='ok')window.location.href='/elements';else alert('Erro: '+JSON.stringify(d));}})"
+        f".catch(function(e){{alert('Falha: '+e.message);}});"
+        f"}};i.click();"
+    )).props("flat dense round size=sm color=primary").classes("q-pa-none q-ma-none").tooltip("Upload STEP/STL")
+
+
+def _upload_element_model(e, driver_key: str):
+    """Handle STEP/STL upload for a driver."""
+    _STEP_ELEMENTS_DIR.mkdir(parents=True, exist_ok=True)
+    ext = Path(e.name).suffix.lower()
+    dest = _STEP_ELEMENTS_DIR / f"{driver_key}{ext}"
+    try:
+        with open(dest, "wb") as f:
+            f.write(e.content.read())
+        from acoustic.driver_db import load_spec, save_spec
+        spec = load_spec(next(Path(__file__).parent.parent.glob(f"drivers/{driver_key}.json")))
+        spec.step_model_path = f"{driver_key}{ext}"
+        save_spec(spec)
+        ui.notify(f"Modelo 3D salvo: {dest.name}", type="positive")
+        _navigate("/elements")
+    except Exception as ex:
+        ui.notify(f"Erro ao salvar modelo: {ex}", type="negative")
+
+
+def _upload_terminal_model(e):
+    """Handle STEP/STL upload for the terminal."""
+    _STEP_ELEMENTS_DIR.mkdir(parents=True, exist_ok=True)
+    ext = Path(e.name).suffix.lower()
+    dest = _STEP_ELEMENTS_DIR / f"terminal{ext}"
+    try:
+        with open(dest, "wb") as f:
+            f.write(e.content.read())
+        ui.notify(f"Modelo do terminal salvo: {dest.name}", type="positive")
+        _navigate("/elements")
+    except Exception as ex:
+        ui.notify(f"Erro ao salvar modelo: {ex}", type="negative")
+
+
+def _remove_element_model(driver_key: str):
+    """Remove the associated 3D model for a driver."""
+    from acoustic.driver_db import load_all_specs, save_spec
+    specs = load_all_specs()
+    spec = specs.get(driver_key)
+    if spec is None or not spec.step_model_path:
+        ui.notify("Nenhum modelo associado", type="warning")
+        return
+    model_path = _STEP_ELEMENTS_DIR / spec.step_model_path
+    try:
+        if model_path.exists():
+            model_path.unlink()
+        spec.step_model_path = None
+        save_spec(spec)
+        ui.notify("Modelo removido", type="positive")
+        _navigate("/elements")
+    except Exception as ex:
+        ui.notify(f"Erro ao remover: {ex}", type="negative")
+
+
+def _adjust_element_model(driver_key: str):
+    """Open dialog to adjust position/rotation with a live 3D preview.
+
+    Works for ANY element. Without a real STEP/STL the server renders the generic
+    parametric placeholder (``/api/preview_element`` mode="auto"); with a real model
+    the user can toggle the preview source between the generic image and the
+    project's real STL ("STL do projeto").
+    """
+    from acoustic.driver_db import load_all_specs, save_spec
+    specs = load_all_specs()
+    spec = specs.get(driver_key)
+    if spec is None:
+        ui.notify("Driver nao encontrado", type="warning")
+        return
+
+    has_stl = bool(spec.step_model_path) and (_STEP_ELEMENTS_DIR / spec.step_model_path).exists()
+    preview_cid = f"prev_{driver_key.replace('-', '_').replace('.', '_')}"
+    preview_timer = [None]
+
+    def _read_vals():
+        return (sx.value, sy.value, sz.value, rx.value, ry.value, rz.value, source_sel.value)
+
+    def _preview_url(cache_bust: bool = False):
+        ox_v, oy_v, oz_v, rx_v, ry_v, rz_v, src = _read_vals()
+        url = (f"/api/preview_element/{driver_key}"
+               f"?ox={ox_v}&oy={oy_v}&oz={oz_v}&rx={rx_v}&ry={ry_v}&rz={rz_v}"
+               f"&mode={src}")
+        if cache_bust:
+            url += f"&v={int(time.time() * 1000)}"
+        return url
+
+    def _initial_preview():
+        # Injecta o viewer three.js UMA vez; as atualizações seguem via setStlUrl.
+        ui.run_javascript(_stl_viewer_js(preview_cid, f"../{_preview_url()}", "", False))
+
+    def _refresh_preview():
+        ui.run_javascript(
+            f"if (window.setStlUrl_{preview_cid}) "
+            f"window.setStlUrl_{preview_cid}('{_preview_url(cache_bust=True)}');"
+        )
+
+    def _schedule_preview():
+        if preview_timer[0] is not None:
+            try: preview_timer[0].deactivate()
+            except RuntimeError: pass
+        preview_timer[0] = ui.timer(0.3, _refresh_preview, once=True, active=True)
+
+    with ui.dialog() as d, ui.card().props("flat bordered").classes("p-0 w-[860px] max-w-[94vw]"):
+        with ui.column().classes("w-full gap-0"):
+            with ui.row().classes("items-center justify-between w-full q-px-md q-pt-md q-pb-sm"):
+                ui.label(f"Ajustar: {spec.manufacturer} {spec.model}").classes("text-base font-bold text-primary")
+                ui.button(on_click=d.close, icon="close").props("flat dense round size=sm")
+
+            with ui.element("div").classes("w-full bg-gray-50").style("height:300px;position:relative;overflow:hidden"):
+                ui.html(f'<div id="{preview_cid}" style="width:100%;height:100%"></div>')
+
+            with ui.column().classes("w-full gap-3 q-pa-md"):
+                with ui.row().classes("w-full items-center gap-3"):
+                    ui.label("Fonte do modelo 3D").classes("text-xs font-bold text-gray-600")
+                    source_opts = {"generic": "Imagem genérica"}
+                    if has_stl:
+                        source_opts["stl"] = "STL do projeto"
+                    source_sel = ui.toggle(source_opts, value="stl" if has_stl else "generic",
+                                           on_change=_schedule_preview).props("dense")
+                    if not has_stl:
+                        ui.label("Nenhum STEP/STL carregado — usando o placeholder paramétrico.")\
+                            .classes("text-xs text-gray-400 italic")
+
+                with ui.row().classes("w-full gap-6"):
+                    # Offset sliders
+                    with ui.column().classes("flex-1 gap-2"):
+                        ui.label("Offset (mm)").classes("text-xs font-bold text-gray-600")
+                        for label, attr, default, min_v, max_v, step in [
+                            ("X", "step_model_offset_x", spec.step_model_offset_x or spec.step_model_offset_mm or 0, -100, 100, 1),
+                            ("Y", "step_model_offset_y", spec.step_model_offset_y or 0, -100, 100, 1),
+                            ("Z", "step_model_offset_z", spec.step_model_offset_z or 0, -100, 100, 1),
+                        ]:
+                            with ui.row().classes("items-center gap-2 w-full"):
+                                ui.label(label).classes("text-xs text-gray-500 w-[12px]")
+                                val = getattr(spec, attr) or 0
+                                s = ui.slider(min=min_v, max=max_v, step=step, value=val)\
+                                    .props("dense label-always").classes("flex-1").on("change", _schedule_preview)
+                                ui.label().bind_text_from(s, 'value', lambda v: f"{v:.0f}").classes("text-xs font-mono w-[40px]")
+                            if label == "X":
+                                sx = s
+                            elif label == "Y":
+                                sy = s
+                            else:
+                                sz = s
+
+                    # Rotation sliders
+                    with ui.column().classes("flex-1 gap-2"):
+                        ui.label("Rotacao (graus)").classes("text-xs font-bold text-gray-600")
+                        for label, attr, default, min_v, max_v, step in [
+                            ("X", "step_model_rotation_x", spec.step_model_rotation_x or 0, -180, 180, 5),
+                            ("Y", "step_model_rotation_y", spec.step_model_rotation_y or 0, -180, 180, 5),
+                            ("Z", "step_model_rotation_z", spec.step_model_rotation_z or 0, -180, 180, 5),
+                        ]:
+                            with ui.row().classes("items-center gap-2 w-full"):
+                                ui.label(label).classes("text-xs text-gray-500 w-[12px]")
+                                val = getattr(spec, attr) or 0
+                                s = ui.slider(min=min_v, max=max_v, step=step, value=val)\
+                                    .props("dense label-always").classes("flex-1").on("change", _schedule_preview)
+                                ui.label().bind_text_from(s, 'value', lambda v: f"{v:.0f}").classes("text-xs font-mono w-[40px]")
+                            if label == "X":
+                                rx = s
+                            elif label == "Y":
+                                ry = s
+                            else:
+                                rz = s
+
+                def _save():
+                    try:
+                        spec.step_model_offset_x = sx.value if sx.value else None
+                        spec.step_model_offset_y = sy.value if sy.value else None
+                        spec.step_model_offset_z = sz.value if sz.value else None
+                        spec.step_model_rotation_x = rx.value if rx.value else None
+                        spec.step_model_rotation_y = ry.value if ry.value else None
+                        spec.step_model_rotation_z = rz.value if rz.value else None
+                        save_spec(spec)
+                        ui.notify("Ajustes salvos! Regere os STLs.", type="positive")
+                        d.close()
+                    except Exception as ex:
+                        ui.notify(f"Erro: {ex}", type="negative")
+
+                with ui.row().classes("gap-2 justify-end w-full q-mt-sm"):
+                    ui.button("Cancelar", on_click=d.close).props("flat")
+                    ui.button("Salvar", on_click=_save, icon="save").props("color=positive")
+
+        d.on('open', lambda: ui.timer(0.5, _initial_preview, once=True))
+    d.open()
 
 
 # ── Dialogs ───────────────────────────────────────────────────────────────────

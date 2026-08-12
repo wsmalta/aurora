@@ -693,8 +693,8 @@ def generate_topology_docs():
     log.info("[TOPO] Documentos gerados em: %s", OUTPUT / "topology")
 
 
-def export_step_models():
-    from core.cad import export_step
+def export_step_models(include_elements: bool = True):
+    from core.cad import export_step, export_step_elements, export_step_combined
     from models.satellite import SatelliteCabinet
     from models.subwoofer import SubwooferCabinet
     from config.profile import build_satellite_spec, build_subwoofer_spec
@@ -702,21 +702,36 @@ def export_step_models():
     p = get_profile()
     base = OUTPUT / "step"
     base.mkdir(parents=True, exist_ok=True)
-    export_step(build_satellite_spec(p), str(base / "SAT_satelite.step"))
-    export_step(build_subwoofer_spec(p), str(base / "SUB_subwoofer.step"))
+    sat_spec = build_satellite_spec(p)
+    sub_spec = build_subwoofer_spec(p)
+    tweeter_key = getattr(p, "tweeter_driver", "")
+    satellite_key = getattr(p, "satellite_driver", "")
+    subwoofer_key = getattr(p, "subwoofer_driver", "")
+    center_key = getattr(p, "center_driver", "")
+
+    def _export_pair(spec, name, tweeter="", woofer="", driver=""):
+        export_step(spec, str(base / f"{name}_mdf.step"), include_elements=False,
+                    tweeter_key=tweeter, woofer_key=woofer, driver_key=driver)
+        export_step_elements(spec, str(base / f"{name}_elements.step"),
+                             tweeter_key=tweeter, woofer_key=woofer, driver_key=driver)
+        export_step_combined(spec, str(base / f"{name}_completo.step"),
+                             tweeter_key=tweeter, woofer_key=woofer, driver_key=driver)
+
+    _export_pair(sat_spec, "SAT_satelite", tweeter=tweeter_key, woofer=satellite_key)
+    _export_pair(sub_spec, "SUB_subwoofer", driver=subwoofer_key)
     if _topology_has("center"):
         from models.center import CenterCabinet
         from config.profile import build_center_spec
-        export_step(build_center_spec(p), str(base / "CEN_center.step"))
+        _export_pair(build_center_spec(p), "CEN_center", tweeter=tweeter_key, woofer=center_key)
     if _topology_has("atmos"):
         from models.atmos import AtmosCabinet
         from config.profile import build_atmos_spec
-        export_step(build_atmos_spec(p), str(base / "ATM_atmos.step"))
+        _export_pair(build_atmos_spec(p), "ATM_atmos", tweeter=tweeter_key, woofer=satellite_key)
     log.info("[STEP] Modelos exportados para %s", base)
 
 
-def export_stl_models():
-    from core.cad import export_stl
+def export_stl_models(include_elements: bool = True):
+    from core.cad import export_stl, export_stl_elements
     from models.satellite import SatelliteCabinet
     from models.subwoofer import SubwooferCabinet
     from config.profile import build_satellite_spec, build_subwoofer_spec
@@ -724,16 +739,29 @@ def export_stl_models():
     p = get_profile()
     base = OUTPUT / "stl"
     base.mkdir(parents=True, exist_ok=True)
-    export_stl(build_satellite_spec(p), str(base / "SAT_satelite.stl"))
-    export_stl(build_subwoofer_spec(p), str(base / "SUB_subwoofer.stl"))
+    sat_spec = build_satellite_spec(p)
+    sub_spec = build_subwoofer_spec(p)
+    tweeter_key = getattr(p, "tweeter_driver", "")
+    satellite_key = getattr(p, "satellite_driver", "")
+    subwoofer_key = getattr(p, "subwoofer_driver", "")
+    center_key = getattr(p, "center_driver", "")
+
+    def _export_pair(spec, name, tweeter="", woofer="", driver=""):
+        export_stl(spec, str(base / f"{name}_mdf.stl"), include_elements=False,
+                   tweeter_key=tweeter, woofer_key=woofer, driver_key=driver)
+        export_stl_elements(spec, str(base / f"{name}_elements.stl"),
+                            tweeter_key=tweeter, woofer_key=woofer, driver_key=driver)
+
+    _export_pair(sat_spec, "SAT_satelite", tweeter=tweeter_key, woofer=satellite_key)
+    _export_pair(sub_spec, "SUB_subwoofer", driver=subwoofer_key)
     if _topology_has("center"):
         from models.center import CenterCabinet
         from config.profile import build_center_spec
-        export_stl(build_center_spec(p), str(base / "CEN_center.stl"))
+        _export_pair(build_center_spec(p), "CEN_center", tweeter=tweeter_key, woofer=center_key)
     if _topology_has("atmos"):
         from models.atmos import AtmosCabinet
         from config.profile import build_atmos_spec
-        export_stl(build_atmos_spec(p), str(base / "ATM_atmos.stl"))
+        _export_pair(build_atmos_spec(p), "ATM_atmos", tweeter=tweeter_key, woofer=satellite_key)
     log.info("[STL] Modelos exportados para %s", base)
 
 
@@ -745,13 +773,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "comando",
         nargs="?",
-        choices=["all", "sat", "sub", "cen", "atm", "gen", "mem", "sistema", "topo", "info", "step", "stl", "validate", "dossier", "relatorio", "optimize", "config", "profile"],
-        help="all=tudo, sat=satélites, sub=subwoofer, cen=canal central, atm=atmos A-100, gen=GEN, mem=MEM, sistema=combinado, topo=por topologia, info=resumo, step=STEP, stl=STL, validate=validar specs, dossier=dossiê consolidado multi-formato, relatorio=relatório consolidado PDF (botão GUI), optimize=Goal-Driven Design Loop, config=perfis (legado), profile=gerenciar perfis",
+        choices=["all", "sat", "sub", "cen", "atm", "gen", "mem", "sistema", "topo", "info", "step", "stl", "check3d", "validate", "dossier", "relatorio", "optimize", "config", "profile"],
+        help="all=tudo, sat=satélites, sub=subwoofer, cen=canal central, atm=atmos A-100, gen=GEN, mem=MEM, sistema=combinado, topo=por topologia, info=resumo, step=STEP, stl=STL, check3d=validar STEP no FreeCAD, validate=validar specs, dossier=dossiê consolidado multi-formato, relatorio=relatório consolidado PDF (botão GUI), optimize=Goal-Driven Design Loop, config=perfis (legado), profile=gerenciar perfis",
     )
     parser.add_argument(
         "--profile", "-p",
         default=None,
         help="Nome do perfil (em config/profiles/) ou caminho para arquivo .json",
+    )
+    parser.add_argument(
+        "--only-mdf",
+        action="store_true",
+        help="Exportar apenas a estrutura em MDF nos modelos 3D (sem drivers e bornes)",
     )
     return parser
 
@@ -887,6 +920,86 @@ def _run_validation():
             print(f"    {line}")
 
 
+def _run_check3d():
+    """Validate the exported STEP models against the FreeCAD geometry kernel."""
+    import tempfile
+    from exporters.freecad_check import find_freecad_cmd, run_check, report
+
+    freecad = find_freecad_cmd()
+    if freecad is None:
+        print("  [CHECK3D] FreeCAD não encontrado. Instale o FreeCAD ou defina FREECAD_CMD.")
+        print("  Caminhos conhecidos verificados (ex.: D:\\mega (backup)\\FreeCAD\\bin\\FreeCADCmd.exe).")
+        return 2
+
+    print(f"  [CHECK3D] FreeCAD: {freecad}")
+    from core.cad import export_step
+    from config.profile import (
+        build_satellite_spec, build_subwoofer_spec, build_center_spec, build_atmos_spec,
+    )
+
+    p = get_profile()
+    models: list[tuple[str, object]] = [
+        ("sat", build_satellite_spec(p)),
+        ("sub", build_subwoofer_spec(p)),
+    ]
+    if _topology_has("center"):
+        models.append(("cen", build_center_spec(p)))
+    if _topology_has("atmos"):
+        models.append(("atm", build_atmos_spec(p)))
+
+    with tempfile.TemporaryDirectory(prefix="aurora_check3d_") as tmp:
+        tmp_dir = Path(tmp)
+
+        # Passo 1 — estrutura MDF: 1 sólido único com as dimensões externas exatas
+        step_files = {}
+        specs = {}
+        for name, spec in models:
+            step_path = tmp_dir / f"{name}.step"
+            export_step(spec, str(step_path), include_elements=False)
+            step_files[name] = str(step_path)
+            specs[name] = spec
+
+        print(f"  [CHECK3D] Estrutura MDF exportada ({len(models)}) — validando no FreeCAD...")
+        results = run_check(step_files)
+        text = report(results, specs)
+        print("\n" + "\n".join("  " + line for line in text.split("\n")) + "\n")
+
+        from exporters.freecad_check import compare_against_specs
+        verdicts = compare_against_specs(results, specs)
+        failed = [n for n, v in verdicts.items() if not v["ok"]]
+        if failed:
+            print(f"  [CHECK3D] FALHAS: {', '.join(failed)}")
+            return 1
+
+        # Passo 2 — montagem (caixa + drivers + bornes): importa válida com ≥1 sólido.
+        # O bbox pode exceder a caixa apenas na profundidade (bornes protraem ~8 mm).
+        print("  [CHECK3D] Montagem com elementos (caixa + drivers + bornes)...")
+        asm_files = {}
+        for name, spec in models:
+            step_path = tmp_dir / f"{name}_full.step"
+            export_step(spec, str(step_path), include_elements=True)
+            asm_files[name] = str(step_path)
+        asm_results = run_check(asm_files)
+        asm_failed = []
+        for name, spec in models:
+            rec = asm_results.get(name) or {}
+            if "error" in rec or not rec.get("valid"):
+                asm_failed.append(f"{name}(import)")
+            elif rec["solids"] < 1:
+                asm_failed.append(f"{name}(sem sólidos)")
+            elif abs(rec["ylen"] - spec.width) > 0.1 or abs(rec["zlen"] - spec.height) > 0.1:
+                asm_failed.append(f"{name}(bbox)")
+            elif rec["xlen"] > spec.depth + 12:
+                asm_failed.append(f"{name}(depth {rec['xlen']:.1f})")
+        if asm_failed:
+            print(f"  [CHECK3D] FALHAS na montagem: {', '.join(asm_failed)}")
+            return 1
+        print(f"  [CHECK3D] Montagem OK ({len(models)} modelos)")
+
+        print("  [CHECK3D] TODOS OS MODELOS OK")
+        return 0
+
+
 def main():
     parser = build_parser()
     args, extra = parser.parse_known_args()
@@ -935,9 +1048,9 @@ def main():
         print()
         generate_combined_cut_plan()
         print()
-        export_step_models()
+        export_step_models(include_elements=not args.only_mdf)
         print()
-        export_stl_models()
+        export_stl_models(include_elements=not args.only_mdf)
         _backup_output(profile_name)
     elif cmd == "sat":
         generate_satellite_docs()
@@ -966,11 +1079,13 @@ def main():
         generate_combined_cut_plan()
         _backup_output(profile_name)
     elif cmd == "step":
-        export_step_models()
+        export_step_models(include_elements=not args.only_mdf)
         _backup_output(profile_name)
     elif cmd == "stl":
-        export_stl_models()
+        export_stl_models(include_elements=not args.only_mdf)
         _backup_output(profile_name)
+    elif cmd == "check3d":
+        sys.exit(_run_check3d())
     elif cmd == "dossier":
         from exporters.document_engine import build_consolidated_document, export_document_all_formats
         profile_obj = get_profile()
