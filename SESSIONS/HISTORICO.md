@@ -5,7 +5,304 @@
 
 ---
 
+## 2026-08-15
+
+### Sessão 185 - Reversão do driver 3D multicolorido: preview "Ajustar" monocromático estável (único sólido)
+
+**Horário:** 2026-08-15
+**Descrição:** O usuário reportou que a janela "Ajustar: Bomber 10" Upgrade PRO 400W (1.04.149)" exibia **imagens inconsistentes — partes diferentes do driver a cada instante**. Causa raiz: o preview em modo "Imagem padrão" (placeholder paramétrico) carregava um **manifest de 8 STLs separados** (calota, suspensão, cone externo/interno, imã, bobina, cesta, flange) via `/api/preview_element_parts`, cada um assíncrono — partes apareciam/desapareciam conforme as cargas concorrentes terminavam fora de ordem e caches de STLs parciais eram misturados. Revertido e simplificado para **monocromático**: cada elemento é exportado como UM único sólido STL e renderizado com material único (cinza), sem manifest/cores.
+
+1. **`core/cad.py`** — removida a maquinaria de partes coloridas: mapas `_WOOFER_PART_COLORS`/`_TWEETER_PART_COLORS`/`_ELEMENT_PART_COLORS`/`_DEFAULT_ELEMENT_COLOR`, `_driver_parts_in_cabinet`, `build_generic_driver_parts`, `_build_element_parts_map` e `export_stl_elements_parts`. `build_generic_driver_3d` agora usa `_build_realistic_driver_3d` diretamente (geometria realista preservada como **Compound único** → 1 STL) com fallback ao placeholder flange+cone+magneto. Os builders `_build_realistic_woofer_3d`/`_build_realistic_tweeter_3d` continuam existindo (retornam um único sólido).
+2. **`gui.py`** — removido o endpoint `/api/preview_element_parts`; `_stl_viewer_js` simplificado (assinatura sem `parts_rel`/`main_is_parts`; removidos `HAS_PARTS`, `mainIsParts`, `colorToHex`, `loadPartsManifest`, `loadMainParts`, `partsGroupRef`). O viewer agora sempre carrega 1 STL principal + (opcional) 1 STL companion cinza (`loadCompanion`). `_adjust_element_model`: removida `_parts_url` e todas as ramificações de partes em `_initial_preview`/`_refresh_preview`/`_on_context_change` — o preview isolado do componente usa `/api/preview_element` (sólido único). Preview SAÍDA passou a usar apenas `elements_rel` (sem `parts_rel`).
+3. **`aurora.py`** — `export_stl_models` deixou de gerar `<name>_parts.json`/`_part_*.stl`.
+4. **`tests/test_cabinet.py`** — `TestDriverColorParts` substituído por `TestDriver3DMonochrome` (compound único woofer/tweeter com volume ≈ soma das partes; `build_generic_driver_3d` gera sólido para os 3 defaults e para **todos** os drivers do banco; `export_stl_elements` gera 1 STL válido).
+
+**Verificações:**
+- `py_compile` OK em `core/cad.py`, `gui.py`, `aurora.py`, `tests/test_cabinet.py`.
+- Suíte completa: **466 passed, 1 skipped** (o skip pré-existente) — 0 regressões. O diálogo "Ajustar" agora usa um único STL por elemento em qualquer modo (generic/stl) e contexto (isolado/MDF/caixa completa), eliminando a alternância de partes.
+
+**Arquivos:**
+- `AuroraCAD/core/cad.py`, `AuroraCAD/gui.py`, `AuroraCAD/aurora.py`, `AuroraCAD/tests/test_cabinet.py`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+**Observações:**
+- Artefatos de debug não versionados (`debug_js.js`, `debug_extract.py`) permanecem no diretório do projeto; podem ser removidos a qualquer momento (não são usados pela aplicação).
+- STLs antigos de partes (`_preview_parts_*.stl`, `_part_*.stl`) podem existir em `output/stl/`; são ignorados (sem endpoint que os sirva) e desaparecem na próxima regeneração.
+
+---
+
+## 2026-08-14
+
+### Sessão 184 - Porte do modelo OpenSCAD do subwoofer p/ CadQuery: cesta estampada com janelas de ventilação (drivers default)
+
+**Horário:** 2026-08-14
+**Descrição:** Porte do modelo OpenSCAD do subwoofer Bomber 10" (`r_ext 128 / r_corte 116 / f_prof 125 / cone 102→32 / calota 42×15`) para o CadQuery paramétrico do AuroraCAD, aplicado aos **drivers default** (BOMBER10-4, BOMBER6-100-4, DC28F-8). O OpenSCAD já era 80% coberto pelo `_build_realistic_woofer_3d` (sessão 183: flange+parafusos, borda de suspensão, cone curvo, calota, pilha de ímãs ventilada, carretel). A diferença estrutural era a **cesta**: o OpenSCAD usa **cesta estampada sólida** (cone truncado oco com 4 janelas de ventilação) enquanto o código usava uma **cesta aberta de raios**. Implementado:
+
+1. **`_build_realistic_woofer_3d`** (`core/cad.py`): substituída a cesta de raios (lofts de `_u_channel`) por **cesta estampada** paramétrica — casca de cone truncado (frente em `r_in−1,5`, traseira em `mag_r+6`, parede `wall≈1,2–2,4 mm`) com **4 janelas** (cortes ≥180 mm) ou **6 janelas** (cortes <180 mm), arredondadas (estádio via `cq.Sketch().rect(...).vertices().fillet(w_rad)` no perfil 2D antes de extrudar — muito mais barato que fillet 3D). As janelas são **só na parede** (banda radial de `cone_r+margem` até `shell_r+parede+6`), nunca atravessam o eixo → **não furam o cone nem a bobina**. Ângulos em `90/N + i·(360/N)` (alinhado ao OpenSCAD). Toda a geometria deriva do banco (`cutout`, `depth`, `coil_diameter_mm`, `magnet_diameter_mm`).
+2. **Ajustes técnicos do porte**: `magnet_front` no código é magnitude positiva (coordenada X real = `−magnet_front`) → `b_len = bx0 + magnet_front`; cone truncado cresce para **−X** (`_make_cone_x` com `height = −b_len`); **fix crítico de posicionamento**: `translate()` em `Workplane("XZ")` vazio **não move o plano** (sem objetos no ctx) e o `extrude` da face "XZ" vai na direção **−Y** → o slab da janela é construído na origem, arredondado e **só então** transladado para `Y=end_y` (topo), cobrindo `[start_y, end_y]`. `w_rad` limitado a `min(w_ax, w_tan)/2−0,4` (fillet do perfil).
+3. **Limpeza**: helper `_u_channel` removido (era usado só pela cesta de raios); `math` permanece (furos dos parafusos do flange).
+4. **Cores**: CadQuery 2.8 não expõe cor por peça via `Shape` (só via `cq.Assembly`, que quebraria o `check3d`/FreeCAD e o pipeline STL de cor única) → o porte foca na **geometria**; o material visual é aplicado client-side pelo viewer three.js / `_stl_mark_gray`, como já acontece.
+
+**Verificações:**
+- Sondas de ponto no sólido do BOMBER10-4 (0.5 mm de tol): janela a 22,5° → **fora** (furo real); entre janelas a 0° (r≈88,6) → **dentro** (parede); exterior (r≈110) → fora; interior da casca (r≈80) → fora (oca); ferrite (r≈60) → dentro; duto do ferrite (r≈5) → fora (ventilado); flange (r≈122) → dentro. **Todas conforme.**
+- Bboxes/volume: BOMBER10-4 X=[−125,0] Y/Z=±126,6 (9 sólidos); BOMBER6-100-4 X=[−73,9,0] Y/Z=±82,6 (9 sólidos); DC28F-8 X=[−24,5,0] Y/Z=±51,6 (3 sólidos) — todos dentro do gabinete.
+- Perf: cesta BOMBER10 0,72s→**0,27s** (fillet via Sketch); BOMBER6 1,04s→**0,46s**. Builds de gabinete: SAT 1,04s (era 0,83s c/ raios), SUB 1,56s (era 1,0s) — aumento aceitável pelo ganho visual da cesta estampada.
+- Export STL dos 3 drivers default OK (coarse, deflection 0,5: 240 KB–1,8 MB).
+- Renderizado PNG via matplotlib para conferência visual (frente/perspectiva/lado).
+- Suíte completa: **461 passed, 1 skipped** — 0 regressões (test_cabinet 58, test_freecad_interop, test_project_golden, test_regression, test_panel, test_gui_elements OK).
+
+**Arquivos:**
+- `AuroraCAD/core/cad.py` (cesta estampada + remoção do `_u_channel`)
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+**Observações:**
+- O usuário não visualizou o render (o modelo de chat usado não suporta entrada de imagem); a conferência visual final deve ser feita no preview 3D da GUI (aba SAÍDA / popup "Ajustar") ou no FreeCAD.
+- Para futuros refinamentos visuais do cesto (ex: janelas mais estreitas, borda externa da cesta na frente), os parâmetros estão todos derivados do banco — basta ajustar os `_clip` do bloco "7) Stamped basket".
+
+---
+
+## 2026-08-14
+
+### Sessão 183 - Drivers genéricos realistas (6" e 10") + montagem 3D por Compound (remoção dos unions lentos)
+
+**Horário:** 2026-08-14
+**Descrição:**
+1. **Drivers paramétricos realistas** (`core/cad.py`): novos `_build_realistic_woofer_3d` e `_build_realistic_tweeter_3d` substituem o placeholder simples — flange com furos de parafuso, anel de suspensão (toro), cone curvo (loft de 3 seções), cúpula anti-poeira (esfera), carretel da bobina, pilha de ímãs (placa superior + ferrite + placa traseira) e cesta aberta com N raios (loft, 6 raios p/ cortes <160 mm, 8 caso contrário). Tweeter: faceplate + corpo traseiro + domo **recuado** no rebaixo (nunca protubera da face de montagem). Referencial local: face de montagem em X=0, corpo para -X. Dimensões derivadas do banco de drivers (`_driver_spec` cacheado; fallback geométrico quando a chave é desconhecida). Estilos explícitos (`style="tweeter"/"woofer"`) nos callers.
+2. **`build_generic_driver_3d`** reescrito sobre o mesmo builder realista — o preview "Ajustar" dos drivers 6" (BOMBER6-100-4) e 10" (BOMBER10-4) agora mostra cone/cesta/ímã reais (o 10" continua preferindo o STEP real quando existe).
+3. **Montagem por Compound** (perf): os builders de gabinete (`build_satellite_3d`/`build_subwoofer_3d`/`build_center_3d`/`build_atmos_3d`) e `_build_elements_only` deixaram de fazer `shell.union(drivers)` e passam a agrupar `cq.Compound.makeCompound` via `_as_compound_workplane` (partes justapostas/disjuntas — mesmo resultado visual, muito mais rápido). **Ganho**: SAT 3,85s→0,83s, SUB 5,1s→1,0s, export STL do satélite 0,75s.
+4. **Fix de geometria do teste FreeCAD** (`test_freecad_elements_assembly_import`): com `driver_key` vazio (testes sem perfil carregado) `_driver_style("")` classificava o tweeter como woofer → a cúpula do woofer era usada e protuberava +7 mm da frente (xlen 250 > depth+12=247). Corrigido: `_make_driver_3d` ganhou `style` explícito nos callers + cúpula do woofer travada em `cap_cx ≥ -cap_r` (nunca passa da face de montagem). Montagens: SAT 243, SUB 348, CEN 200, ATM 188 (todas ≤ depth+12).
+5. **Volume dos gabinetes**: `cad_internal_volume_liters` — SAT 12,56 (tol abs 1,0), SUB 57,62 (tol abs 4,0), CEN 10,11, ATM 6,69 — dentro das tolerâncias dos testes.
+6. **Correção da cúpula (solicitação do usuário, 2 rodadas)**: (a) a semiesfera central aparecia "dividida ao meio" — a cúpula era uma **esfera cheia** que emergia do cone deixando costura visível; (b) a frente parecia plana pois a cúpula ficava **enterrada dentro do cone sólido** (menor que o cone em todo X). Correções: novo helper `_make_dome_x` (hemisfério com base no plano perpendicular a X = paralelo à face frontal, cortando a esfera cheia — sem equador visível) para woofer E tweeter; **cone principal oco** (casca de parede `wall≈1,2–3,5 mm` via corte de cone interno) para a cúpula ficar visível dentro da bacia. (c) **Simplificação final (2ª rodada)**: o usuário relatou uma "pirâmide de base retangular e cume cortado" no centro — era o **cone raso intermediário** (frustum por loft) cuja tampa frontal (disco plano) ficava **coincidente com a base da semiesfera** (faces coplanares → artefato de renderização). Removido o frustum; a cúpula agora é **apenas uma semiesfera** (`dome_r = rtip·1,15`) assentada no centro do cone (base em `-cone_end + 0,4·dome_r`, apex travado em ≤ −6). Perfil radial confirma o anel da cúpula (R≈5–17 mm) dentro da bacia oca do BOMBER6. Volumes finais: SAT 12,57 / SUB 58,47 / CEN 10,29 / ATM 6,70 — todas dentro das tolerâncias (SUB passou de 3,17 para 1,71 de folga).
+
+**Testes:** suíte completa **461 passed, 1 skipped** (era 460/1 — o `test_freecad_elements_assembly_import` passou a passar).
+
+7. **Melhorias pós-crítica (avaliada):** a crítica do Gemini sobre os drivers foi auditada contra o código — **rejeitados**: (a) "sentido da cúpula invertido" (bojar +X é o correto; o cone é uma bacia que abre para +X); (b) "cúpula a 35–50% da profundidade" (fisicamente a cúpula cola na junção cone/bobina, que é o ápice `cone_end`); (c) "trocar Compound por union" (perf da sessão: SAT 0,83s; partes são disjuntas, sem cascas sobrepostas). **aplicados**: (1) **Cúpula embutida na parede do cone** — `dome_r = min(rtip·1,5, (mid_r−wall)·0,98)` e a base resolvida analiticamente onde a parede interna do cone oco tem o mesmo raio da cúpula (rim embute ~0,5–1 mm, aparência "colada" em vez de flutuando; apex ≤ −6); (2) **Hastes da cesta em perfil U/V** — novo `_u_channel(h, w, t)` (wire de 8 pontos de canal com abertura radial) substituindo os `rect` planos no loft das N hastes; (3) **Pole piece vent** — novo `_make_vented_cylinder_x` com furo passante concêntrico nas 3 placas do ímã (`vent_r = clip(rtip·0,5, 3, 16)`). Perf por driver: BOMBER6 0,32s / BOMBER10 0,38s (sem regressão). Volumes e bboxes de montagem inalterados.
+
+**Arquivos:**
+- `AuroraCAD/core/cad.py`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+## 2026-08-13
+
+### Sessão 182 - Material padrão dos previews 3D = CINZA nos componentes; madeira restrita ao gabinete MDF
+
+**Horário:** 2026-08-13
+**Descrição:**
+1. **Seletor de material da SAÍDA (`gui.py`)**: o `ui.select` de material do preview STL tinha `value="mdf"` fixo — para arquivos `_elements.stl` o dropdown abria em "Madeira / MDF Premium" enquanto o viewer já renderizava o componente em cinza (`initial_mat = "'gray'" if is_elements_only else "'mdf'"`). O default agora é **`gray` para `_elements.stl`** e `mdf` para o gabinete (`_mdf`/modelo completo) — cinza nos componentes, madeira apenas na caixa MDF.
+2. **Diálogo "Ajustar" (`_adjust_element_model`)**: o contexto padrão era "Caixa completa" (`value="full"`), que abria toda vez com a caixa MDF em madeira ao redor do driver. O default mudou para **"Componente"** (`value="comp"`), exibindo o componente isolado em cinza; "Caixa completa"/"Apenas MDF" (madeira) continuam disponíveis quando o usuário quer conferir o posicionamento no rebaixo.
+3. **Teste `_elements_dialog_check.py`**: atualizado para o novo default — BOMBER10-4 e borne iniciam em `comp` (cinza, sem `preview_box` no init); a troca para `full` é que dispara `preview_box` + `setScene`/`setElementsUrl`.
+
+**Testes:** suíte completa **456 passed, 1 skipped** (`test_gui_elements.py` revalidado: 1 passed em 9,6 s).
+
+**Arquivos:**
+- `AuroraCAD/gui.py`
+- `AuroraCAD/tests/_elements_dialog_check.py`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+### Sessão 181 - Borne selecionado no nível SISTEMA (optativo) + furo customizado no avançado + Fs no card de drivers + aba Amplificadores
+
+**Horário:** 2026-08-13
+**Descrição:**
+1. **Borne no SISTEMA (perfil)**: `config/profile.py` — novo campo `borne: str = ""` no nível raiz do `ProjectProfile`. Oborne do catálogo agora é selecionado no **perfil/SISTEMA** e vale para **todas as caixas** (o Ø do furo passante do painel traseiro é derivado do catálogo). Novo helper `_apply_system_borne(data, profile, adv)` com precedência: **borne do sistema > borne por caixa do avançado (backward compat) > valor livre**. Os 4 builders (SAT/SUB/CEN/ATM) passaram a usar `_apply_system_borne` no lugar de `_apply_borne`. O `terminal_hole_diameter` manual do avançado continua sendo o **furo customizado** final (sobrescreve o borne). Vazio no sistema = comportamento anterior (borne por caixa do avançado).
+2. **GUI — seletor de borne na aba Sistema** (`/profile_edit`): novo card "Borne / Terminal do Sistema" com `ui.select` do catálogo (labels `display_name · Ø N mm`; opção "Padrão por caixa"), grava `edited_data["borne"]`, marca sujeira, reset incluso. `edited_data` inicial ganhou a chave `borne`. Texto do campo "Diâmetro do Furo do Borne (mm)" do diálogo avançado atualizado para deixar claro que é override/furo customizado.
+3. **Aba Amplificadores** (página Componentes `/drivers`): adicionados botão **"+ Novo Amplificador"** no cabeçalho e ícones **edit/delete** em cada card. Diálogo `_open_amp_dlg` com nome/canais/potência/tensão/classe/eficiência/descrição via `save_amplifier` (presets padrão protegidos); `_confirm_amp_delete` com confirmação (builtins bloqueados).
+4. **Card de drivers — posicionamento do Fs**: o label `Fs=… Qts=… Vas=… Sd=…` da base de drivers foi movido para a **coluna direita** do card (dentro de `ui.column items-end`), abaixo de preço e ícones (não abaixo do nome).
+5. **`default.json`**: adicionado `"borne": "borne_banana_duplo"` no nível raiz (sistema) — preserva o Ø 47 mm atual.
+6. **Teste `test_gui_prices.py` corrigido**: a rota `/prices` foi unificada em `/drivers` (sessão 178); o teste abria `/prices` (redirect não seguido pelo harness) e procurava `Preços de Projeto` (texto antigo). Atualizado para abrir `/drivers`, verificar `Preços e Insumos do Projeto` e localizar o botão edit **dentro do card de preço** (não o primeiro `edit` do DOM). 4 testes novos em `TestTerminalHole` (`test_system_borne_propagates_to_all_cabinets`, `test_system_borne_fallback_to_cabinet_borne`, `test_system_borne_custom_hole_overrides`, `test_system_borne_unknown_key_falls_back`).
+
+**Testes:** suíte completa **456 passed, 1 skipped** (era 452/1).
+
+**Arquivos:**
+- `AuroraCAD/config/profile.py`
+- `AuroraCAD/config/profiles/default.json`
+- `AuroraCAD/gui.py`
+- `AuroraCAD/tests/test_cabinet.py`
+- `AuroraCAD/tests/test_gui_prices.py`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+**Observações:**
+- A mudança mantém total backward compatibility: perfis sem `borne` no nível raiz continuam usando o borne por caixa do avançado (ou o furo livre).
+- `ESPECIFICACOES_PROJETO_AURORA.md` seção 4.6 (Bornes) atualizada com a nota de seleção no sistema.
+
+---
+
+## 2026-08-13
+
+### Sessão 181b - Contexto de caixa no "Ajustar" de bornes (ver caixa + borne no preview 3D)
+
+**Horário:** 2026-08-13
+**Descrição:**
+1. **Causa raiz**: o diálogo "Ajustar" de um borne abria **sem contexto de caixa** — `_cab_for_driver` só era resolvido para drivers (sub/sat/tweeter); para `borne_banana_duplo` ficava `None` (label "sem contexto de caixa", `_box_url()` vazio). Além disso, mesmo com contexto, o borne era renderizado como `_make_terminal_3d` (cilindro placeholder) ou falhava (`terminal.step` inexistente), **ignorando o STEP real** `borne_borne_banana_duplo.step` com seus offsets.
+2. **Correções**:
+   - `gui.py` `_adjust_element_model`: para bornes (`category == "bornes"`), `_cab_for_driver` default `"sub"`; `_cab_holder` (mutável) + seletor "Caixa de contexto" (Subwoofer/Satélite/Central/Atmos) que troca a caixa em runtime.
+   - `gui.py` `_element_role`: bornes do catálogo (`load_all_bornes()`) agora mapeiam para role `"terminal"` (antes só o magic key `"terminal"`).
+   - `gui.py` `_build_context_element` role terminal: passa `driver_key` (borne real) — não `""` — para `_try_load_element_step`, com offsets/rotações do diálogo.
+   - `gui.py` `_preview_element`: fallback de bornes deixou de tentar `terminal.step` (inexistente → 500) e usa `build_generic_borne_3d`.
+   - `core/cad.py` `_try_load_element_step` is_terminal: carrega o **STEP do borne** (`BorneSpec.step_model_path`) com offsets/rotação salvos do `BorneSpec` (parâmetros `offset_xyz`/`rotation_xyz` do diálogo têm precedência); novo `build_generic_borne_3d` (placeholder paramétrico Ø furo + corpo).
+3. **Verificação**: endpoints `preview_box/sub`, `preview_element/borne_banana_duplo?mode=generic|cab=sub|cab=sat` → 200. Bbox do STL com contexto confirma o borne sentado no painel traseiro (X≈-150..-76 na caixa SUB -170..170; tamanho 74,5 mm do STEP real). Check script estendido: teste 3 valida diálogo do borne com radio "Arquivo STL", contexto "Caixa completa", seletor de caixa e preview_box. Suíte completa **456 passed, 1 skipped**.
+
+**Arquivos:**
+- `AuroraCAD/gui.py`
+- `AuroraCAD/core/cad.py`
+- `AuroraCAD/tests/_elements_dialog_check.py`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
 ## 2026-08-12
+
+### Sessão 180 - STL de output usando rotinas do "Ajustar" + cor cinza nos elementos + cache-busting no preview SAÍDA
+
+**Horário:** 2026-08-12
+**Descrição:**
+1. **STL de output alinhados às rotinas do diálogo "Ajustar"**: `core/cad.py` — `export_stl` (arquivo principal `SUB_subwoofer.stl`/`SAT_satelite.stl`) agora gera a **caixa MDF** (sem elementos) com `deflection=6.0` via `_build_for_export`, exatamente como `/api/preview_box`; `export_stl_elements` usa a mesma rotina dos elementos do "Ajustar" (STEP real via `_try_load_element_step`, `deflection=3.0` como `/api/preview_element`). `_mdf.stl` mantém exportação fina.
+2. **Cor cinza nos STL de elementos**: novo helper `_stl_mark_gray` grava o cabeçalho Materialise `COLOR 0.5 0.5 0.5` (cinza) no STL ASCII de `*_elements.stl` — visualizadores como FreeCAD/MeshLab exibem o driver cinza em vez de madeira. Aplicado automaticamente em `export_stl_elements`.
+3. **Fix preview SAÍDA com mesh antigo**: `gui.py` — o STL era carregado de `/api/stl_file/{rel_path}` sem versão, e o THREE.Cache/browser reutilizava o mesh antigo quando o arquivo era regenerado. Novo `_stl_file_version(rel_path)` (hash `size-mtime_ns` do arquivo em output/) adiciona `?v=` à URL do STL principal e do companion elements, forçando recarga quando o arquivo muda.
+4. **Regenerado**: `aurora.py stl` → `SUB_subwoofer.stl` (350 KB, igual ao preview box), `SUB_subwoofer_elements.stl` (STEP real, `COLOR 0.5 0.5 0.5`), `SAT_satelite*` equivalentes.
+
+**Testes:** `test_regression.py::test_step_stl_export` + `test_cabinet.py::TestCabinetElementsToggle` (2 passed).
+
+**Arquivos:**
+- `AuroraCAD/core/cad.py`
+- `AuroraCAD/gui.py`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+### Sessão 180b - DEBUG TEMPORÁRIO: switch "Elementos" sempre visível/ativo na aba SAÍDA
+
+**Horário:** 2026-08-12
+**Descrição:**
+1. **Motivo**: investigação de por que o switch "Elementos" / botões "Baixar STL" / "Abrir no FreeCAD" só aparecem para `SUB_subwoofer.stl` e não para `SUB_subwoofer_mdf.stl` (o guard `has_elements = bool(elements_rel) and not is_mdf_view and not is_elements_only` suprime tudo para `_mdf`).
+2. **Alteração TEMPORÁRIA (teste/debug)**: em `gui.py` (renderização da lista `.stl` na aba SAÍDA), o switch "Elementos" (e o separador/label "Elementos:") foram movidos para **fora** do `if has_elements:` — agora são renderizados SEMPRE, em qualquer condição (inclusive `_mdf.stl` e `_elements.stl`). Os botões "Baixar Arquivo STL" e "Abrir no FreeCAD" permanecem condicionados a `has_elements`.
+3. **Comportamento esperado**: o switch continua chamando `setElementsVisible_{cid}(true/false)` via JS, que apenas alterna `elemMeshRef.visible` — sem recarregar o companion; para arquivos sem companion (ex.: `_mdf`), `elemMeshRef` ficará `null` e o toggle será no-op (inofensivo).
+4. **⚠️ REVERTER ao fim do debug**: remover o comentário `# DEBUG TEMPORÁRIO` e devolver o switch ao interior do bloco `if has_elements:`.
+
+**Arquivos:**
+- `AuroraCAD/gui.py` (linhas ~1320–1324)
+
+---
+
+### Sessão 179 - Restauração do modelo CAD completo em `SUB_subwoofer.stl` (`include_elements=True`) e isolamento estrito de MDF puro em `_mdf.stl` sem companion elements
+
+**Horário:** 2026-08-12
+**Descrição:**
+1. **Diferenciação Clara entre STL Principal e MDF**: restaurado `include_elements=True` em `export_stl_models` para `name.stl` (`SUB_subwoofer.stl`, `SAT_satelite.stl`), garantindo que o modelo principal contenha a caixa em MDF com os drivers embutidos e posicionados corretamente pelo CadQuery. O arquivo `_mdf.stl` mantém `include_elements=False` (somente MDF puro).
+2. **Remoção de Companion Elements Indesejados**: desativado o carregamento automático de companion elements (`_elements.stl`) no visualizador 3D para `name.stl` e `_mdf.stl` (`has_elements = False`), eliminando a dupla inserção de drivers e o sobreponto deslocado para cima.
+3. **Resultado**: `SUB_subwoofer.stl` exibe o modelo CAD completo com os drivers posicionados no rebaixo, enquanto `SUB_subwoofer_mdf.stl` exibe exclusivamente a estrutura em MDF (vazia de drivers).
+4. **Verificado**: suíte de testes de gabinetes (`test_cabinet.py`) 100% passando (`49/49 passed`).
+
+**Testes:** `test_cabinet.py` (49 testes passando com sucesso).
+
+**Arquivos:**
+- `AuroraCAD/aurora.py`
+- `AuroraCAD/gui.py`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+### Sessão 178 - Hub de Componentes e Materiais unificado (abas Drivers, Bornes, Preços e Amplificadores) + unificação de Perfis & Presets + limpeza de menu lateral
+
+**Horário:** 2026-08-12
+**Descrição:**
+1. **Arquitetura Extensível de Componentes**: criação de `config/component_catalog.py` (registry de categorias) e `config/components/borne_db.py` (`BorneSpec` persistido em `config/components/bornes/`, seed do `borne_banana_duplo.json` Ø47mm), permitindo cadastrar bornes com dimensões e 3D.
+2. **Integração no Perfil (`config/profile.py`)**: suporte a referência de borne na engenharia avançada de cada caixa (`_apply_borne` derivando `terminal_hole_diameter` do borne selecionado).
+3. **Hub Unificado de Componentes (`/drivers` rebatizado para "Componentes")**:
+   - Abas internas (`ui.tabs`): **Drivers**, **Bornes**, **Preços** (migrado da página antiga de preços) e **Amplificadores** (presets em leitura).
+   - Diálogo de criação/edição e CRUD completo de bornes com upload STEP/STL e preview 3D "Ajustar posição/rotação" generalizado para ambas as categorias (`category="drivers"` / `"bornes"`).
+4. **Organização das Seções do Aplicativo (UX Streamlining)**:
+   - **Perfis & Presets unificados**: a página `/profiles` agora possui abas **Meus Perfis** e **Presets Oficiais**, eliminando a rota/sidebar dedicada a Presets.
+   - **Menu Lateral (`_sidebar`)**: enxugado de 9 itens para 5 essenciais (Dashboard, Gerar, Perfis, Relatório, Componentes, Manual). Removido "Visualizar", "Presets", "Preços" e "Ajustar" avulsos (absorvidos como abas ou preview inline na aba SAÍDA).
+5. **Sincronização de Ajustes 3D nos Exports STL/STEP (`core/cad.py`)**: resolvido o problema em que arquivos exportados como `SUB_subwoofer_mdf.stl` ignoravam os ajustes manuais feitos no pop-up "Ajustar". Implementado `_get_active_driver_key` nos construtores 3D (`build_satellite_3d`, `build_subwoofer_3d`, `build_center_3d`, `build_atmos_3d`) para carregar automaticamente os drivers ativos do perfil e aplicar todos os `step_model_offset_*` e `step_model_rotation_*` salvos.
+6. **Verificado**: teste de diálogo `test_gui_elements.py` e 50 testes de gabinete passando (`50 passed`), checagem de sintaxe OK.
+
+**Testes:** suíte GUI e componentes passando com sucesso.
+
+**Arquivos:**
+- `AuroraCAD/config/components/borne_db.py` (novo)
+- `AuroraCAD/config/component_catalog.py` (novo)
+- `AuroraCAD/config/components/bornes/borne_banana_duplo.json` (novo)
+- `AuroraCAD/config/profile.py`, `AuroraCAD/config/profiles/default.json`
+- `AuroraCAD/gui.py` (Componentes hub com abas, Perfil com abas de Presets, sidebar enxuta, preview/upload/ajustar generalizados para bornes)
+- `AuroraCAD/tests/_elements_dialog_check.py`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+### Sessão 177 - Contexto no preview 3D do "Ajustar": driver cinza sentado na caixa MDF (verificação de posição no rebaixo) + caixa/cabine + janela 3D com borda e rolagem
+
+**Horário:** 2026-08-12
+**Descrição:**
+1. **Contexto 3D (pedido central)**: o preview isolado do popup "Ajustar" (`/elements`) não ajudava a conferir a posição do driver em relação ao furo da caixa. Agora o diálogo tem um seletor **"Contexto"**: **Isolado** (comportamento anterior, driver cinza) ou a caixa onde o driver é usado no perfil ativo — **Subwoofer** (BOMBER10-4), **Satélite / Canal Central / Atmos** (midwoofer/tweeter). No modo contexto o viewer mostra a **caixa MDF com textura de madeira** (furos usinados) e o **driver em cinza metálico**, ambos no mesmo referencial CAD, permitindo ver se o flange assenta no rebaixo.
+2. **Novos endpoints**: `/api/preview_box/{cab}` (shell MDF via `core.cad._build_for_export(include_elements=False)`, STL coarse deflection 6, cache por perfil) e `/api/preview_element/{key}?cab={cab}&...` (driver **posicionado no furo** via `_build_context_element`: STEP real com `_try_load_element_step` + `offset_xyz`/`rotation_xyz` overrides dos sliders; genérico via `_make_driver_3d` com rotação sobre o centro da face de montagem + offset). `_element_role`/`_role_mount` mapeiam driver→(sub/tweeter/woofer/terminal) e posição no gabinete; fingerprint de cache agora inclui `cab`.
+3. **Viewer (`_stl_viewer_js`)**: novo parâmetro `preserve_frame` — quando ativo, **nenhuma** geometria (principal ou companheira) é recentralizada no próprio bbox, preservando as coordenadas absolutas do referencial CAD (caixa e driver compartilham a origem no centro do gabinete); a câmera continua enquadrando a caixa. Companheiro refatorado para `loadCompanion(url)` reutilizável + novos `setElementsUrl_{cid}` (reload só do driver, para os sliders) e `setScene_{cid}` (troca do cenário completo ao alternar contexto). `is_elements_only=False` + `preserve_frame=True` = caixa com MDF + driver cinza.
+4. **Diálogo**: `_preview_url`/`_box_url` montam URLs por contexto; `_refresh_preview` usa `setElementsUrl` no contexto (caixa estática, só o driver recarrega) e `setStlUrl` no isolado; `_on_context_change` chama `setScene`. Detecção automática: BOMBER10-4 → default Subwoofer; midwoofer/tweeter → default Satélite; driver fora do perfil → só Isolado. Fechamento da tarefa anterior: a janela 3D já tem borda (`border:2px solid #cbd5e1`) e o card do diálogo rola (`max-height:92vh; overflow-y:auto`) — controles/texto não ficam mais obstruídos nem a janela 3D fica cortada.
+5. **Verificado**: geometria do contexto conferida por bbox (driver BOMBER10-4 no SUB: flange em x=170 = face externa do painel, centro y=-155 = câmara A, z=0 = centro do driver — sentado no rebaixo); ASGI `preview_box`/`preview_element?cab=` (generic e stl) 200; `node --check` no JS gerado (contexto + isolado) OK; checklist do diálogo estendido (default `sub`, opções `[none, sub]`, JS com `preview_box`/`setElementsUrl`/`setScene`, troca para Isolado dispara `setScene`); suíte completa **452 passed, 1 skip**.
+
+**Testes:** suíte completa **452 passed, 1 skip** (313s).
+
+**Arquivos:**
+- `AuroraCAD/gui.py` (`_stl_viewer_js` com `preserve_frame`/`loadCompanion`/`setElementsUrl`/`setScene`; `/api/preview_box/{cab}`; `/api/preview_element` com `cab` + `_preview_element_context`/`_build_context_element`/`_element_role`/`_role_mount`/`_cab_spec`; `_adjust_element_model` com seletor de Contexto)
+- `AuroraCAD/tests/_elements_dialog_check.py` (checks do contexto)
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+### Sessão 176 - Previews travados em "Carregando modelo 3D..." (showLoading destruía o canvas via innerHTML) + overlay de loading não-destrutivo
+
+**Horário:** 2026-08-12
+**Descrição:**
+1. **Sintoma**: após o fix da sessão 175, o preview do "Ajustar" (e qualquer viewer) ficava preso em "Carregando modelo 3D..." tanto para "Imagem genérica" quanto para "STL do projeto".
+2. **Causa raiz**: `showLoading(container, ...)` implementado na sessão 174 fazia `container.innerHTML = '<div ...>Carregando...'`, **substituindo** o canvas do WebGLRenderer que `initStlViewer` acabava de anexar. Como `loadModel()` chama `showLoading` **depois** de `container.appendChild(renderer.domElement)` e o callback de sucesso apenas adiciona o mesh à `scene` (sem re-anexar o canvas), o canvas ficava órfão/escondido — o usuário só via a overlay de loading eternamente.
+3. **Fix**: `showLoading` agora cria uma **overlay absoluta** (`position:absolute; z-index:5` via `appendChild`, com classe `.stl-loading`) sobre o canvas, sem tocar no `innerHTML` — o canvas permanece no DOM. Novo `hideLoading(container)` que remove a overlay, chamado no início do callback de sucesso do `loader.load`. Contêineres de viewer têm `position:relative` em ambos os usos (`#cid` do SAÍDA e do diálogo), então a overlay cobre exatamente a área 3D. Caminhos de erro/fallback (`showFallback`, mensagem de erro) continuam substituindo o conteúdo — comportamento intencional.
+4. **Verificado**: `node --check` no JS gerado (absoluto + relativo) OK; smoke ASGI do preview inalterado; suíte completa **452 passed, 1 skip**.
+
+**Testes:** suíte completa **452 passed, 1 skip** (309s).
+
+**Arquivos:**
+- `AuroraCAD/gui.py` (`_stl_viewer_js`: `showLoading` como overlay + `hideLoading` no sucesso)
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+### Sessão 175 - Fix "Erro ao carregar STL: HTTP ?" no preview do "Ajustar" (URL `..//api` normalizada para rota inexistente) + `_stl_viewer_js` ciente de URLs absolutas
+
+**Horário:** 2026-08-12
+**Descrição:**
+1. **Sintoma**: o preview do popup "Ajustar" mostrou `Erro ao carregar STL: HTTP ?` (sem status). Investigação: o `STL_URL` montado era `/api/stl_file/..//api/preview_element/{key}?...` (resultado de `f"../{_preview_url()}"` com `_preview_url()` começando em `/`). A normalização de URL do browser (**não** a do servidor) converte `..//` → segmento vazio: `/api/stl_file/..//api/...` vira `/api//api/preview_element/...` — rota inexistente → 404 → o `STLLoader` (sem `status` no evento) reportava `HTTP ?`. Confirmado com `node -e new URL(...)`: `..//api` → `/api//api/...`; até `../api` de um único segmento → `/api/api/...` (o `..` não desfaz o `/api` que já abre a URL). O `../` nunca foi um hack válido aqui.
+2. **Fix**: `_stl_viewer_js` (`gui.py`) passou a detectar `rel_path.startswith("/")` e, nesse caso, usar a URL **absoluta diretamente** para `STL_URL`/`PREVIEW_URL` (sem prefixo `/api/stl_file/`); `elements_url` preserva o prefixo para o caso relativo. `_initial_preview` passou a chamar `_stl_viewer_js(preview_cid, _preview_url(), "", False)` **sem** o `../`. Caminhos relativos do viewer da SAÍDA (`SAT_cortes.stl` etc.) permanecem intactos (`/api/stl_file/` + `/api/stl_preview/`).
+3. **Verificação**: `node --check` no JS gerado OK; resolução real via `new URL('/api/preview_element/...')` = `/api/preview_element/...` (rota válida); ASGI `generic` 200 (93 KB) e `stl` 200 (11.8 MB) no URL exato que o browser passa agora; suíte completa **452 passed, 1 skip**.
+
+**Testes:** suíte completa **452 passed, 1 skip** (292s).
+
+**Arquivos:**
+- `AuroraCAD/gui.py` (`_stl_viewer_js` ciente de URL absoluta, `_adjust_element_model._initial_preview` sem `../`)
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
+### Sessão 174 - Causa raiz do preview em branco no "Ajustar" (evento 'open' não dispara em d.open()) + cache do STL + waitStl robusto + fix do teste falsamente-passante
+
+**Horário:** 2026-08-12
+**Descrição:**
+1. **Causa raiz do preview em branco (ambos os modos)**: o preview era agendado via `d.on('open', lambda: ui.timer(0.5, _initial_preview, once=True))`. Comprovado por teste isolado do harness (`user_simulation`) que **`d.on('open')` NÃO dispara para aberturas programáticas** (`d.open()` sopra o valor ao cliente; `RESULT: {'open': 0}`). Assim `_initial_preview` nunca rodava, `ui.run_javascript` nunca era chamado (medido: `total_js=0`) e a área de preview ficava em branco para "Imagem genérica" E "STL do projeto". **Fix:** em `_adjust_element_model` (`gui.py`) `_initial_preview()` passou a ser chamado **diretamente logo após `d.open()`** (o `waitStl` do viewer já aguarda o contêiner ficar visível), mantendo o `d.on('open')` como redundância inofensiva. Verificação: `_js_inject_check` (check script com o label real e sem engolir assert) → `JS_AFTER_OPEN=1`, `initial_injections=1`, incluindo `setStlUrl_prev_BOMBER10_4`.
+2. **Bug latente no `waitStl`** (JS do `_stl_viewer_js`): quando o contêiner ainda não estava no DOM (diálogo recém-aberto), `if (!c) return;` abortava o polling **sem reagendar**, deixando o viewer morto para sempre se a injeção ocorresse antes do render. Corrigido para `if (!c) { setTimeout(waitStl, 100); return; }`.
+3. **Feedback de carregamento**: novo helper `showLoading(container, msg)` no `_stl_viewer_js` — "Carregando modelo 3D..." aparece imediatamente na inicialização e em cada `loadModel` (o STL real do BOMBER10-4 leva vários segundos para ser remalhado).
+4. **Cache do STL do preview**: `/api/preview_element/{key}` re-malhava o STEP real a cada chamada (vários segundos por requisição; sliders/toggle re-geravam a cada mudança). Agora cada combinação (driver + mode + ox/oy/oz/rx/ry/rz) tem fingerprint SHA-1 → arquivo próprio `_preview_{key}_{hash}.stl` em `output/stl/`, com cache `_PREVIEW_STL_CACHE` (evict em >40). Primeira chamada gera; as seguintes servem do arquivo. Smoke ASGI: 4 requisições → 4× 200 (gera/cache/outro fingerprint/cache).
+5. **Fix do teste falsamente-passante** (`tests/_elements_dialog_check.py` + `test_gui_elements.py`): o label procurado era `'10" Upgrade PRO 400W (1.04.149)'` mas o label real do card é `'Bomber 10" Upgrade PRO 400W (1.04.149)'` (manufacturer no `ui.label`) → `_tune_button_for_driver` sempre falhava; além disso o `AssertionError` era **mascarado** pelo `WinError 145` do teardown do harness (o OSError 145 em `__aexit__` substitui a exceção original via contextlib). `main()` preserva a original via `e.__context__`, o label foi corrigido e o checklist ganhou asserções de **injeção de JS** (o viewer `prev_BOMBER10_4`/`prev_DC28F_8` com `setStlUrl` deve ter sido injetado) — agora o teste realmente falha se o preview não for disparado.
+
+**Testes:** suíte completa **452 passed, 1 skip**; `node --check` no JS gerado do viewer (12.8 KB) OK; `py_compile` gui.py OK; smoke do endpoint preview 4× 200.
+
+**Arquivos:**
+- `AuroraCAD/gui.py` (`_preview_element` com cache, `_adjust_element_model`, `_stl_viewer_js`)
+- `AuroraCAD/tests/_elements_dialog_check.py` (label real + assert de injeção + `__context__`)
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
 
 ### Sessão 173 - Popup "Ajustar" de elementos com preview 3D (fix do "nenhuma imagem") + teste em subprocesso
 

@@ -197,15 +197,16 @@ def generate_satellite_orthographic(spec=None, sat_driver_key="BOMBER6-100-4") -
         stroke="#000",
         stroke_width=0.5,
     )
-    front.circle(
-        cx + p,
-        s.tweeter_center_y + p,
-        s.tweeter_recess_diameter / 2,
-        fill="none",
-        stroke="#666",
-        stroke_width=0.3,
-        stroke_dasharray="4,2",
-    )
+    if s.tweeter_recess_depth > 0:
+        front.circle(
+            cx + p,
+            s.tweeter_center_y + p,
+            s.tweeter_recess_diameter / 2,
+            fill="none",
+            stroke="#666",
+            stroke_width=0.3,
+            stroke_dasharray="4,2",
+        )
     front.circle(
         cx + p,
         s.woofer_center_y + p,
@@ -221,7 +222,8 @@ def generate_satellite_orthographic(spec=None, sat_driver_key="BOMBER6-100-4") -
     front.dim_v(s.width + p + 22, p, s.tweeter_center_y + p, f"Y tweeter {s.tweeter_center_y:.0f}", offset=14)
     front.dim_v(s.width + p + 22, s.tweeter_center_y + p, s.woofer_center_y + p, f"Y woofer {s.woofer_center_y:.0f}", offset=14)
     front.leader(cx + p, s.tweeter_center_y + p, f'Furo tweeter \u00d8{s.tweeter_cutout:.0f}')
-    front.leader(cx + p + 18, s.tweeter_center_y + p - 10, f'Rebaixo \u00d8{s.tweeter_recess_diameter:.0f} ({s.tweeter_recess_depth:.0f} mm)', direction="right")
+    if s.tweeter_recess_depth > 0:
+        front.leader(cx + p + 18, s.tweeter_center_y + p - 10, f'Rebaixo \u00d8{s.tweeter_recess_diameter:.0f} ({s.tweeter_recess_depth:.0f} mm)', direction="right")
     front.leader(cx + p, s.woofer_center_y + p, f'Furo woofer \u00d8{s.woofer_cutout:.0f}')
     front.leader(cx + p + 18, s.woofer_center_y + p - 10, f'Rebaixo \u00d8{s.woofer_recess_diameter:.0f} ({s.woofer_recess_depth:.0f} mm)', direction="right")
     if s.corner_radius > 0:
@@ -423,14 +425,16 @@ def generate_center_orthographic(spec=None, center_driver_key="BOMBER6-100-4") -
 
     # Tweeter at transducer_center_y (vertical center)
     front.circle(s.tweeter_center_x + p, s.transducer_center_y + p, s.tweeter_cutout / 2, fill="none", stroke="#000", stroke_width=0.5)
-    front.circle(s.tweeter_center_x + p, s.transducer_center_y + p, s.tweeter_recess_diameter / 2, fill="none", stroke="#666", stroke_width=0.3, stroke_dasharray="4,2")
+    if s.tweeter_recess_depth > 0:
+        front.circle(s.tweeter_center_x + p, s.transducer_center_y + p, s.tweeter_recess_diameter / 2, fill="none", stroke="#666", stroke_width=0.3, stroke_dasharray="4,2")
     front.note(s.tweeter_center_x + p, s.transducer_center_y + p - s.tweeter_cutout / 2 - 10, 'Tweeter 1"', text_anchor="middle")
 
     for x in s.woofer_center_xs:
         front.leader(x + p, s.transducer_center_y + p - 12, f'Furo woofer \u00d8{s.woofer_cutout:.0f}')
         front.leader(x + p + 18, s.transducer_center_y + p - 22, f'Rebaixo \u00d8{s.woofer_recess_diameter:.0f} ({s.woofer_recess_depth:.0f} mm)', direction="right")
     front.leader(s.tweeter_center_x + p, s.transducer_center_y + p - 12, f'Furo tweeter \u00d8{s.tweeter_cutout:.0f}')
-    front.leader(s.tweeter_center_x + p + 18, s.transducer_center_y + p - 22, f'Rebaixo \u00d8{s.tweeter_recess_diameter:.0f} ({s.tweeter_recess_depth:.0f} mm)', direction="right")
+    if s.tweeter_recess_depth > 0:
+        front.leader(s.tweeter_center_x + p + 18, s.transducer_center_y + p - 22, f'Rebaixo \u00d8{s.tweeter_recess_diameter:.0f} ({s.tweeter_recess_depth:.0f} mm)', direction="right")
 
     front.dim_h(p, s.width + p, s.height + p, f"{s.width:.0f}", offset=26)
     front.dim_v(p, p, s.height + p, f"{s.height:.0f}", offset=16)

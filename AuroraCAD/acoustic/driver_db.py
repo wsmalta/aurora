@@ -48,6 +48,7 @@ class DriverSpec(BaseModel):
     faceplate_diameter_mm: Optional[float] = None  # Recess/outer diameter
     cutout_mm: Optional[float] = None               # Hole cutout diameter
     recess_depth_mm: Optional[float] = None         # Recess depth
+    recess_required: bool = True                    # False = mounts without counterbore recess (flush/surface mount)
     screw_count: Optional[int] = None
     screw_pcd_mm: Optional[float] = None
     screw_size: Optional[str] = None
@@ -64,6 +65,16 @@ class DriverSpec(BaseModel):
     step_model_rotation_x: Optional[float] = None   # Rotation around X axis (degrees)
     step_model_rotation_y: Optional[float] = None   # Rotation around Y axis (degrees)
     step_model_rotation_z: Optional[float] = None   # Rotation around Z axis (degrees)
+
+    # Adjustments for the GENERIC parametric placeholder (independent of the real
+    # STEP/STL, which has its own coordinate origin). Same units/conventions as the
+    # step_model_* fields above, but applied to build_generic_driver_3d instead.
+    generic_offset_x: Optional[float] = None
+    generic_offset_y: Optional[float] = None
+    generic_offset_z: Optional[float] = None
+    generic_rotation_x: Optional[float] = None
+    generic_rotation_y: Optional[float] = None
+    generic_rotation_z: Optional[float] = None
 
     def driver_key(self) -> str:
         """Return canonical key. Uses explicit 'key' field if set."""

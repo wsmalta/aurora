@@ -34,7 +34,18 @@ class AtmosCabinet(Cabinet):
             thickness=s.panel,
             quantity=1,
             recesses=[
-                Recess(x=cx, y=tweeter_y, diameter=s.tweeter_recess_diameter, depth=s.tweeter_recess_depth),
+                *(
+                    [
+                        Recess(
+                            x=cx,
+                            y=tweeter_y,
+                            diameter=s.tweeter_recess_diameter,
+                            depth=s.tweeter_recess_depth,
+                        )
+                    ]
+                    if s.tweeter_recess_depth > 0
+                    else []
+                ),
                 Recess(x=cx, y=woofer_y, diameter=s.woofer_recess_diameter, depth=s.woofer_recess_depth),
             ],
             holes=screw_holes_on_pcd(cx, tweeter_y, s.tweeter_screw_pcd, s.tweeter_screw_count, 3.5)

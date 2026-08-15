@@ -117,11 +117,15 @@ class CenterCabinet(Cabinet):
                 Recess(x=x, y=cy, diameter=s.woofer_recess_diameter, depth=s.woofer_recess_depth)
                 for x in s.woofer_center_xs
             ]
-            + [
-                Recess(
-                    x=tx, y=cy, diameter=s.tweeter_recess_diameter, depth=s.tweeter_recess_depth
-                )
-            ],
+            + (
+                [
+                    Recess(
+                        x=tx, y=cy, diameter=s.tweeter_recess_diameter, depth=s.tweeter_recess_depth
+                    )
+                ]
+                if s.tweeter_recess_depth > 0
+                else []
+            ),
             holes=[
                 hole
                 for x in s.woofer_center_xs

@@ -55,6 +55,7 @@
     "DC160-8",
     "DCS255-4"
   ],
+  "borne": "borne_banana_duplo",
   "satellite_name": "Satélite S-165",
   "subwoofer_name": "Subwoofer Dual 10\"",
   "center_name": "Canal Central C-100",
@@ -207,6 +208,7 @@
       "manufacturer_volume_l": 0.0,
       "brace_auto": false,
       "terminal_hole_diameter": 47.0,
+      "borne": "borne_banana_duplo",
       "tweeter_cutout": 48.5
     },
     "subwoofer": {
@@ -962,7 +964,7 @@
     "directory": "output"
   },
   "created": "2026-07-24",
-  "modified": "2026-08-07",
+  "modified": "2026-08-13",
   "version": 1,
   "_schema": 2
 }

@@ -146,6 +146,12 @@ class ProjectProfile:
     tweeter_driver: str = "DC28F-8"
     preferred_drivers: list[str] = field(default_factory=lambda: ["BOMBER6-100-4", "BOMBER10-4", "BOMBER6-60-4"])
 
+    # Borne/terminal do painel traseiro, selecionado no nível do SISTEMA (optativo).
+    # Vazio = usa o borne por caixa do Modo Avançado (backward compat) ou o furo
+    # livre (`terminal_hole_diameter`). Preenchido = o Ø do borne vale para todas
+    # as caixas; um `terminal_hole_diameter` manual no avançado sobrescreve.
+    borne: str = ""
+
     # Cabinets
     satellite_name: str = "Satélite S-165"
     subwoofer_name: str = 'Subwoofer Dual 10"'
@@ -172,28 +178,28 @@ class ProjectProfile:
             "wood_thickness": 18, "wood_type": "MDF Ultra Premium", "density": 760,
             "lining_material": "Manta de Poliéster 40 mm", "lining_enabled": True, "enclosure_type": "Selada (Closed)",
             "manufacturer_volume_l": 0.0, "brace_type": "horizontal", "brace_quantity": 2,
-            "brace_auto": False, "terminal_hole_diameter": 47.0, "tweeter_cutout": None
+            "brace_auto": False, "terminal_hole_diameter": 47.0, "borne": "borne_banana_duplo", "tweeter_cutout": None
         },
         "subwoofer": {
             "custom_dimensions": False, "width": 620, "height": 420, "depth": 340,
             "wood_thickness": 18, "wood_type": "MDF Ultra Premium", "density": 760,
             "lining_material": "Manta de Poliéster 40 mm", "lining_enabled": True, "enclosure_type": "Selada (Closed)",
             "manufacturer_volume_l": 0.0, "brace_type": "horizontal", "brace_quantity": 4,
-            "brace_auto": False, "terminal_hole_diameter": 47.0
+            "brace_auto": False, "terminal_hole_diameter": 47.0, "borne": "borne_banana_duplo"
         },
         "center": {
             "custom_dimensions": False, "width": 420, "height": 210, "depth": 200,
             "wood_thickness": 18, "wood_type": "MDF Ultra Premium", "density": 760,
             "lining_material": "Manta de Poliéster 40 mm", "lining_enabled": True, "enclosure_type": "Selada (Closed)",
             "manufacturer_volume_l": 0.0, "brace_type": "none", "brace_quantity": 0,
-            "brace_auto": False, "terminal_hole_diameter": 47.0, "tweeter_cutout": None
+            "brace_auto": False, "terminal_hole_diameter": 47.0, "borne": "borne_banana_duplo", "tweeter_cutout": None
         },
         "atmos": {
             "custom_dimensions": False, "width": 200, "height": 320, "depth": 180,
             "wood_thickness": 18, "wood_type": "MDF Ultra Premium", "density": 760,
             "lining_material": "Manta de Poliéster 40 mm", "lining_enabled": True, "enclosure_type": "Selada (Closed)",
             "manufacturer_volume_l": 0.0, "brace_type": "none", "brace_quantity": 0,
-            "brace_auto": False, "terminal_hole_diameter": 47.0, "tweeter_cutout": None
+            "brace_auto": False, "terminal_hole_diameter": 47.0, "borne": "borne_banana_duplo", "tweeter_cutout": None
         }
     })
 
@@ -361,7 +367,9 @@ def _apply_tweeter_driver(data: dict, profile: ProjectProfile) -> None:
         data["tweeter_cutout"] = tw.cutout_mm
     if tw.faceplate_diameter_mm is not None:
         data["tweeter_recess_diameter"] = tw.faceplate_diameter_mm
-    if tw.recess_depth_mm is not None:
+    if tw.recess_required is False:
+        data["tweeter_recess_depth"] = 0.0
+    elif tw.recess_depth_mm is not None:
         data["tweeter_recess_depth"] = tw.recess_depth_mm
     if tw.screw_count is not None:
         data["tweeter_screw_count"] = tw.screw_count
@@ -369,6 +377,40 @@ def _apply_tweeter_driver(data: dict, profile: ProjectProfile) -> None:
         data["tweeter_screw_pcd"] = tw.screw_pcd_mm
     if tw.screw_size is not None:
         data["tweeter_screw_size"] = tw.screw_size
+
+
+def _apply_borne(data: dict, adv: dict) -> None:
+    """Aplica o borne referenciado no modo avançado (``adv["borne"]``) ao spec.
+
+    O borne do catálogo define o diâmetro do furo passante do painel traseiro
+    (``terminal_hole_diameter``). Se o usuário não selecionou borne, mantém o
+    valor livre atual (backward compatible)."""
+    key = str(adv.get("borne") or "").strip()
+    if not key:
+        return
+    from config.components.borne_db import get_borne
+    borne = get_borne(key)
+    if borne is None:
+        return
+    data["terminal_hole_diameter"] = borne.hole_diameter_mm
+
+
+def _apply_system_borne(data: dict, profile: "ProjectProfile", adv: dict) -> None:
+    """Aplica o borne selecionado no nível SISTEMA (``profile.borne``).
+
+    Prioridade: borne do sistema > borne por caixa do avançado (backward
+    compat) > valor livre. O ``terminal_hole_diameter`` manual aplicado depois
+    pelos builders continua sobrescrevendo (furo customizado)."""
+    key = str(getattr(profile, "borne", "") or "").strip()
+    if not key:
+        _apply_borne(data, adv)
+        return
+    from config.components.borne_db import get_borne
+    borne = get_borne(key)
+    if borne is None:
+        _apply_borne(data, adv)
+        return
+    data["terminal_hole_diameter"] = borne.hole_diameter_mm
 
 
 def _default_screw_count(diameter_mm: float) -> int:
@@ -406,7 +448,9 @@ def _apply_woofer_driver(data: dict, profile: ProjectProfile, prefix: str = "") 
         data[cutout_key] = drv.cutout_mm
     if drv.faceplate_diameter_mm is not None:
         data[recess_dia_key] = drv.faceplate_diameter_mm
-    if drv.recess_depth_mm is not None:
+    if drv.recess_required is False:
+        data[recess_dep_key] = 0.0
+    elif drv.recess_depth_mm is not None:
         data[recess_dep_key] = drv.recess_depth_mm
     if drv.screw_count is not None:
         data[screw_count_key] = drv.screw_count
@@ -429,6 +473,7 @@ def build_satellite_spec(profile: ProjectProfile) -> SatelliteSpec:
         if adv.get("wood_thickness"):
             data["panel"] = float(adv["wood_thickness"])
             data["front"] = float(adv["wood_thickness"]) * 2
+        _apply_system_borne(data, profile, adv)
         if adv.get("terminal_hole_diameter") is not None:
             data["terminal_hole_diameter"] = float(adv["terminal_hole_diameter"])
         _apply_brace(data, adv, SatelliteSpec, "satellite")
@@ -454,6 +499,7 @@ def build_subwoofer_spec(profile: ProjectProfile) -> SubwooferSpec:
             data["panel"] = float(adv["wood_thickness"])
             data["front"] = float(adv["wood_thickness"]) * 2
             data["divider"] = float(adv["wood_thickness"]) * 2
+        _apply_system_borne(data, profile, adv)
         if adv.get("terminal_hole_diameter") is not None:
             data["terminal_hole_diameter"] = float(adv["terminal_hole_diameter"])
         _apply_brace(data, adv, SubwooferSpec, "subwoofer")
@@ -512,6 +558,7 @@ def build_center_spec(profile: ProjectProfile) -> CenterSpec:
         if adv.get("wood_thickness"):
             data["panel"] = float(adv["wood_thickness"])
             data["front"] = float(adv["wood_thickness"]) * 2
+        _apply_system_borne(data, profile, adv)
         if adv.get("terminal_hole_diameter") is not None:
             data["terminal_hole_diameter"] = float(adv["terminal_hole_diameter"])
         if adv.get("tweeter_cutout") is not None and adv.get("tweeter_cutout") != "":
@@ -538,6 +585,7 @@ def build_atmos_spec(profile: ProjectProfile) -> AtmosSpec:
         if adv.get("wood_thickness"):
             data["panel"] = float(adv["wood_thickness"])
             data["front"] = float(adv["wood_thickness"])
+        _apply_system_borne(data, profile, adv)
         if adv.get("terminal_hole_diameter") is not None:
             data["terminal_hole_diameter"] = float(adv["terminal_hole_diameter"])
         if adv.get("tweeter_cutout") is not None and adv.get("tweeter_cutout") != "":

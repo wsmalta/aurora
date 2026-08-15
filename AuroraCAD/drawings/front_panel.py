@@ -44,15 +44,16 @@ def generate_satellite_front_panel(spec=None, sat_driver_key="BOMBER6-100-4") ->
     view.centerline(p, tw_y + p, s.width + p, tw_y + p)
     view.centerline(p, wf_y + p, s.width + p, wf_y + p)
 
-    view.circle(
-        cx + p,
-        tw_y + p,
-        s.tweeter_recess_diameter / 2,
-        fill="none",
-        stroke="#666",
-        stroke_width=0.3,
-        stroke_dasharray="4,2",
-    )
+    if s.tweeter_recess_depth > 0:
+        view.circle(
+            cx + p,
+            tw_y + p,
+            s.tweeter_recess_diameter / 2,
+            fill="none",
+            stroke="#666",
+            stroke_width=0.3,
+            stroke_dasharray="4,2",
+        )
     view.circle(
         cx + p, tw_y + p, s.tweeter_cutout / 2, fill="none", stroke="#000", stroke_width=0.5
     )
@@ -101,7 +102,8 @@ font_size=FONTS.annotation,
     view.leader(cx + p, tw_y + p, f'Furo tweeter Ø{s.tweeter_cutout:.0f}')
     view.leader(cx + p, wf_y + p, f'Furo woofer Ø{s.woofer_cutout:.0f}')
 
-    view.leader(cx + p + 18, tw_y + p - 10, f'Rebaixo Ø{s.tweeter_recess_diameter:.0f} ({s.tweeter_recess_depth:.0f} mm)', direction="right")
+    if s.tweeter_recess_depth > 0:
+        view.leader(cx + p + 18, tw_y + p - 10, f'Rebaixo Ø{s.tweeter_recess_diameter:.0f} ({s.tweeter_recess_depth:.0f} mm)', direction="right")
     view.leader(cx + p + 18, wf_y + p - 10, f'Rebaixo Ø{s.woofer_recess_diameter:.0f} ({s.woofer_recess_depth:.0f} mm)', direction="right")
 
     tw_pcd = s.tweeter_screw_pcd / 2
@@ -112,7 +114,10 @@ font_size=FONTS.annotation,
     view.dim_v(s.width + p + 14, p, tw_y + p, f"Y {s.tweeter_center_y:.0f}", offset=12)
     view.dim_v(s.width + p + 26, tw_y + p, wf_y + p, f"Y {s.woofer_center_y:.0f}", offset=12)
 
-    view.leader(p + s.width + 6, p + s.height - 10, f"Rebaixo prof. {s.woofer_recess_depth:.0f} mm / {s.tweeter_recess_depth:.0f} mm", direction="right")
+    rebaixo_note = f"Rebaixo prof. {s.woofer_recess_depth:.0f} mm"
+    if s.tweeter_recess_depth > 0:
+        rebaixo_note += f" / tweeter {s.tweeter_recess_depth:.0f} mm"
+    view.leader(p + s.width + 6, p + s.height - 10, rebaixo_note, direction="right")
 
     y_note = s.height + p + 38
     view.text(
@@ -260,7 +265,8 @@ def generate_center_front_panel(spec=None, center_driver_key="BOMBER6-100-4") ->
         view.leader(x + p + s.woofer_screw_pcd / 2 + 6, s.transducer_center_y + p + 14, f'PCD {s.woofer_screw_pcd:.0f} ({s.woofer_screw_count}x M6)', direction="right")
 
     # Tweeter (right / center no MTM)
-    view.circle(s.tweeter_center_x + p, s.transducer_center_y + p, s.tweeter_recess_diameter / 2, fill="none", stroke="#666", stroke_width=0.3, stroke_dasharray="4,2")
+    if s.tweeter_recess_depth > 0:
+        view.circle(s.tweeter_center_x + p, s.transducer_center_y + p, s.tweeter_recess_diameter / 2, fill="none", stroke="#666", stroke_width=0.3, stroke_dasharray="4,2")
     view.circle(s.tweeter_center_x + p, s.transducer_center_y + p, s.tweeter_cutout / 2, fill="none", stroke="#000", stroke_width=0.5)
     _screw_circle(view, s.tweeter_center_x + p, s.transducer_center_y + p, s.tweeter_screw_pcd, s.tweeter_screw_count, offset_deg=45, diameter=3.5)
     view.text(s.tweeter_center_x + p, s.transducer_center_y + p - s.tweeter_cutout / 2 - 8, 'Tweeter 1"', text_anchor="middle", font_size=FONTS.annotation, fill="#555")
@@ -273,7 +279,8 @@ def generate_center_front_panel(spec=None, center_driver_key="BOMBER6-100-4") ->
         view.dim_h(s.woofer_center_x + p, s.woofer_center_x2 + p, s.height + p + 38, f"2x CC {s.woofer_center_x2 - s.woofer_center_x:.0f}", offset=14)
 
     view.leader(s.tweeter_center_x + p, s.transducer_center_y + p, f'Furo tweeter Ø{s.tweeter_cutout:.0f}')
-    view.leader(s.tweeter_center_x + p + 18, s.transducer_center_y + p - 10, f'Rebaixo Ø{s.tweeter_recess_diameter:.0f} ({s.tweeter_recess_depth:.0f} mm)', direction="right")
+    if s.tweeter_recess_depth > 0:
+        view.leader(s.tweeter_center_x + p + 18, s.transducer_center_y + p - 10, f'Rebaixo Ø{s.tweeter_recess_diameter:.0f} ({s.tweeter_recess_depth:.0f} mm)', direction="right")
     view.leader(s.tweeter_center_x + p + s.tweeter_screw_pcd / 2 + 6, s.transducer_center_y + p + 14, f'PCD {s.tweeter_screw_pcd:.0f} ({s.tweeter_screw_count}x M4)', direction="right")
 
     y_note = s.height + p + 64

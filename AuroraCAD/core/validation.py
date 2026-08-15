@@ -74,11 +74,12 @@ def _validate_center(s: CenterSpec, errors: list):
         f"Woofer cutout ({s.woofer_cutout}) < recess ({s.woofer_recess_diameter})",
         errors,
     )
-    _check(
-        s.tweeter_cutout < s.tweeter_recess_diameter,
-        f"Tweeter cutout ({s.tweeter_cutout}) < recess ({s.tweeter_recess_diameter})",
-        errors,
-    )
+    if s.tweeter_recess_depth > 0:
+        _check(
+            s.tweeter_cutout < s.tweeter_recess_diameter,
+            f"Tweeter cutout ({s.tweeter_cutout}) < recess ({s.tweeter_recess_diameter})",
+            errors,
+        )
 
 
 def _validate_satellite(s: SatelliteSpec, errors: list):
@@ -104,21 +105,23 @@ def _validate_satellite(s: SatelliteSpec, errors: list):
         f"Tweeter Y ({s.tweeter_center_y}) deve ser acima do woofer Y ({s.woofer_center_y})",
         errors,
     )
-    _check(
-        s.tweeter_cutout < s.tweeter_recess_diameter,
-        f"Tweeter cutout ({s.tweeter_cutout}) < recess ({s.tweeter_recess_diameter})",
-        errors,
-    )
+    if s.tweeter_recess_depth > 0:
+        _check(
+            s.tweeter_cutout < s.tweeter_recess_diameter,
+            f"Tweeter cutout ({s.tweeter_cutout}) < recess ({s.tweeter_recess_diameter})",
+            errors,
+        )
     _check(
         s.woofer_cutout < s.woofer_recess_diameter,
         f"Woofer cutout ({s.woofer_cutout}) < recess ({s.woofer_recess_diameter})",
         errors,
     )
-    _check(
-        s.tweeter_screw_pcd > s.tweeter_cutout and s.tweeter_screw_pcd < s.tweeter_recess_diameter,
-        f"Tweeter PCD ({s.tweeter_screw_pcd}) must be between cutout ({s.tweeter_cutout}) and recess ({s.tweeter_recess_diameter})",
-        errors,
-    )
+    if s.tweeter_recess_depth > 0:
+        _check(
+            s.tweeter_screw_pcd > s.tweeter_cutout and s.tweeter_screw_pcd < s.tweeter_recess_diameter,
+            f"Tweeter PCD ({s.tweeter_screw_pcd}) must be between cutout ({s.tweeter_cutout}) and recess ({s.tweeter_recess_diameter})",
+            errors,
+        )
     _check(
         s.woofer_screw_pcd > s.woofer_cutout and s.woofer_screw_pcd < s.woofer_recess_diameter,
         f"Woofer PCD ({s.woofer_screw_pcd}) must be between cutout ({s.woofer_cutout}) and recess ({s.woofer_recess_diameter})",

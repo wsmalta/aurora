@@ -255,6 +255,50 @@ class TestTerminalHole:
         assert build_satellite_spec(p).terminal_hole_diameter == 55.5
         assert build_subwoofer_spec(p).terminal_hole_diameter == 52.0
 
+    def test_system_borne_propagates_to_all_cabinets(self):
+        """Borne selecionado no SISTEMA vale para todas as caixas (perfil.borne)."""
+        from config.profile import ProjectProfile, build_satellite_spec, build_subwoofer_spec, build_center_spec, build_atmos_spec
+        from config.components.borne_db import load_all_bornes
+
+        p = ProjectProfile()
+        p.borne = "borne_banana_duplo"
+        expected = load_all_bornes()["borne_banana_duplo"].hole_diameter_mm
+        assert build_satellite_spec(p).terminal_hole_diameter == expected
+        assert build_subwoofer_spec(p).terminal_hole_diameter == expected
+        assert build_center_spec(p).terminal_hole_diameter == expected
+        assert build_atmos_spec(p).terminal_hole_diameter == expected
+
+    def test_system_borne_fallback_to_cabinet_borne(self):
+        """Sem borne no sistema, o borne por caixa do Modo Avançado prevalece."""
+        from config.profile import ProjectProfile, build_satellite_spec
+
+        p = ProjectProfile()
+        p.borne = ""
+        p.advanced_engineering["satellite"]["borne"] = "borne_banana_duplo"
+        from config.components.borne_db import load_all_bornes
+        expected = load_all_bornes()["borne_banana_duplo"].hole_diameter_mm
+        assert build_satellite_spec(p).terminal_hole_diameter == expected
+
+    def test_system_borne_custom_hole_overrides(self):
+        """Furo customizado no avançado sobrescreve o borne do sistema."""
+        from config.profile import ProjectProfile, build_satellite_spec
+
+        p = ProjectProfile()
+        p.borne = "borne_banana_duplo"
+        p.advanced_engineering["satellite"]["terminal_hole_diameter"] = 55.0
+        assert build_satellite_spec(p).terminal_hole_diameter == 55.0
+
+    def test_system_borne_unknown_key_falls_back(self):
+        """Borne do sistema com chave inexistente cai no borne por caixa."""
+        from config.profile import ProjectProfile, build_satellite_spec
+
+        p = ProjectProfile()
+        p.borne = "borne_inexistente"
+        p.advanced_engineering["satellite"]["borne"] = "borne_banana_duplo"
+        from config.components.borne_db import load_all_bornes
+        expected = load_all_bornes()["borne_banana_duplo"].hole_diameter_mm
+        assert build_satellite_spec(p).terminal_hole_diameter == expected
+
     def test_ortho_rear_view_uses_diameter(self):
         from drawings.orthographic import generate_subwoofer_orthographic
         from config.master_spec import SubwooferSpec
@@ -367,6 +411,92 @@ class TestTweeterDriverApplied:
         assert build_atmos_spec(p).tweeter_cutout == pytest.approx(45.0)
 
 
+class TestTweeterNoRecess:
+    """Tweeters que montam em superfície (sem rebaixo/counterbore) — recess_required=False."""
+
+    def _make_driver(self, key="BOMBER-TW"):
+        from acoustic.driver_db import DriverSpec, save_spec
+        from pathlib import Path
+        from contextlib import contextmanager
+
+        @contextmanager
+        def _cm():
+            spec = DriverSpec(
+                key=key,
+                manufacturer="Bomber",
+                model="Kit Tweeter",
+                diameter="1.0 in",
+                fs=1800.0, qts=1.1, qes=1.3, qms=6.0, vas=0.3, sd_cm2=7.1,
+                xmax=0.5, re=4.0, le=0.1, sensitivity=89.0, power_rms=60,
+                cutout_mm=50.0, faceplate_diameter_mm=66.0, recess_depth_mm=None,
+                recess_required=False, screw_count=4, screw_pcd_mm=60.0,
+                screw_size="M3", depth_mm=25.0,
+            )
+            save_spec(spec)
+            try:
+                yield key
+            finally:
+                p = Path(__file__).parent.parent / "drivers" / f"{key}.json"
+                if p.exists():
+                    p.unlink()
+
+        return _cm()
+
+    def test_spec_sets_zero_depth(self):
+        from config.profile import default_profile, build_satellite_spec
+
+        with self._make_driver() as key:
+            p = default_profile()
+            p.tweeter_driver = key
+            spec = build_satellite_spec(p)
+            assert spec.tweeter_cutout == pytest.approx(50.0)
+            assert spec.tweeter_recess_depth == 0.0
+
+    def test_panels_omit_tweeter_recess(self):
+        from config.profile import default_profile, build_satellite_spec
+
+        with self._make_driver() as key:
+            p = default_profile()
+            p.tweeter_driver = key
+            spec = build_satellite_spec(p)
+            from models.satellite import SatelliteCabinet
+
+            cab = SatelliteCabinet(spec=spec)
+            front = cab.panels[0]
+            tweeter_recesses = [r for r in front.recesses if abs(r.y - spec.tweeter_center_y) < 1e-6]
+            assert len(tweeter_recesses) == 0
+            assert any(r.y == pytest.approx(spec.woofer_center_y) for r in front.recesses)
+
+    def test_validation_skips_no_recess_checks(self):
+        from config.profile import default_profile, build_satellite_spec
+        from core.validation import validate_spec
+
+        with self._make_driver() as key:
+            p = default_profile()
+            p.tweeter_driver = key
+            spec = build_satellite_spec(p)
+            errors = validate_spec(spec)
+            recess_msgs = [e.message for e in errors if "Tweeter" in e.message and "recess" in e.message]
+            assert recess_msgs == []
+
+    def test_center_atmos_follow_no_recess(self):
+        from config.profile import default_profile, build_center_spec, build_atmos_spec
+
+        with self._make_driver() as key:
+            p = default_profile()
+            p.tweeter_driver = key
+            assert build_center_spec(p).tweeter_recess_depth == 0.0
+            assert build_atmos_spec(p).tweeter_recess_depth == 0.0
+
+    def test_recess_still_applied_when_required(self):
+        from config.profile import default_profile, build_satellite_spec
+
+        p = default_profile()
+        p.tweeter_driver = "CAT378"
+        spec = build_satellite_spec(p)
+        assert spec.tweeter_recess_depth == pytest.approx(5.0)
+
+
 class TestCabinetElementsToggle:
     def test_satellite_with_and_without_elements(self):
         from core.cad import build_satellite_3d
@@ -380,3 +510,75 @@ class TestCabinetElementsToggle:
         vol_with = solid_with.val().Volume()
         vol_without = solid_without.val().Volume()
         assert vol_with > vol_without
+
+
+class TestDriver3DMonochrome:
+    """Driver 3D monocromático: geometria realista exportada como UM sólido único.
+
+    A janela "Ajustar" e o preview SAÍDA carregam um único STL por elemento —
+    sem manifest de partes coloridas (cada parte carregava assíncrona e exibia
+    fatias do driver a cada instante). As rotinas de construção continuam
+    separando os componentes internamente, mas a exportação gera um único sólido.
+    """
+
+    def _woofer_parts(self):
+        import cadquery as cq
+        from core.cad import _build_realistic_woofer_parts
+        return _build_realistic_woofer_parts(
+            cq, r_out=86.5, r_in=72.6, depth=83.0, recess_depth=7.0,
+            coil_diam=35.0, magnet_diam=100.0, screw_count=8, screw_pcd=146.0)
+
+    def _tweeter_parts(self):
+        import cadquery as cq
+        from core.cad import _build_realistic_tweeter_parts
+        return _build_realistic_tweeter_parts(
+            cq, r_out=51.6, r_in=36.6, depth=30.0, recess_depth=5.0,
+            screw_count=4, screw_pcd=60.0)
+
+    def test_realistic_woofer_single_compound(self):
+        import cadquery as cq
+        from core.cad import _build_realistic_woofer_3d
+        parts = self._woofer_parts()
+        compound = _build_realistic_woofer_3d(
+            cq, r_out=86.5, r_in=72.6, depth=83.0, recess_depth=7.0,
+            coil_diam=35.0, magnet_diam=100.0, screw_count=8, screw_pcd=146.0)
+        sum_parts = sum(p.Volume() for p in parts.values())
+        assert compound.Volume() == pytest.approx(sum_parts, rel=1e-6)
+
+    def test_realistic_tweeter_single_compound(self):
+        import cadquery as cq
+        from core.cad import _build_realistic_tweeter_3d
+        parts = self._tweeter_parts()
+        compound = _build_realistic_tweeter_3d(
+            cq, r_out=51.6, r_in=36.6, depth=30.0, recess_depth=5.0,
+            screw_count=4, screw_pcd=60.0)
+        sum_parts = sum(p.Volume() for p in parts.values())
+        assert compound.Volume() == pytest.approx(sum_parts, rel=1e-6)
+
+    def test_generic_driver_builds_single_solid(self):
+        from acoustic.driver_db import load_all_specs
+        from core.cad import build_generic_driver_3d
+        specs = load_all_specs()
+        for key in ("BOMBER10-4", "BOMBER6-100-4", "DC28F-8"):
+            drv = build_generic_driver_3d(specs.get(key))
+            assert drv is not None
+
+    def test_generic_driver_all_db_builds(self):
+        from acoustic.driver_db import load_all_specs
+        from core.cad import build_generic_driver_3d
+        specs = load_all_specs()
+        for key, spec in specs.items():
+            drv = build_generic_driver_3d(spec)
+            assert drv is not None, f"driver {key} não gerou sólido"
+
+    def test_elements_export_single_stl(self, tmp_path):
+        from core.cad import export_stl_elements
+        from config.profile import default_profile, build_satellite_spec
+
+        spec = build_satellite_spec(default_profile())
+        out = tmp_path / "SAT_elements.stl"
+        export_stl_elements(spec, str(out))
+        assert out.exists() and out.stat().st_size > 0
+        header = out.read_text(encoding="utf-8", errors="ignore")
+        assert header.lstrip().lower().startswith("solid")
+

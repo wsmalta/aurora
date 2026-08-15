@@ -50,11 +50,17 @@ class SatelliteCabinet(Cabinet):
             thickness=s.panel,
             quantity=1,
             recesses=[
-                Recess(
-                    x=cx,
-                    y=tweeter_y,
-                    diameter=s.tweeter_recess_diameter,
-                    depth=s.tweeter_recess_depth,
+                *(
+                    [
+                        Recess(
+                            x=cx,
+                            y=tweeter_y,
+                            diameter=s.tweeter_recess_diameter,
+                            depth=s.tweeter_recess_depth,
+                        )
+                    ]
+                    if s.tweeter_recess_depth > 0
+                    else []
                 ),
                 Recess(
                     x=cx,

@@ -1,0 +1,23 @@
+{
+  "key": "borne_banana_duplo",
+  "manufacturer": "Genérico",
+  "model": "Borne bananeira duplo Ø47",
+  "mount": "circular",
+  "terminals": 2,
+  "hole_diameter_mm": 47.0,
+  "cutout_rect_w_mm": null,
+  "cutout_rect_h_mm": null,
+  "depth_mm": 35.0,
+  "screw_count": 2,
+  "screw_size": "M4",
+  "price_brl": 25.0,
+  "notes": "Borne duplo bananeira (prata/ouro) montado no painel traseiro. Furo circular Ø47 mm — mesmo valor do terminal_hole_diameter padrão do projeto.",
+  "step_model_path": "borne_borne_banana_duplo.step",
+  "step_model_offset_mm": null,
+  "step_model_offset_x": null,
+  "step_model_offset_y": null,
+  "step_model_offset_z": null,
+  "step_model_rotation_x": null,
+  "step_model_rotation_y": 90.0,
+  "step_model_rotation_z": null
+}

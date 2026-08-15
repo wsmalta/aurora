@@ -618,8 +618,13 @@ def generate_mem005(sat_spec=None, sub_spec=None) -> OrthoView:
         f"Dimensões externas {ss.width:.0f}x{ss.height:.0f}x{ss.depth:.0f} mm (±0.3 mm)",
         "Esquadro geral < 0.5 mm",
         f"Frente dupla {ss.front:.0f} mm bem colada (sem bolhas)",
-        f"Rebaixo tweeter Ø{ss.tweeter_recess_diameter:.0f} x {ss.tweeter_recess_depth:.0f} mm (±0.2 mm)",
-        f"Furo tweeter Ø{ss.tweeter_cutout:.0f} mm (±0.2 mm)",
+    ]
+    if ss.tweeter_recess_depth > 0:
+        sat_qc.append(f"Rebaixo tweeter Ø{ss.tweeter_recess_diameter:.0f} x {ss.tweeter_recess_depth:.0f} mm (±0.2 mm)")
+    sat_qc.append(f"Furo tweeter Ø{ss.tweeter_cutout:.0f} mm (±0.2 mm)")
+    if ss.tweeter_recess_depth <= 0:
+        sat_qc.append("Tweeter de montagem em superfície (sem rebaixo)")
+    sat_qc += [
         f"Rebaixo woofer Ø{ss.woofer_recess_diameter:.0f} x {ss.woofer_recess_depth:.0f} mm (±0.2 mm)",
         f"Furo woofer Ø{ss.woofer_cutout:.0f} mm (±0.2 mm)",
         f"Chanfro traseiro 45°, ~{ss.chamfer_width:.0f} mm largura",

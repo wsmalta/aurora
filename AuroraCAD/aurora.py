@@ -747,6 +747,11 @@ def export_stl_models(include_elements: bool = True):
     center_key = getattr(p, "center_driver", "")
 
     def _export_pair(spec, name, tweeter="", woofer="", driver=""):
+        # Arquivo principal: modelo COMPLETO (caixa + drivers embutidos) para
+        # FreeCAD/impressão verem os transdutores no lugar.
+        export_stl(spec, str(base / f"{name}.stl"), include_elements=True,
+                   tweeter_key=tweeter, woofer_key=woofer, driver_key=driver)
+        # Variante _mdf: estrutura MDF pura (sem drivers).
         export_stl(spec, str(base / f"{name}_mdf.stl"), include_elements=False,
                    tweeter_key=tweeter, woofer_key=woofer, driver_key=driver)
         export_stl_elements(spec, str(base / f"{name}_elements.stl"),

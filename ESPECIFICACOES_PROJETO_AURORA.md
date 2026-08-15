@@ -246,12 +246,15 @@
 
 ### 4.6 Bornes
 
+> **Seleção no nível SISTEMA**: o borne é configurado uma vez no perfil (aba Sistema da GUI, campo "Borne / Terminal do Sistema") e vale para **todas as caixas** do projeto — satélites, subwoofer, central e atmos. O diâmetro do furo passante no painel traseiro é derivado do catálogo de bornes selecionado. O Modo Avançado por caixa (`terminal_hole_diameter`) continua disponível como **furo customizado (override)** final. Sem borne no sistema, vale o borne por caixa do avançado (backward compat) ou o valor livre.
+
 | Parâmetro | Valor |
 |-----------|-------|
 | Quantidade | 2 (um por câmara) |
 | Posição Y | 70 mm acima da base |
 | Posição X | Centralizado em cada câmara |
 | Localização | Painel traseiro |
+| Borne padrão do sistema | Banana duplo (Ø 47 mm) |
 
 ### 4.7 Lista de Peças (SUB-007)
 

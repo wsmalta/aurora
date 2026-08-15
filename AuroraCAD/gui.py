@@ -37,6 +37,7 @@ import threading
 _install_exception_hook()
 
 from nicegui import ui, app, Client
+from nicegui import core as nicegui_core
 from starlette.requests import Request
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -140,30 +141,37 @@ def _get_stl_file(filepath: str):
 
 @app.get("/api/preview_element/{driver_key}")
 def _preview_element(driver_key: str, ox: float = 0, oy: float = 0, oz: float = 0,
-                     rx: float = 0, ry: float = 0, rz: float = 0, mode: str = "auto"):
+                     rx: float = 0, ry: float = 0, rz: float = 0, mode: str = "auto",
+                     cab: str = "", category: str = "drivers"):
     """Generate a lightweight STL preview of an element with given offset/rotation.
 
     ``mode`` controls the source of the 3D geometry:
       - "auto" (default): uses the real STEP/STL model when uploaded, otherwise the
-        generic parametric placeholder (``core.cad.build_generic_driver_3d``);
+        generic parametric placeholder;
       - "generic": always the parametric placeholder;
       - "stl": the real uploaded model (falls back to generic if unavailable).
-
-    This guarantees the "Ajustar" dialog renders a preview for ANY element, and lets
-    the user compare the generic image with the project's real STL.
     """
+    if cab:
+        return _preview_element_context(driver_key, ox, oy, oz, rx, ry, rz, mode, cab)
     from core.cad import _load_step, _export_stl_coarse
-    from acoustic.driver_db import load_all_specs
-    specs = load_all_specs()
-    spec = specs.get(driver_key)
+    if category == "bornes":
+        from config.components.borne_db import get_borne
+        spec = get_borne(driver_key)
+    else:
+        from acoustic.driver_db import load_all_specs
+        spec = load_all_specs().get(driver_key)
     if not spec:
         return {"error": "No model"}, 404
     wp = None
     if mode != "generic" and spec.step_model_path and (_STEP_ELEMENTS_DIR / spec.step_model_path).exists():
         wp = _load_step(spec.step_model_path)
     if wp is None:
-        from core.cad import build_generic_driver_3d
-        wp = build_generic_driver_3d(spec)
+        if category == "bornes":
+            from core.cad import build_generic_borne_3d
+            wp = build_generic_borne_3d(spec)
+        else:
+            from core.cad import build_generic_driver_3d
+            wp = build_generic_driver_3d(spec)
     if wp is None:
         return {"error": "Failed to load or build model"}, 500
     try:
@@ -173,10 +181,224 @@ def _preview_element(driver_key: str, ox: float = 0, oy: float = 0, oz: float = 
         wp = wp.translate((ox, oy, oz))
     except Exception:
         pass
-    preview_dir = Path(__file__).parent / "output" / "stl"
+    import hashlib
+    fp = "|".join(str(round(v, 3)) for v in (ox, oy, oz, rx, ry, rz)) + f"|{mode}"
+    fname = _PREVIEW_STL_CACHE.get((driver_key, fp))
+    preview_dir = Path(__file__).parent / "output" / "stl" / "_preview_cache"
+    if fname:
+        cached = preview_dir / fname
+        if cached.exists():
+            from fastapi.responses import FileResponse
+            return FileResponse(str(cached))
     preview_dir.mkdir(parents=True, exist_ok=True)
-    stl_path = preview_dir / f"_preview_{driver_key}.stl"
+    fname = f"_preview_{driver_key}_{hashlib.sha1(fp.encode()).hexdigest()[:10]}.stl"
+    stl_path = preview_dir / fname
     _export_stl_coarse(wp, str(stl_path), deflection=3.0)
+    _PREVIEW_STL_CACHE[(driver_key, fp)] = fname
+    if len(_PREVIEW_STL_CACHE) > 40:
+        for k in [k for k in _PREVIEW_STL_CACHE if k != (driver_key, fp)]:
+            old = preview_dir / _PREVIEW_STL_CACHE.pop(k)
+            try:
+                if old.exists() and old.stem.startswith("_preview_"):
+                    old.unlink()
+            except OSError:
+                pass
+    from fastapi.responses import FileResponse
+    return FileResponse(str(stl_path))
+
+
+def _element_role(profile, driver_key: str, cab: str) -> str:
+    """Map an element to its mounting role inside a cabinet context.
+
+    "sub" for the subwoofer driver, "tweeter" for the profile's tweeter driver,
+    "woofer" otherwise, "terminal" for the back-panel cup (borne catalog key or
+    the legacy "terminal" magic key).
+    """
+    if driver_key == "terminal":
+        return "terminal"
+    try:
+        from config.components.borne_db import load_all_bornes
+        if driver_key in load_all_bornes():
+            return "terminal"
+    except Exception:
+        pass
+    if cab == "sub":
+        return "sub"
+    if driver_key == (getattr(profile, "tweeter_driver", "") or "DC28F-8"):
+        return "tweeter"
+    return "woofer"
+
+
+def _role_mount(spec, role: str) -> tuple:
+    """Return (spec_y, spec_x, cutout, recess_diam, recess_depth) for a mounting role."""
+    if role == "sub":
+        xs = getattr(spec, "driver_centers_x", None) or []
+        return (
+            spec.driver_center_y,
+            xs[0] if xs else None,
+            spec.driver_cutout,
+            spec.driver_recess_diameter,
+            spec.driver_recess_depth,
+        )
+    if role == "tweeter":
+        return (
+            getattr(spec, "tweeter_center_y", getattr(spec, "transducer_center_y", 0.0)),
+            getattr(spec, "tweeter_center_x", None),
+            spec.tweeter_cutout,
+            spec.tweeter_recess_diameter,
+            spec.tweeter_recess_depth,
+        )
+    xs = getattr(spec, "woofer_center_xs", None)
+    return (
+        getattr(spec, "woofer_center_y", getattr(spec, "transducer_center_y", 0.0)),
+        xs[0] if xs else None,
+        spec.woofer_cutout,
+        spec.woofer_recess_diameter,
+        spec.woofer_recess_depth,
+    )
+
+
+def _cab_spec(cab: str):
+    """Build the cabinet spec for a context key (sat/sub/cen/atm) from the active profile."""
+    p = get_profile()
+    if cab == "sub":
+        return build_subwoofer_spec(p)
+    if cab == "cen":
+        from config.profile import build_center_spec
+        return build_center_spec(p)
+    if cab == "atm":
+        from config.profile import build_atmos_spec
+        return build_atmos_spec(p)
+    return build_satellite_spec(p)
+
+
+def _build_context_element(driver_key: str, cab: str, role: str, mode: str,
+                           ox: float, oy: float, oz: float,
+                           rx: float, ry: float, rz: float):
+    """Build the element seated in its cabinet cutout (same CAD frame as the box).
+
+    Prefers the real STEP/STL (mode != "generic"), falling back to the parametric
+    placeholder. Returns a CadQuery solid, or None on failure.
+    """
+    from core.cad import (
+        cq as _cq, _try_load_element_step, _make_driver_3d, _make_terminal_3d,
+        _spec_y_to_cq_z, _subwoofer_chamber_centers,
+    )
+    spec = _cab_spec(cab)
+
+    if role == "terminal":
+        cq_y = 0.0
+        if cab == "sub":
+            cq_y = _subwoofer_chamber_centers(spec)[0]
+        wp = None
+        if mode != "generic":
+            wp = _try_load_element_step(driver_key, spec, 0, cq_y, is_terminal=True,
+                                        offset_xyz=(ox, oy, oz), rotation_xyz=(rx, ry, rz))
+        if wp is None:
+            wp = _make_terminal_3d(_cq, spec, cq_y)
+            try:
+                mcx = (-spec.depth / 2, cq_y, 70 - spec.height / 2)
+                if rx: wp = wp.rotate(mcx, (1, 0, 0), rx)
+                if ry: wp = wp.rotate(mcx, (0, 1, 0), ry)
+                if rz: wp = wp.rotate(mcx, (0, 0, 1), rz)
+            except Exception:
+                pass
+            wp = wp.translate((ox, oy, oz))
+        else:
+            try:
+                if rx: wp = wp.rotate((0, 0, 0), (1, 0, 0), rx)
+                if ry: wp = wp.rotate((0, 0, 0), (0, 1, 0), ry)
+                if rz: wp = wp.rotate((0, 0, 0), (0, 0, 1), rz)
+            except Exception:
+                pass
+            wp = wp.translate((ox, oy, oz))
+        return wp
+
+    spec_y, spec_x, cutout, rec_d, rec_depth = _role_mount(spec, role)
+    wp = None
+    if mode != "generic":
+        wp = _try_load_element_step(driver_key, spec, spec_y, spec_x,
+                                    offset_xyz=(ox, oy, oz), rotation_xyz=(rx, ry, rz))
+    if wp is None:
+        d, w, h = spec.depth, spec.width, spec.height
+        cq_z = _spec_y_to_cq_z(spec_y, h)
+        cq_y = 0.0 if spec_x is None else spec_x - w / 2
+        wp = _make_driver_3d(_cq, spec, cutout, rec_d, rec_depth, spec_y, spec_x, driver_key=driver_key)
+        try:
+            # Rotate about the mounting face center (matches the STEP convention)
+            mcx = (d / 2, cq_y, cq_z)
+            if rx: wp = wp.rotate(mcx, (1, 0, 0), rx)
+            if ry: wp = wp.rotate(mcx, (0, 1, 0), ry)
+            if rz: wp = wp.rotate(mcx, (0, 0, 1), rz)
+        except Exception:
+            pass
+        wp = wp.translate((ox, oy, oz))
+    return wp
+
+
+def _preview_element_context(driver_key: str, ox: float, oy: float, oz: float,
+                             rx: float, ry: float, rz: float, mode: str, cab: str):
+    """STL of the element seated in its cabinet cutout (pair with /api/preview_box)."""
+    import hashlib
+    from core.cad import _export_stl_coarse
+    wp = _build_context_element(driver_key, cab, _element_role(get_profile(), driver_key, cab),
+                                mode, ox, oy, oz, rx, ry, rz)
+    if wp is None:
+        return {"error": "Failed to load or build model"}, 500
+    fp = "|".join(str(round(v, 3)) for v in (ox, oy, oz, rx, ry, rz)) + f"|{mode}|{cab}"
+    fname = _PREVIEW_STL_CACHE.get((driver_key, fp))
+    preview_dir = Path(__file__).parent / "output" / "stl" / "_preview_cache"
+    if fname:
+        cached = preview_dir / fname
+        if cached.exists():
+            from fastapi.responses import FileResponse
+            return FileResponse(str(cached))
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    fname = f"_preview_{driver_key}_{hashlib.sha1(fp.encode()).hexdigest()[:10]}.stl"
+    stl_path = preview_dir / fname
+    _export_stl_coarse(wp, str(stl_path), deflection=3.0)
+    _PREVIEW_STL_CACHE[(driver_key, fp)] = fname
+    if len(_PREVIEW_STL_CACHE) > 40:
+        for k in [k for k in _PREVIEW_STL_CACHE if k != (driver_key, fp)]:
+            old = preview_dir / _PREVIEW_STL_CACHE.pop(k)
+            try:
+                if old.exists() and old.stem.startswith("_preview_"):
+                    old.unlink()
+            except OSError:
+                pass
+    from fastapi.responses import FileResponse
+    return FileResponse(str(stl_path))
+
+
+@app.get("/api/preview_box/{cab}")
+def _preview_box(cab: str):
+    """Coarse STL of the MDF cabinet shell (cutouts, no elements) for a context key.
+
+    Used as the main model in the "Ajustar" dialog context view, paired with the
+    element built by ``/api/preview_element?cab=...`` in the same CAD frame.
+    """
+    import hashlib
+    from core.cad import _build_for_export, _export_stl_coarse
+    spec = _cab_spec(cab)
+    profile_name = _get_active_profile_name()
+    key = (f"box:{cab}", profile_name)
+    fname = _PREVIEW_STL_CACHE.get(key)
+    preview_dir = Path(__file__).parent / "output" / "stl" / "_preview_cache"
+    if fname:
+        cached = preview_dir / fname
+        if cached.exists():
+            from fastapi.responses import FileResponse
+            return FileResponse(str(cached))
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    fname = f"_preview_box_{cab}_{hashlib.sha1(profile_name.encode()).hexdigest()[:8]}.stl"
+    stl_path = preview_dir / fname
+    try:
+        solid = _build_for_export(spec, include_elements=False)
+    except Exception as e:
+        log.error("[preview_box] falha ao construir %s: %s", cab, e)
+        return {"error": str(e)}, 500
+    _export_stl_coarse(solid, str(stl_path), deflection=6.0)
+    _PREVIEW_STL_CACHE[key] = fname
     from fastapi.responses import FileResponse
     return FileResponse(str(stl_path))
 
@@ -186,16 +408,33 @@ async def _upload_model(request: Request):
     from fastapi import UploadFile
     form = await request.form()
     driver_key = form.get("driver_key", "")
+    category = form.get("category", "drivers")
     file: UploadFile | None = form.get("file")
     if not file or not driver_key:
         return {"status": "error", "msg": "Missing file or key"}
     content = await file.read()
     ext = Path(file.filename).suffix.lower().replace(".stp", ".step")
-    dest = _STEP_ELEMENTS_DIR / f"{driver_key}{ext}"
+    
+    prefix = "borne_" if category == "bornes" else ""
+    filename = f"{prefix}{driver_key}{ext}"
+    dest = _STEP_ELEMENTS_DIR / filename
     dest.parent.mkdir(parents=True, exist_ok=True)
     with open(dest, "wb") as f:
         f.write(content)
-    if driver_key != "terminal":
+        
+    if category == "bornes":
+        from config.components.borne_db import get_borne, save_borne
+        b = get_borne(driver_key)
+        if b:
+            old_path = b.step_model_path
+            b.step_model_path = filename
+            save_borne(b)
+            if old_path and old_path != filename:
+                old_file = _STEP_ELEMENTS_DIR / old_path
+                if old_file.exists():
+                    try: old_file.unlink()
+                    except OSError: pass
+    elif driver_key != "terminal":
         from acoustic.driver_db import load_all_specs, load_spec, save_spec, DRIVERS_DIR
         specs = load_all_specs()
         spec = specs.get(driver_key)
@@ -232,6 +471,7 @@ def _get_output_file(filepath: str):
 
 
 _STL_PREVIEW_CACHE: dict[str, bytes] = {}
+_PREVIEW_STL_CACHE: dict[tuple[str, str], str] = {}
 _STL_RENDER_VERSION = "v3"
 
 
@@ -1073,33 +1313,43 @@ def generate():
                                     with ui.row().classes("w-full items-center justify-between gap-2 q-px-md q-pt-xs q-mb-sm"):
                                         with ui.row().classes("items-center gap-1"):
                                             ui.label("Modelo 3D").classes("text-md font-bold text-gray-700")
-                                            ui.select({
-                                                "black": "Preto acetinado",
-                                                "mdf": "Madeira / MDF Premium",
-                                                "blue": "Azul",
-                                                "gray": "Cinza",
-                                            }, value="mdf",
-                                                on_change=lambda e: ui.run_javascript(f"setStlMaterial_{cid}('{e.value}')"))\
-                                                .props("dense outlined options-dense").classes("w-[190px]").tooltip("Material/textura do modelo")
+                                        is_elements_only = "_elements" in filepath.stem
+                                        sel_mat = ui.select({
+                                            "black": "Preto acetinado",
+                                            "mdf": "Madeira / MDF Premium",
+                                            "blue": "Azul",
+                                            "gray": "Cinza",
+                                        }, value="gray" if is_elements_only else "mdf",
+                                            on_change=lambda e: ui.run_javascript(f"setStlMaterial_{cid}('{e.value}')"))
+                                        sel_mat.props("dense outlined options-dense").classes("w-[190px]").props('title="Material/textura do modelo"')
+                                        # Arquivo principal (<name>.stl) = modelo COMPLETO (caixa + drivers
+                                        # embutidos). No preview, para exibir os drivers em CINZA sobre a caixa
+                                        # MDF, carregamos a caixa _mdf (madeira) como mesh principal + o companion
+                                        # _elements (cinza) no mesmo referencial CAD (preserve_frame). Os botões
+                                        # Download/FreeCAD continuam apontando para o arquivo completo real.
+                                        is_mdf_view = filepath.stem.endswith("_mdf")
                                         base_stem = filepath.stem.replace("_mdf", "").replace("_elements", "")
                                         elements_rel = str((filepath.parent / f"{base_stem}_elements.stl").relative_to(OUTPUT_DIR)).replace("\\", "/") if (filepath.parent / f"{base_stem}_elements.stl").exists() else ""
-                                        is_elements_only = "_elements" in filepath.stem
-                                        has_elements = bool(elements_rel) and not is_elements_only
-                                        if has_elements:
-                                            ui.separator().props("vertical").classes("q-mx-sm")
-                                            ui.label("Elementos:").classes("text-xs text-gray-600")
-                                            ui.switch(value=True, on_change=lambda e: ui.run_javascript(f"setElementsVisible_{cid}({str(e.value).lower()})"))\
-                                                .props("dense size=sm").tooltip("Mostrar/ocultar drivers e bornes")
+                                        mdf_rel = str((filepath.parent / f"{base_stem}_mdf.stl").relative_to(OUTPUT_DIR)).replace("\\", "/") if (filepath.parent / f"{base_stem}_mdf.stl").exists() else ""
+                                        viewer_main = rel_path
+                                        viewer_elements = ""
+                                        viewer_preserve = False
+                                        if not is_mdf_view and not is_elements_only and mdf_rel and elements_rel:
+                                            # Preview do principal: caixa MDF (madeira) como mesh principal +
+                                            # companion _elements (cinza) no mesmo referencial CAD.
+                                            viewer_main = mdf_rel
+                                            viewer_elements = elements_rel
+                                            viewer_preserve = True
                                         with ui.row().classes("items-center gap-2"):
                                             ui.button("Baixar Arquivo STL", icon="download",
                                                       on_click=lambda r=rel_path: ui.run_javascript(f"window.open('/api/output_file/{r}', '_blank');"))\
-                                                .props("unelevated size=sm color=primary").tooltip("Baixar arquivo 3D STL")
+                                                .props("unelevated size=sm color=primary").props('title="Baixar arquivo 3D STL"')
                                             ui.button("Abrir no FreeCAD", icon="open_in_new",
                                                       on_click=lambda p=filepath: open_in_freecad(p))\
-                                                .props("unelevated size=sm color=deep-purple").tooltip("Abrir modelo no FreeCAD")
+                                                .props("unelevated size=sm color=deep-purple").props('title="Abrir modelo no FreeCAD"')
                                     with ui.column().classes("w-full flex-1 items-stretch").style("min-height: 400px; background: #ffffff; border-radius: 8px; position: relative;") as stl_3d_box:
                                         ui.html(f'<div id="{cid}" style="width:100%;height:100%;min-height:400px;position:relative"></div>')
-                                ui.run_javascript(_stl_viewer_js(cid, rel_path, elements_rel, is_elements_only))
+                                ui.run_javascript(_stl_viewer_js(cid, viewer_main, viewer_elements, is_elements_only, viewer_preserve))
                             elif filepath.suffix == ".txt":
                                 try:
                                     txt_content = filepath.read_text(encoding="utf-8")
@@ -1122,7 +1372,7 @@ def generate():
                         with ui.row().classes("gap-2"):
                             ui.button("ZOOM", icon="fit_screen", on_click=lambda: ui.run_javascript("viewerReset()")).props("outline size=sm title=Resetar zoom")
                             ui.button("Atualizar", icon="refresh", on_click=lambda: refresh_output_view()).props("outline size=sm")
-                            panel_btns["folders"] = ui.button("Pastas", icon="folder", on_click=_toggle_pastas_btn).props("color=primary size=sm").tooltip("Mostra/oculta os quadros de Pastas e Arquivos")
+                            panel_btns["folders"] = ui.button("Pastas", icon="folder", on_click=_toggle_pastas_btn).props("color=primary size=sm title='Mostra/oculta os quadros de Pastas e Arquivos'")
                             ui.button("Gerar Backup (ZIP)", on_click=lambda: make_backup(), icon="archive").props("color=secondary size=sm")
                         _clear_all_dlg = ui.dialog()
                         with _clear_all_dlg, ui.card().classes("q-pa-lg min-w-[420px]"):
@@ -1169,7 +1419,7 @@ def generate():
                                                     ui.label(size_str).classes("text-xs text-gray-600 dark:text-gray-400")
                                                     if previewable:
                                                         ui.label("prévia").classes("text-[10px] text-teal-600 dark:text-teal-300")
-                                                ui.button(icon="open_in_new", on_click=lambda r=rel_str: ui.run_javascript(f"window.open('/api/output_file/{r}', '_blank');")).props("flat dense round size=xs").classes("text-gray-400 hover:text-primary").tooltip("Abrir em janela exclusiva")
+                                                ui.button(icon="open_in_new", on_click=lambda r=rel_str: ui.run_javascript(f"window.open('/api/output_file/{r}', '_blank');")).props("flat dense round size=xs title='Abrir em janela exclusiva'").classes("text-gray-400 hover:text-primary")
 
                     def select_folder(name):
                         selected_folder[0] = name
@@ -1245,8 +1495,8 @@ def generate():
                                             ui.icon("folder", size="16px").classes("text-amber-500" if not is_sel else "text-white")
                                             ui.label(sd.name).classes("text-sm")
                                         with ui.row().classes("gap-1"):
-                                             ui.button(icon="open_in_new", on_click=lambda s=sd.name: open_output_folder(s)).props("flat dense round size=xs").classes("text-gray-400 hover:text-primary").tooltip("Abrir pasta no Explorer")
-                                             ui.button(icon="delete", on_click=lambda s=sd.name: confirm_clear_folder(s)).props("flat dense round size=xs").classes("text-gray-400 hover:text-negative").tooltip("Limpar pasta")
+                                             ui.button(icon="open_in_new", on_click=lambda s=sd.name: open_output_folder(s)).props("flat dense round size=xs title='Abrir pasta no Explorer'").classes("text-gray-400 hover:text-primary")
+                                             ui.button(icon="delete", on_click=lambda s=sd.name: confirm_clear_folder(s)).props("flat dense round size=xs title='Limpar pasta'").classes("text-gray-400 hover:text-negative")
 
                     def refresh_output_view():
                         refresh_folders()
@@ -1258,15 +1508,15 @@ def generate():
                             folders_card[0] = f_card
                             with ui.row().classes("w-full items-center justify-between q-mb-sm"):
                                 ui.label("Pastas").classes("text-base font-bold")
-                                ui.button("Recolher", icon="chevron_left", on_click=_toggle_pastas_btn).props("flat dense size=sm").classes("text-gray-500").tooltip("Recolher Pastas")
+                                ui.button("Recolher", icon="chevron_left", on_click=_toggle_pastas_btn).props("flat dense size=sm title='Recolher Pastas'").classes("text-gray-500")
                             folders_container[0] = ui.column().classes("w-full gap-1 overflow-y-auto").style("max-height: calc(100vh - 360px)")
                         with ui.card().props("flat bordered").classes("w-[320px] flex-none") as arq_card:
                             files_card[0] = arq_card
                             with ui.row().classes("w-full items-center justify-between q-mb-sm"):
                                 with ui.row().classes("items-center gap-2 flex-1 min-w-0"):
-                                    ui.button(icon="arrow_back", on_click=back_to_folders).props("flat dense round size=sm").tooltip("Voltar para Pastas")
+                                    ui.button(icon="arrow_back", on_click=back_to_folders).props("flat dense round size=sm title='Voltar para Pastas'")
                                     files_title_label[0] = ui.label("Arquivos").classes("text-base font-bold truncate")
-                                ui.button("Recolher", icon="chevron_left", on_click=_toggle_pastas_btn).props("flat dense size=sm").classes("text-gray-500").tooltip("Recolher painel")
+                                ui.button("Recolher", icon="chevron_left", on_click=_toggle_pastas_btn).props("flat dense size=sm title='Recolher painel'").classes("text-gray-500")
                             files_container[0] = ui.column().classes("w-full gap-1 overflow-y-auto").style("max-height: calc(100vh - 360px)")
                         # Iniciar exibindo apenas o de pastas
                         if files_card[0] is not None:
@@ -1276,11 +1526,11 @@ def generate():
                                 current_file_label[0] = ui.label("Nenhum arquivo selecionado").classes("text-sm font-bold truncate")
                                 with ui.row().classes("items-center gap-1 flex-none"):
                                     ui.button("Janela exclusiva", icon="open_in_new",
-                                              on_click=_open_exclusive).props("outline size=sm").tooltip("Abre o arquivo em uma nova aba, em janela exclusiva com visualização total")
+                                              on_click=_open_exclusive).props("outline size=sm title='Abre o arquivo em nova aba, janela exclusiva com visualização total'")
                                     ui.button("Baixar", icon="download",
                                               on_click=lambda: ui.run_javascript(
                                                   f"window.open('/api/output_file/{(current_file[0].relative_to(OUTPUT_DIR).as_posix()) if current_file[0] else ''}', '_blank');"
-                                              )).props("outline size=sm").tooltip("Baixa o arquivo atual")
+                                              )).props("outline size=sm title='Baixa o arquivo atual'")
                             preview_card[0] = ui.card().props("flat bordered")\
                                 .classes("w-full flex-1 overflow-hidden min-w-0").style("height: calc(100vh - 440px); min-height: 430px;")
                             with preview_card[0]:
@@ -1291,122 +1541,125 @@ def generate():
 
 @ui.page("/profiles")
 def profiles():
-    _header("AuroraCAD — Gerenciar Perfis")
+    _header("AuroraCAD — Perfis e Presets")
     with ui.row().classes("w-full items-stretch"):
         _sidebar()
-        with ui.row().classes("flex-1 p-6 gap-6"):
-            with ui.card().props("flat bordered").classes("w-[280px]"):
-                ui.label("Perfis").classes("text-base font-bold q-mb-sm")
-                with ui.column().classes("w-full gap-0 overflow-y-auto").style("max-height: calc(100vh - 280px)"):
-                    for name in _refresh_profile_list():
-                        is_active = name == current_profile_name
-                        with ui.row().classes("items-center justify-between w-full q-py-xs cursor-pointer").on("click", lambda n=name: _select_profile(n)):
-                            with ui.row().classes("items-center gap-2"):
-                                ui.icon("radio_button_checked" if is_active else "radio_button_unchecked",
-                                        size="18px").classes("text-primary" if is_active else "text-gray-500")
-                                ui.label(name).classes("text-sm" + (" text-bold text-primary" if is_active else ""))
-                ui.separator().classes("q-my-sm")
-                with ui.row().classes("w-full gap-2 items-stretch"):
-                    ui.button("Novo", on_click=lambda: _navigate("/profile_new"),
-                              icon="add").props("color=primary unelevated").classes("flex-1")
-                    ui.button("Presets", on_click=lambda: _navigate("/presets"),
-                              icon="auto_awesome").props("color=info unelevated").classes("flex-1")
-            with ui.card().props("flat bordered").classes("flex-1"):
-                ui.label("Detalhes").classes("text-base font-bold q-mb-sm")
-                if current_profile:
-                    p = current_profile
-                    topo_label = next((v for k, v in topology_choices() if k == p.topology), p.topology)
-                    fields = [
-                        ("Nome", p.name), ("Descrição", p.description or "—"),
-                        ("Cliente", p.client or "—"), ("Objetivo", p.goal),
-                        ("Assinatura", p.sound_signature), ("Topologia", topo_label),
-                        ("Acabamento", p.finish or "—"),
-                        ("Driver Sat", p.satellite_driver), ("Driver Sub", p.subwoofer_driver),
-                        ("Tweeter", p.tweeter_driver),
-                        ("Sala", f"{p.room.width}×{p.room.length}×{p.room.height} m"),
-                        ("Orçamento", f"R$ {p.budget:.0f}" if p.budget else "—"),
-                        ("Tags", ", ".join(p.tags) if p.tags else "—"),
-                        ("Versão", str(p.version)), ("Criado", p.created or "—"), ("Modificado", p.modified or "—"),
-                    ]
-                    mid = (len(fields) + 1) // 2
-                    col1 = fields[:mid]
-                    col2 = fields[mid:]
-                    with ui.row().classes("w-full gap-4 items-start"):
-                        with ui.column().classes("flex-1 gap-1"):
-                            for label, value in col1:
-                                with ui.row().classes("w-full"):
-                                    ui.label(f"{label}:").classes("text-sm w-[90px] text-gray-400 font-bold")
-                                    ui.label(str(value)).classes("text-sm")
-                        with ui.column().classes("flex-1 gap-1"):
-                            for label, value in col2:
-                                with ui.row().classes("w-full"):
-                                    ui.label(f"{label}:").classes("text-sm w-[90px] text-gray-400 font-bold")
-                                    ui.label(str(value)).classes("text-sm")
-                    with ui.row().classes("gap-2 q-mt-md"):
-                        ui.button("Editar", on_click=lambda: _navigate(f"/profile_edit/{current_profile_name}"),
-                                  icon="edit").props("outline color=primary")
-                        if current_profile_name != "default":
-                            ui.button("Renomear", on_click=lambda n=current_profile_name: _rename_profile(n),
-                                      icon="drive_file_rename_outline").props("outline color=info")
-                        ui.button("Clonar", on_click=lambda: _clone_profile(current_profile_name),
-                                  icon="content_copy").props("outline color=primary")
-                        if current_profile_name != "default":
-                            ui.button("Excluir", on_click=lambda: _confirm_delete(current_profile_name),
-                                      icon="delete").props("outline color=negative")
-                else:
-                    ui.label("Selecione um perfil.").classes("text-gray-400")
+        with ui.column().classes("flex-1 p-6 gap-4"):
+            with ui.tabs().classes("w-full") as tabs:
+                t_profiles = ui.tab("MEUS PERFIS", icon="manage_accounts")
+                t_presets = ui.tab("PRESETS OFICIAIS", icon="auto_awesome")
+            with ui.tab_panels(tabs, value=t_profiles, keep_alive=True).classes("w-full"):
+                with ui.tab_panel(t_profiles):
+                    with ui.row().classes("w-full items-stretch gap-6"):
+                        with ui.card().props("flat bordered").classes("w-[280px]"):
+                            ui.label("Perfis").classes("text-base font-bold q-mb-sm")
+                            with ui.column().classes("w-full gap-0 overflow-y-auto").style("max-height: calc(100vh - 280px)"):
+                                for name in _refresh_profile_list():
+                                    is_active = name == current_profile_name
+                                    with ui.row().classes("items-center justify-between w-full q-py-xs cursor-pointer").on("click", lambda n=name: _select_profile(n)):
+                                        with ui.row().classes("items-center gap-2"):
+                                            ui.icon("radio_button_checked" if is_active else "radio_button_unchecked",
+                                                    size="18px").classes("text-primary" if is_active else "text-gray-500")
+                                            ui.label(name).classes("text-sm" + (" text-bold text-primary" if is_active else ""))
+                            ui.separator().classes("q-my-sm")
+                            with ui.row().classes("w-full gap-2 items-stretch"):
+                                ui.button("Novo Perfil", on_click=lambda: _navigate("/profile_new"),
+                                          icon="add").props("color=primary unelevated").classes("w-full")
+                        with ui.card().props("flat bordered").classes("flex-1"):
+                            ui.label("Detalhes do Perfil Ativo").classes("text-base font-bold q-mb-sm")
+                            if current_profile:
+                                p = current_profile
+                                topo_label = next((v for k, v in topology_choices() if k == p.topology), p.topology)
+                                fields = [
+                                    ("Nome", p.name), ("Descrição", p.description or "—"),
+                                    ("Cliente", p.client or "—"), ("Objetivo", p.goal),
+                                    ("Assinatura", p.sound_signature), ("Topologia", topo_label),
+                                    ("Acabamento", p.finish or "—"),
+                                    ("Driver Sat", p.satellite_driver), ("Driver Sub", p.subwoofer_driver),
+                                    ("Tweeter", p.tweeter_driver),
+                                    ("Sala", f"{p.room.width}×{p.room.length}×{p.room.height} m"),
+                                    ("Orçamento", f"R$ {p.budget:.0f}" if p.budget else "—"),
+                                    ("Tags", ", ".join(p.tags) if p.tags else "—"),
+                                    ("Versão", str(p.version)), ("Criado", p.created or "—"), ("Modificado", p.modified or "—"),
+                                ]
+                                mid = (len(fields) + 1) // 2
+                                col1 = fields[:mid]
+                                col2 = fields[mid:]
+                                with ui.row().classes("w-full gap-4 items-start"):
+                                    with ui.column().classes("flex-1 gap-1"):
+                                        for label, value in col1:
+                                            with ui.row().classes("w-full"):
+                                                ui.label(f"{label}:").classes("text-sm w-[90px] text-gray-400 font-bold")
+                                                ui.label(str(value)).classes("text-sm")
+                                    with ui.column().classes("flex-1 gap-1"):
+                                        for label, value in col2:
+                                            with ui.row().classes("w-full"):
+                                                ui.label(f"{label}:").classes("text-sm w-[90px] text-gray-400 font-bold")
+                                                ui.label(str(value)).classes("text-sm")
+                                with ui.row().classes("gap-2 q-mt-md"):
+                                    ui.button("Editar", on_click=lambda: _navigate(f"/profile_edit/{current_profile_name}"),
+                                              icon="edit").props("outline color=primary")
+                                    if current_profile_name != "default":
+                                        ui.button("Renomear", on_click=lambda n=current_profile_name: _rename_profile(n),
+                                                  icon="drive_file_rename_outline").props("outline color=info")
+                                    ui.button("Clonar", on_click=lambda: _clone_profile(current_profile_name),
+                                              icon="content_copy").props("outline color=primary")
+                                    if current_profile_name != "default":
+                                        ui.button("Excluir", on_click=lambda: _confirm_delete(current_profile_name),
+                                                  icon="delete").props("outline color=negative")
+                            else:
+                                ui.label("Selecione um perfil.").classes("text-gray-400")
+
+                with ui.tab_panel(t_presets):
+                    # Presets view
+                    preset_details_desc = {
+                        "Audiophile": "Foco total na fidelidade e resposta em frequência linear. Ideal para audição crítica de gravações acústicas e vocais. Utiliza drivers selecionados de baixa distorção, gabinete selado otimizado para transientes perfeitos e acabamento em nogueira escovada.",
+                        "Home Theater": "Projetado para impacto dinâmico e imersão em filmes e séries. Configuração 2.1 ou 5.1 robusta com reforços estruturais extras, assinatura sonora 'warm' (graves encorpados) e alto SPL para efeitos cinematográficos.",
+                        "Bookshelf": "Solução compacta para estantes ou uso nearfield em mesas. Equilíbrio perfeito entre tamanho reduzido e resposta de graves estendida, com assinatura brilhante e detalhada.",
+                        "Studio": "Monitor de referência analítico para produção musical e mixagem. Resposta cirúrgica e sem coloração sonora (assinatura clínica), permitindo identificar falhas na mixagem com precisão absoluta.",
+                        "Party": "Desenvolvido para eventos, festas e sonorização de ambientes amplos. Prioriza alta eficiência, SPL máximo, gabinetes reforçados e graves profundos (bass-heavy).",
+                        "Outdoor": "Projetado para áreas externas, varandas e jardins. Utiliza materiais e acabamentos resistentes a intempéries (poliuretano marinho) e assinatura sonora energizada para ambientes abertos.",
+                    }
+
+                    def _show_preset_detail(name: str):
+                        info = PRESETS.get(name, {})
+                        desc = preset_details_desc.get(name, info.get("description", ""))
+                        d = ui.dialog()
+                        with d, ui.card().props("flat bordered").classes("min-w-[450px] q-pa-lg"):
+                            ui.label(f"Preset: {name}").classes("text-lg font-bold text-primary")
+                            ui.separator().classes("q-my-md")
+                            ui.label(desc).classes("text-sm text-gray-700 dark:text-gray-200 q-mb-md")
+                            ui.label(f"Objetivo (Goal): {info.get('goal', '—')}").classes("text-xs font-bold")
+                            ui.label(f"Assinatura Sonora: {info.get('sound_signature', '—')}").classes("text-xs font-bold")
+                            ui.label(f"Acabamento Padrão: {info.get('finish', '—')}").classes("text-xs font-bold")
+                            if info.get('tags'):
+                                ui.label(f"Tags: {', '.join(info.get('tags'))}").classes("text-xs text-gray-500 q-mt-sm")
+                            ui.button("Fechar", on_click=d.close).props("color=primary flat").classes("w-full q-mt-md")
+                        d.open()
+
+                    with ui.row().classes("w-full gap-4 items-stretch flex-wrap"):
+                        for name, info in PRESETS.items():
+                            with ui.card().props("flat bordered").classes("flex-1 min-w-[280px] max-w-[350px] flex flex-col"):
+                                ui.label(name).classes("text-base font-bold")
+                                ui.label(info.get("description", "")).classes("text-sm text-gray-700 dark:text-gray-200 q-mt-sm").style("min-height: 2.8rem")
+                                ui.separator().classes("q-my-sm")
+                                for k, v in [("Goal", info.get("goal")), ("Assinatura", info.get("sound_signature")),
+                                             ("Acabamento", info.get("finish"))]:
+                                    ui.label(f"{k}: {v}").classes("text-xs")
+                                tags = info.get("tags", [])
+                                if tags:
+                                    ui.label(f"Tags: {', '.join(tags)}").classes("text-xs")
+                                ui.space()
+                                with ui.row().classes("w-full gap-2 q-mt-sm items-center"):
+                                    ui.button("Detalhes", on_click=lambda n=name: _show_preset_detail(n),
+                                              icon="info").props("outline color=info size=sm").classes("flex-1").style("height: 38px;")
+                                    ui.button("Criar Perfil", on_click=lambda n=name: _apply_preset(n),
+                                              icon="add").props("color=primary size=sm").classes("flex-1").style("height: 38px;")
 
 
 @ui.page("/presets")
 def presets_page():
-    _header("AuroraCAD — Presets")
-
-    preset_details_desc = {
-        "Audiophile": "Foco total na fidelidade e resposta em frequência linear. Ideal para audição crítica de gravações acústicas e vocais. Utiliza drivers selecionados de baixa distorção, gabinete selado otimizado para transientes perfeitos e acabamento em nogueira escovada.",
-        "Home Theater": "Projetado para impacto dinâmico e imersão em filmes e séries. Configuração 2.1 ou 5.1 robusta com reforços estruturais extras, assinatura sonora 'warm' (graves encorpados) e alto SPL para efeitos cinematográficos.",
-        "Bookshelf": "Solução compacta para estantes ou uso nearfield em mesas. Equilíbrio perfeito entre tamanho reduzido e resposta de graves estendida, com assinatura brilhante e detalhada.",
-        "Studio": "Monitor de referência analítico para produção musical e mixagem. Resposta cirúrgica e sem coloração sonora (assinatura clínica), permitindo identificar falhas na mixagem com precisão absoluta.",
-        "Party": "Desenvolvido para eventos, festas e sonorização de ambientes amplos. Prioriza alta eficiência, SPL máximo, gabinetes reforçados e graves profundos (bass-heavy).",
-        "Outdoor": "Projetado para áreas externas, varandas e jardins. Utiliza materiais e acabamentos resistentes a intempéries (poliuretano marinho) e assinatura sonora energizada para ambientes abertos.",
-    }
-
-    def _show_preset_detail(name: str):
-        info = PRESETS.get(name, {})
-        desc = preset_details_desc.get(name, info.get("description", ""))
-        d = ui.dialog()
-        with d, ui.card().props("flat bordered").classes("min-w-[450px] q-pa-lg"):
-            ui.label(f"Preset: {name}").classes("text-lg font-bold text-primary")
-            ui.separator().classes("q-my-md")
-            ui.label(desc).classes("text-sm text-gray-700 dark:text-gray-200 q-mb-md")
-            ui.label(f"Objetivo (Goal): {info.get('goal', '—')}").classes("text-xs font-bold")
-            ui.label(f"Assinatura Sonora: {info.get('sound_signature', '—')}").classes("text-xs font-bold")
-            ui.label(f"Acabamento Padrão: {info.get('finish', '—')}").classes("text-xs font-bold")
-            if info.get('tags'):
-                ui.label(f"Tags: {', '.join(info.get('tags'))}").classes("text-xs text-gray-500 q-mt-sm")
-            ui.button("Fechar", on_click=d.close).props("color=primary flat").classes("w-full q-mt-md")
-        d.open()
-
-    with ui.row().classes("w-full items-stretch"):
-        _sidebar()
-        with ui.column().classes("flex-1 p-6 gap-4"):
-            with ui.row().classes("w-full gap-4 items-stretch"):
-                for name, info in PRESETS.items():
-                    with ui.card().props("flat bordered").classes("flex-1 min-w-[250px] max-w-[350px] flex flex-col"):
-                        ui.label(name).classes("text-base font-bold")
-                        ui.label(info.get("description", "")).classes("text-sm text-gray-700 dark:text-gray-200 q-mt-sm").style("min-height: 2.8rem")
-                        ui.separator().classes("q-my-sm")
-                        for k, v in [("Goal", info.get("goal")), ("Assinatura", info.get("sound_signature")),
-                                     ("Acabamento", info.get("finish"))]:
-                            ui.label(f"{k}: {v}").classes("text-xs")
-                        tags = info.get("tags", [])
-                        if tags:
-                            ui.label(f"Tags: {', '.join(tags)}").classes("text-xs")
-                        ui.space()
-                        with ui.row().classes("w-full gap-2 q-mt-sm items-center"):
-                            ui.button("Detalhes", on_click=lambda n=name: _show_preset_detail(n),
-                                      icon="info").props("outline color=info size=sm").classes("flex-1").style("height: 38px;")
-                            ui.button("Criar Perfil", on_click=lambda n=name: _apply_preset(n),
-                                      icon="add").props("color=primary size=sm").classes("flex-1").style("height: 38px;")
+    ui.navigate.to("/profiles")
 
 
 @ui.page("/dossier")
@@ -1764,6 +2017,7 @@ def profile_edit(name: str):
         "use_advanced_specs": getattr(p, 'use_advanced_specs', False),
         "advanced_engineering": dict(getattr(p, 'advanced_engineering', {})),
         "design": asdict(p.design) if getattr(p, 'design', None) else {},
+        "borne": getattr(p, 'borne', "") or "",
     }
 
     cb_adv = [None]
@@ -2330,6 +2584,43 @@ def profile_edit(name: str):
                             _render_profile_drivers()
                         tab_reset["sistema"].append(_reset_sistema_drivers)
 
+                    # ── Borne do Sistema (optativo) ──────────────────────────
+                    with ui.card().props("flat bordered").classes("w-full q-pa-lg"):
+                        with ui.row().classes("w-full items-center justify-between q-mb-md"):
+                            with ui.row().classes("items-center gap-1"):
+                                ui.label("Borne / Terminal do Sistema").classes("text-lg font-bold")
+                                _info("Selecione o borne/terminal do painel traseiro usado no sistema. "
+                                      "A seleção vale para TODAS as caixas: o Ø do furo passante vem do "
+                                      "catálogo de bornes. Deixe em 'Padrão por caixa' para cada caixa usar "
+                                      "o borne/furo definido no Modo Avançado.")
+                        from config.components.borne_db import load_all_bornes
+                        _bornes_cat = load_all_bornes()
+                        _borne_cur = edited_data.get("borne", "") or ""
+                        _borne_opts = [("Padrão por caixa", "")]
+                        for _bk, _bs in sorted(_bornes_cat.items()):
+                            _borne_opts.append(
+                                (f"{_bs.display_name()} · Ø {_bs.hole_diameter_mm:.0f} mm", _bk))
+                        _borne_label_of = {v: l for l, v in _borne_opts}
+                        _borne_val = _borne_label_of.get(_borne_cur, "Padrão por caixa")
+
+                        _borne_sel = ui.select([l for l, _ in _borne_opts], value=_borne_val,
+                                               label="Borne / Terminal do sistema").props("outlined dense").classes("w-full")
+
+                        def _on_borne_change(e):
+                            edited_data["borne"] = dict((v, l) for l, v in _borne_opts).get(e.value, "") or ""
+                            mark_dirty("sistema")
+                        _borne_sel.on("change", _on_borne_change)
+                        ui.label("O Ø do furo passante no desenho técnico (fundo da caixa) é derivado "
+                                 "do borne selecionado; para um furo diferente numa caixa específica, "
+                                 "use o campo 'Diâmetro do Furo do Borne' do Modo Avançado.")\
+                            .classes("text-2xs text-gray-400 italic q-mt-xs")
+
+                        def _reset_sistema_borne():
+                            sv = _saved()
+                            edited_data["borne"] = getattr(sv, "borne", "") or ""
+                            _borne_sel.set_value(_borne_label_of.get(edited_data["borne"], "Padrão por caixa"))
+                        tab_reset["sistema"].append(_reset_sistema_borne)
+
                 # ── Estado avançado + resets das abas seguintes ───────────
                 edited_adv = dict(getattr(p, 'advanced_engineering', {}))
                 design_map = edited_data["design"]
@@ -2480,9 +2771,10 @@ def profile_edit(name: str):
                                 with ui.column().classes("w-full gap-0 q-mt-sm"):
                                     with ui.row().classes("w-full items-center gap-1"):
                                         ui.label("Diâmetro do Furo do Borne (mm)").classes("text-sm text-gray-700 dark:text-gray-100")
-                                        _info("Diâmetro do furo redondo no painel traseiro para instalação do terminal "
-                                              "borne (ex: borne redondo de 47 mm). O furo aparece no desenho técnico "
-                                              "do fundo da caixa.")
+                                        _info("Furo CUSTOMIZADO para o borne no painel traseiro (override). "
+                                              "Quando o borne do Sistema está selecionado (aba Sistema), o Ø "
+                                              "vem do catálogo; preencha aqui apenas para forçar um diâmetro "
+                                              "diferente nesta caixa. Deixe como está para usar o borne/furo padrão.")
                                     wd["terminal_hole_diameter"] = (ui.input(placeholder="Diâmetro do Furo do Borne (mm)", value=str(adv_map.get("terminal_hole_diameter", 47.0))).props("outlined dense type=number step=0.5 min=10 max=120").classes("w-full"), float)
 
                                 if cab_key in ("satellite", "center", "atmos"):
@@ -4811,11 +5103,9 @@ def configure_page():
             for href, icon, label in [
                 ("/", "dashboard", "Dashboard"),
                 ("/generate", "play_circle", "Gerar"),
-                ("/viewer", "visibility", "Visualizar"),
                 ("/profiles", "manage_accounts", "Perfis"),
-                ("/presets", "auto_awesome", "Presets"),
-                ("/drivers", "speaker", "Drivers"),
-                ("/output", "folder", "Saída"),
+                ("/dossier", "description", "Relatório"),
+                ("/drivers", "widgets", "Componentes"),
             ]:
                 def nav(h=href):
                     ui.run_javascript(f"window.location.href='{h}'")
@@ -5163,7 +5453,22 @@ document.addEventListener('wheel', function(ev) {
 _stl_viewer_seq = [0]
 
 
-def _stl_viewer_js(cid: str, rel_path: str, elements_rel: str = "", is_elements_only: bool = False) -> str:
+def _stl_file_version(rel_path: str) -> str:
+    """Cache-busting version for an STL under output/, from the file's stat.
+
+    Browsers and THREE.Cache (FileLoader) reuse responses with the same URL;
+    this makes the URL change whenever the file is regenerated, so the SAÍDA
+    preview never shows a stale mesh.
+    """
+    try:
+        st = (OUTPUT_DIR / rel_path).stat()
+        return f"{st.st_size}-{st.st_mtime_ns & 0xFFFFFFFFFFFFFFFF}"
+    except OSError:
+        return "0"
+
+
+def _stl_viewer_js(cid: str, rel_path: str, elements_rel: str = "",
+                   is_elements_only: bool = False, preserve_frame: bool = False) -> str:
     """Builds the three.js viewer script for STL containers.
 
     Supports a companion elements STL (e.g. SAT_satelite_elements.stl)
@@ -5172,18 +5477,39 @@ def _stl_viewer_js(cid: str, rel_path: str, elements_rel: str = "", is_elements_
     When is_elements_only=True, the loaded file is itself an elements STL
     and gets a dark gray material instead of the MDF wood texture.
 
+    When preserve_frame=True both STLs share the same CAD frame (e.g. a driver
+    seated in its cabinet cutout): geometries are NOT recentered on their own
+    bounding boxes, so the relative position is kept exact. The camera still
+    frames the main geometry (the cabinet).
+
     NiceGUI rejects <script> inside ui.html(), so the logic runs via
     ui.run_javascript() against a unique container id.
     """
     has_elements = bool(elements_rel)
     initial_mat = "'gray'" if is_elements_only else "'mdf'"
+    if rel_path.startswith("/"):
+        stl_url = rel_path
+        preview_url = rel_path
+    else:
+        stl_url = f"/api/stl_file/{rel_path}"
+        preview_url = f"/api/stl_preview/{rel_path}?v={_STL_RENDER_VERSION}"
+    if elements_rel:
+        elements_url = elements_rel if elements_rel.startswith("/") else f"/api/stl_file/{elements_rel}"
+    else:
+        elements_url = ""
+    if not rel_path.startswith("/"):
+        stl_url = f"{stl_url}?v={_stl_file_version(rel_path)}"
+        if has_elements and not elements_url.startswith("/"):
+            elements_url = f"{elements_url}?v={_stl_file_version(elements_url.split('?')[0])}"
     return f"""(function() {{
   const CONTAINER_ID = '{cid}';
-  const STL_URL = '/api/stl_file/{rel_path}';
-  const ELEMENTS_URL = '{'/api/stl_file/' + elements_rel if has_elements else ''}';
-  const PREVIEW_URL = '/api/stl_preview/{rel_path}?v={_STL_RENDER_VERSION}';
+  const STL_URL = '{stl_url}';
+  const ELEMENTS_URL = '{elements_url}';
+  let currentElementsUrl = ELEMENTS_URL;
+  const PREVIEW_URL = '{preview_url}';
   const INITIAL_MAT = {initial_mat};
   const IS_ELEMENTS_ONLY = {str(is_elements_only).lower()};
+  const PRESERVE_FRAME = {str(preserve_frame).lower()};
   function showFallback(container, why) {{
     container.innerHTML = '<div style="position:relative;width:100%;height:100%">'
       + '<img src="' + PREVIEW_URL + '&t=' + Date.now() + '" alt="Prévia 3D renderizada no servidor" '
@@ -5253,10 +5579,28 @@ def _stl_viewer_js(cid: str, rel_path: str, elements_rel: str = "", is_elements_
       console.log('[stl-viewer] falha ao gerar UVs', e.message);
     }}
   }}
+  function showLoading(container, msg) {{
+    let el = container.querySelector('.stl-loading');
+    if (!el) {{
+      el = document.createElement('div');
+      el.className = 'stl-loading';
+      el.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;'
+        + 'display:flex;align-items:center;justify-content:center;'
+        + 'color:#64748b;font-family:sans-serif;font-size:14px;'
+        + 'background:#f8fafc;z-index:5;';
+      container.appendChild(el);
+    }}
+    el.textContent = msg || 'Carregando modelo 3D...';
+  }}
+  function hideLoading(container) {{
+    const el = container.querySelector('.stl-loading');
+    if (el) el.remove();
+  }}
   function initStlViewer() {{
     const container = document.getElementById(CONTAINER_ID);
     if (!container || container._initialized) return;
     container._initialized = true;
+    showLoading(container, 'Carregando modelo 3D...');
     if (typeof THREE === 'undefined' || typeof THREE.STLLoader === 'undefined') {{
       showFallback(container, 'Bibliotecas 3D three.js / STLLoader não carregaram.');
       return;
@@ -5341,9 +5685,9 @@ def _stl_viewer_js(cid: str, rel_path: str, elements_rel: str = "", is_elements_
           mat.metalness = 0.2;
         }} else if (type === 'gray') {{
           mat.map = null;
-          mat.color.setHex(0x64748b);
-          mat.roughness = 0.5;
-          mat.metalness = 0.2;
+          mat.color.setHex(0x8899aa);
+          mat.roughness = 0.3;
+          mat.metalness = 0.35;
         }}
         if (edgeLinesRef) {{
           edgeLinesRef.visible = true;
@@ -5362,7 +5706,52 @@ def _stl_viewer_js(cid: str, rel_path: str, elements_rel: str = "", is_elements_
 
     const loader = new THREE.STLLoader();
 
-    function loadModel(url) {{
+    function clearCompanion() {{
+      if (elemMeshRef) {{
+        scene.remove(elemMeshRef);
+        try {{ elemMeshRef.geometry.dispose(); }} catch (ee) {{}}
+        elemMeshRef = null;
+      }}
+    }}
+
+    function loadCompanion(url) {{
+      if (!url) {{ clearCompanion(); return; }}
+      const elemLoader = new THREE.STLLoader();
+      elemLoader.load(url,
+        function (elemGeom) {{
+          try {{
+            elemGeom.rotateX(-Math.PI / 2);
+            if (!PRESERVE_FRAME) {{
+              elemGeom.computeBoundingBox();
+              const eb = elemGeom.boundingBox;
+              const eCenter = new THREE.Vector3();
+              eb.getCenter(eCenter);
+              elemGeom.translate(-eCenter.x, -eCenter.y, -eCenter.z);
+            }}
+            const elemMat = new THREE.MeshStandardMaterial({{
+              color: 0x8899aa, roughness: 0.4, metalness: 0.3,
+            }});
+            clearCompanion();
+            elemMeshRef = new THREE.Mesh(elemGeom, elemMat);
+            const elemEdges = new THREE.EdgesGeometry(elemGeom, 15);
+            const elemEdgeMat = new THREE.LineBasicMaterial({{ color: 0x2a2a2a, linewidth: 1 }});
+            elemMeshRef.add(new THREE.LineSegments(elemEdges, elemEdgeMat));
+            scene.add(elemMeshRef);
+            _reframeScene();
+            console.log('[stl-viewer] elementos carregados:', elemGeom.attributes.position.count, 'verts');
+          }} catch (ee) {{
+            console.log('[stl-viewer] erro ao processar elementos:', ee.message);
+          }}
+        }},
+        undefined,
+        function (err) {{
+          console.log('[stl-viewer] erro ao carregar elementos:', (err && err.message) || err);
+        }}
+      );
+    }}
+
+    function loadModel(url, finalMat) {{
+      showLoading(container, 'Carregando modelo 3D...');
       if (meshRef) {{
         scene.remove(meshRef);
         try {{ meshRef.geometry.dispose(); }} catch (ee) {{}}
@@ -5370,6 +5759,7 @@ def _stl_viewer_js(cid: str, rel_path: str, elements_rel: str = "", is_elements_
       }}
       loader.load(url,
         function (geometry) {{
+          hideLoading(container);
           try {{
             geometry.rotateX(-Math.PI / 2);
             geometry.computeBoundingBox();
@@ -5378,7 +5768,9 @@ def _stl_viewer_js(cid: str, rel_path: str, elements_rel: str = "", is_elements_
             box.getSize(size);
             const center = new THREE.Vector3();
             box.getCenter(center);
-            geometry.translate(-center.x, -center.y, -center.z);
+            if (!PRESERVE_FRAME) {{
+              geometry.translate(-center.x, -center.y, -center.z);
+            }}
             geometryRef = geometry;
             mat = new THREE.MeshStandardMaterial({{ color: 0x1e293b, roughness: 0.3, metalness: 0.3 }});
             const mesh = new THREE.Mesh(geometry, mat);
@@ -5389,51 +5781,29 @@ def _stl_viewer_js(cid: str, rel_path: str, elements_rel: str = "", is_elements_
             mesh.add(edgeLines);
             scene.add(mesh);
             meshRef = mesh;
-            applyMaterial(INITIAL_MAT);
+            applyMaterial(finalMat || INITIAL_MAT);
             console.log('[stl-viewer] modelo carregado:', geometry.attributes.position.count, 'verts');
 
             // Load companion elements STL (drivers, terminals) once, with a dark metallic material
-            if (ELEMENTS_URL && !IS_ELEMENTS_ONLY && !companionAdded) {{
+            if (currentElementsUrl && !IS_ELEMENTS_ONLY && !companionAdded) {{
               companionAdded = true;
-              const elemLoader = new THREE.STLLoader();
-              elemLoader.load(ELEMENTS_URL,
-                function (elemGeom) {{
-                  try {{
-                    elemGeom.rotateX(-Math.PI / 2);
-                    elemGeom.computeBoundingBox();
-                    const eb = elemGeom.boundingBox;
-                    const eSize = new THREE.Vector3();
-                    eb.getSize(eSize);
-                    const eCenter = new THREE.Vector3();
-                    eb.getCenter(eCenter);
-                    elemGeom.translate(-eCenter.x, -eCenter.y, -eCenter.z);
-                    const elemMat = new THREE.MeshStandardMaterial({{
-                      color: 0x1a1a1a, roughness: 0.25, metalness: 0.6,
-                    }});
-                    elemMeshRef = new THREE.Mesh(elemGeom, elemMat);
-                    const elemEdges = new THREE.EdgesGeometry(elemGeom, 15);
-                    const elemEdgeMat = new THREE.LineBasicMaterial({{ color: 0x2a2a2a, linewidth: 1 }});
-                    elemMeshRef.add(new THREE.LineSegments(elemEdges, elemEdgeMat));
-                    scene.add(elemMeshRef);
-                    console.log('[stl-viewer] elementos carregados:', elemGeom.attributes.position.count, 'verts');
-                  }} catch (ee) {{
-                    console.log('[stl-viewer] erro ao processar elementos:', ee.message);
-                  }}
-                }},
-                undefined,
-                function (err) {{
-                  console.log('[stl-viewer] erro ao carregar elementos:', (err && err.message) || err);
-                }}
-              );
+              loadCompanion(currentElementsUrl);
             }}
 
+            // Reframe camera on the model (accounting for preserve_frame offsets)
             const radius = size.length() / 2;
             const dist = (radius * 2.4) / Math.tan((Math.PI / 180) * 22.5);
-            camera.position.set(dist * 0.6, dist * 0.8, dist * 0.7);
+            if (PRESERVE_FRAME) {{
+              box.getCenter(center);
+              controls.target.copy(center);
+              camera.position.set(center.x + dist * 0.6, center.y + dist * 0.8, center.z + dist * 0.7);
+            }} else {{
+              controls.target.set(0, 0, 0);
+              camera.position.set(dist * 0.6, dist * 0.8, dist * 0.7);
+            }}
             camera.near = Math.max(radius / 100, 0.1);
             camera.far = dist * 20;
             camera.updateProjectionMatrix();
-            controls.target.set(0, 0, 0);
             controls.update();
             if (!firstFrameChecked) {{
               firstFrameChecked = true;
@@ -5468,6 +5838,50 @@ def _stl_viewer_js(cid: str, rel_path: str, elements_rel: str = "", is_elements_
       loadModel(url);
     }};
 
+    // Live reload of ONLY the companion (driver seated in the cabinet context).
+    window.setElementsUrl_{cid} = function(url) {{
+      currentElementsUrl = url;
+      if (!url) {{
+        if (elemMeshRef) elemMeshRef.visible = false;
+        return;
+      }}
+      if (elemMeshRef) elemMeshRef.visible = true;
+      loadCompanion(url);
+    }};
+
+    // Swap the whole scene (main + companion) when the user changes the cabinet
+    // context in the "Ajustar" dialog. materialType ('mdf'/'gray'/'black') is
+    // passed to loadModel, overriding INITIAL_MAT.
+    window.setScene_{cid} = function(mainUrl, elemUrl, materialType) {{
+      currentElementsUrl = elemUrl || '';
+      companionAdded = false;
+      clearCompanion();
+      loadModel(mainUrl, materialType);
+    }};
+
+    function _reframeScene() {{
+      try {{
+        const combined = new THREE.Box3();
+        if (meshRef) combined.expandByObject(meshRef);
+        if (elemMeshRef) combined.expandByObject(elemMeshRef);
+        if (combined.isEmpty()) return;
+        const ctr = new THREE.Vector3();
+        combined.getCenter(ctr);
+        const sz = new THREE.Vector3();
+        combined.getSize(sz);
+        const r = Math.max(sz.length() / 2, 1);
+        const dist = (r * 2.4) / Math.tan((Math.PI / 180) * 22.5);
+        controls.target.copy(ctr);
+        camera.position.set(ctr.x + dist * 0.6, ctr.y + dist * 0.8, ctr.z + dist * 0.7);
+        camera.near = Math.max(r / 100, 0.1);
+        camera.far = dist * 20;
+        camera.updateProjectionMatrix();
+        controls.update();
+      }} catch (ee) {{ console.log('[stl-viewer] erro reframe:', ee.message); }}
+    }}
+    // Forçar reframe após todos os modelos carregarem
+    setTimeout(_reframeScene, 800);
+
     function animate() {{
       if (stopped) return;
       requestAnimationFrame(animate);
@@ -5491,7 +5905,7 @@ def _stl_viewer_js(cid: str, rel_path: str, elements_rel: str = "", is_elements_
   }}
   (function waitStl() {{
     const c = document.getElementById(CONTAINER_ID);
-    if (!c) return;
+    if (!c) {{ setTimeout(waitStl, 100); return; }}
     if (c.clientWidth > 10) {{ initStlViewer(); }}
     else setTimeout(waitStl, 100);
   }})();
@@ -5531,11 +5945,8 @@ def _sidebar(dark_toggle=None):
             ("/generate", "play_circle", "Gerar"),
             ("/configure", "tune", "Ajustar"),
             ("/profiles", "manage_accounts", "Perfis"),
-            ("/presets", "auto_awesome", "Presets"),
             ("/dossier", "description", "Relatório"),
-            ("/drivers", "speaker", "Drivers"),
-            ("/prices", "payments", "Preços"),
-            ("/elements", "view_in_ar", "Modelos 3D"),
+            ("/drivers", "widgets", "Componentes"),
             (f"/manual/{MANUAL_STATIC_REL}", "menu_book", "Manual"),
         ]:
             def nav(h=href):
@@ -5567,7 +5978,7 @@ def _log_dialog() -> ui.dialog:
                 ui.label("Log de atividades").classes("text-base font-bold")
             with ui.row().classes("items-center gap-1"):
                 ui.button("Limpar", on_click=lambda: log_lines.clear(), icon="delete_sweep") \
-                    .props("flat dense size=sm color=negative").tooltip("Limpa o histórico do log")
+                    .props("flat dense size=sm color=negative title='Limpa o histórico do log'")
                 ui.button("Fechar", on_click=dlg.close, icon="close").props("flat dense size=sm")
         ui.separator().classes("q-mb-sm")
         log_widget = ui.log().classes("w-full flex-1 min-h-[300px]").props("dark")
@@ -5591,48 +6002,322 @@ def _log_dialog() -> ui.dialog:
     return dlg
 
 
-# ── Driver Management ──────────────────────────────────────────────────────────
+# ── Component Hub Management ──────────────────────────────────────────────────
 
 @ui.page("/drivers")
 def drivers_page():
-    _header("AuroraCAD — Gerenciar Drivers")
+    _header("AuroraCAD — Catálogo de Componentes e Materiais")
     with ui.row().classes("w-full items-stretch"):
         _sidebar()
         with ui.column().classes("flex-1 p-6 gap-4"):
-            with ui.row().classes("w-full items-center justify-between"):
-                ui.label("Base de Drivers").classes("text-xl font-bold")
-                ui.button("Novo Driver", on_click=lambda: _navigate("/driver_new"),
-                          icon="add").props("color=primary unelevated")
-            specs = load_all_specs()
-            for key in sorted(specs):
-                spec = specs[key]
-                with ui.card().props("flat bordered").classes("w-full"):
-                    with ui.row().classes("items-center justify-between w-full"):
+            with ui.tabs().classes("w-full") as tabs:
+                t_drivers = ui.tab("DRIVERS", icon="speaker")
+                t_bornes = ui.tab("BORNES", icon="cable")
+                t_prices = ui.tab("PREÇOS", icon="payments")
+                t_amps = ui.tab("AMPLIFICADORES", icon="power")
+
+            with ui.tab_panels(tabs, value=t_drivers, keep_alive=True).classes("w-full"):
+                with ui.tab_panel(t_drivers):
+                    with ui.row().classes("w-full items-center justify-between q-mb-md"):
                         with ui.column().classes("gap-0"):
-                            ui.label(f"{spec.manufacturer} {spec.model}").classes("text-sm font-bold text-primary")
-                            parts = [key]
-                            if spec.diameter:
-                                parts.append(spec.diameter)
-                            if spec.power_rms:
-                                parts.append(f"{spec.power_rms}W RMS")
-                            if spec.impedance:
-                                parts.append(f"{spec.impedance:.0f}\u03a9")
-                            ui.label(" | ".join(parts)).classes("text-xs text-gray-400")
-                        with ui.row().classes("gap-1 items-center"):
-                            ui.label(f"Fs={spec.fs:.1f}Hz  Qts={spec.qts:.2f}  Vas={spec.vas:.1f}L  Sd={spec.sd_cm2:.1f}cm\u00b2").classes("text-xs text-gray-400 q-mr-md")
-                            if spec.price_brl:
-                                ui.label(f"R$ {spec.price_brl:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")).classes("text-xs font-bold text-green-700 q-mr-md")
-                            mdl_path = spec.step_model_path or ""
-                            if mdl_path and (_STEP_ELEMENTS_DIR / mdl_path).exists():
-                                ui.icon("check_circle", size="14px").classes("text-green-600")
-                                ui.label("3D").classes("text-xs text-green-600")
-                            else:
-                                ui.label("s/ 3D").classes("text-xs text-gray-400")
-                            _plus_upload(key)
-                            ui.button(on_click=lambda k=key: _navigate(f"/driver_edit/{k}"),
-                                      icon="edit").props("flat dense round size=sm").tooltip("Editar driver")
-                            ui.button(on_click=lambda k=key: _confirm_driver_delete(k),
-                                      icon="delete").props("flat dense round size=sm color=negative").tooltip("Excluir")
+                            ui.label("Base de Drivers").classes("text-xl font-bold")
+                            ui.label("Drivers e modelos 3D (STEP/STL): upload, ajuste de posição/rotação e contexto na caixa.")\
+                                .classes("text-sm text-gray-400")
+                        ui.button("Novo Driver", on_click=lambda: _navigate("/driver_new"),
+                                  icon="add").props("color=primary unelevated")
+                    specs = load_all_specs()
+                    for key in sorted(specs):
+                        spec = specs[key]
+                        with ui.card().props("flat bordered").classes("w-full"):
+                            with ui.row().classes("items-center justify-between w-full"):
+                                with ui.column().classes("gap-0"):
+                                    ui.label(f"{spec.manufacturer} {spec.model}").classes("text-sm font-bold text-primary")
+                                    parts = [key]
+                                    if spec.diameter:
+                                        parts.append(spec.diameter)
+                                    if spec.power_rms:
+                                        parts.append(f"{spec.power_rms}W RMS")
+                                    if spec.impedance:
+                                        parts.append(f"{spec.impedance:.0f}\u03a9")
+                                    if spec.recess_required is False:
+                                        parts.append("s/ rebaixo")
+                                    ui.label(" | ".join(parts)).classes("text-xs text-gray-400")
+                                with ui.column().classes("gap-1 items-end"):
+                                    with ui.row().classes("gap-1 items-center"):
+                                        if spec.price_brl:
+                                            ui.label(f"R$ {spec.price_brl:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")).classes("text-xs font-bold text-green-700 q-mr-md")
+                                        mdl_path = spec.step_model_path or ""
+                                        full_path = _STEP_ELEMENTS_DIR / mdl_path if mdl_path else None
+                                        has_model = full_path is not None and full_path.exists()
+                                        if has_model:
+                                            ui.icon("check_circle", size="14px").classes("text-green-600")
+                                            ui.label("3D").classes("text-xs text-green-600")
+                                            ui.button(icon="delete_outline", on_click=lambda k=key: _remove_element_model(k))\
+                                                .props("dense outline size=sm color=negative title='Remover modelo 3D'")
+                                        else:
+                                            ui.label("s/ 3D").classes("text-xs text-gray-400")
+                                        ui.button(icon="tune", on_click=lambda k=key, cat="drivers": _adjust_element_model(k, cat))\
+                                            .props("dense outline size=sm color=primary title='Ajustar posicao/rotacao'")
+                                        _plus_upload(key, "drivers")
+                                        ui.button(on_click=lambda k=key: _navigate(f"/driver_edit/{k}"),
+                                                  icon="edit").props("dense outline size=sm title='Editar driver'")
+                                        ui.button(on_click=lambda k=key: _confirm_driver_delete(k),
+                                                  icon="delete").props("dense outline size=sm color=negative title='Excluir'")
+                                    # Parâmetros T/S na linha de baixo, no lado dos ícones
+                                    ui.label(f"Fs={spec.fs:.1f}Hz  Qts={spec.qts:.2f}  Vas={spec.vas:.1f}L  Sd={spec.sd_cm2:.1f}cm\u00b2").classes("text-xs text-gray-400")
+
+                with ui.tab_panel(t_bornes):
+                    from config.components.borne_db import load_all_bornes, delete_borne, BorneSpec, save_borne
+                    
+                    def _open_borne_dlg(existing_key: str | None = None):
+                        b_spec = load_all_bornes().get(existing_key) if existing_key else BorneSpec(key="borne_novo", manufacturer="", model="Borne", hole_diameter_mm=47.0)
+                        with ui.dialog() as d, ui.card().props("flat bordered").classes("p-6 w-[500px]"):
+                            ui.label("Editar Borne" if existing_key else "Novo Borne").classes("text-lg font-bold text-primary")
+                            ui.separator().classes("q-my-sm")
+                            data = {
+                                "key": b_spec.key,
+                                "manufacturer": b_spec.manufacturer,
+                                "model": b_spec.model,
+                                "hole_diameter_mm": b_spec.hole_diameter_mm,
+                                "depth_mm": b_spec.depth_mm,
+                                "price_brl": b_spec.price_brl or 0.0,
+                                "notes": b_spec.notes,
+                            }
+                            ui.input("Key (ex: borne_duplo)", value=data["key"]).props("outlined").classes("w-full q-my-xs") \
+                                .on("blur", lambda e: data.update(key=e.value))
+                            ui.input("Fabricante", value=data["manufacturer"]).props("outlined").classes("w-full q-my-xs") \
+                                .on("blur", lambda e: data.update(manufacturer=e.value))
+                            ui.input("Modelo / Descrição", value=data["model"]).props("outlined").classes("w-full q-my-xs") \
+                                .on("blur", lambda e: data.update(model=e.value))
+                            ui.input("Diâmetro do Furo (mm)", value=str(data["hole_diameter_mm"])).props("outlined type=number").classes("w-full q-my-xs") \
+                                .on("blur", lambda e: data.update(hole_diameter_mm=float(e.value or 47)))
+                            ui.input("Profundidade (mm)", value=str(data["depth_mm"])).props("outlined type=number").classes("w-full q-my-xs") \
+                                .on("blur", lambda e: data.update(depth_mm=float(e.value or 35)))
+                            ui.input("Preço unitário (R$)", value=str(data["price_brl"])).props("outlined type=number").classes("w-full q-my-xs") \
+                                .on("blur", lambda e: data.update(price_brl=float(e.value or 0)))
+                            ui.input("Notas", value=data["notes"]).props("outlined").classes("w-full q-my-xs") \
+                                .on("blur", lambda e: data.update(notes=e.value))
+
+                            def _save_b():
+                                k = data["key"].strip()
+                                if not k:
+                                    ui.notify("Key é obrigatória", type="negative")
+                                    return
+                                nb = BorneSpec(
+                                    key=k, manufacturer=data["manufacturer"], model=data["model"],
+                                    hole_diameter_mm=data["hole_diameter_mm"], depth_mm=data["depth_mm"],
+                                    price_brl=data["price_brl"] or None, notes=data["notes"],
+                                    step_model_path=b_spec.step_model_path,
+                                    step_model_offset_x=b_spec.step_model_offset_x,
+                                    step_model_offset_y=b_spec.step_model_offset_y,
+                                    step_model_offset_z=b_spec.step_model_offset_z,
+                                    step_model_rotation_x=b_spec.step_model_rotation_x,
+                                    step_model_rotation_y=b_spec.step_model_rotation_y,
+                                    step_model_rotation_z=b_spec.step_model_rotation_z,
+                                )
+                                save_borne(nb)
+                                ui.notify(f"Borne '{k}' salvo!", type="positive")
+                                d.close()
+                                _navigate("/drivers")
+
+                            with ui.row().classes("gap-2 justify-end w-full q-mt-md"):
+                                ui.button("Cancelar", on_click=d.close).props("flat")
+                                ui.button("Salvar", on_click=_save_b, icon="save").props("color=positive")
+                        d.open()
+
+                    def _confirm_b_delete(k: str):
+                        def do_del():
+                            delete_borne(k)
+                            ui.notify(f"Borne '{k}' removido!", type="positive")
+                            d.close()
+                            _navigate("/drivers")
+                        with ui.dialog() as d, ui.card().props("flat bordered"):
+                            ui.label(f"Excluir borne '{k}'?").classes("text-base")
+                            with ui.row().classes("gap-2 q-mt-md"):
+                                ui.button("Cancelar", on_click=d.close).props("flat")
+                                ui.button("Excluir", on_click=do_del, icon="delete").props("color=negative")
+                        d.open()
+
+                    def _remove_borne_model(k: str):
+                        b = load_all_bornes().get(k)
+                        if b and b.step_model_path:
+                            mp = _STEP_ELEMENTS_DIR / b.step_model_path
+                            if mp.exists():
+                                try: mp.unlink()
+                                except OSError: pass
+                            b.step_model_path = None
+                            save_borne(b)
+                            ui.notify("Modelo 3D do borne removido", type="positive")
+                            _navigate("/drivers")
+
+                    with ui.row().classes("w-full items-center justify-between q-mb-md"):
+                        with ui.column().classes("gap-0"):
+                            ui.label("Catálogo de Bornes / Terminais").classes("text-xl font-bold")
+                            ui.label("Terminais do painel traseiro e seus furos passantes para montagem.").classes("text-sm text-gray-400")
+                        ui.button("Novo Borne", on_click=lambda: _open_borne_dlg(),
+                                  icon="add").props("color=primary unelevated")
+
+                    bornes = load_all_bornes()
+                    for b_key, b_spec in sorted(bornes.items()):
+                        with ui.card().props("flat bordered").classes("w-full"):
+                            with ui.row().classes("items-center justify-between w-full"):
+                                with ui.column().classes("gap-0"):
+                                    ui.label(f"{b_spec.manufacturer} {b_spec.model}").classes("text-sm font-bold text-primary")
+                                    ui.label(f"Key: {b_key} | Furo: Ø{b_spec.hole_diameter_mm:.1f} mm | Prof: {b_spec.depth_mm} mm").classes("text-xs text-gray-400")
+                                with ui.row().classes("gap-1 items-center"):
+                                    if b_spec.price_brl:
+                                        ui.label(f"R$ {b_spec.price_brl:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")).classes("text-xs font-bold text-green-700 q-mr-md")
+                                    b_path = b_spec.step_model_path or ""
+                                    b_full = (_STEP_ELEMENTS_DIR / b_path) if b_path else None
+                                    has_bm = b_full is not None and b_full.exists()
+                                    if has_bm:
+                                        ui.icon("check_circle", size="14px").classes("text-green-600")
+                                        ui.label("3D").classes("text-xs text-green-600")
+                                        ui.button(icon="delete_outline", on_click=lambda bk=b_key: _remove_borne_model(bk))\
+                                            .props("dense outline size=sm color=negative title='Remover modelo 3D'")
+                                    else:
+                                        ui.label("s/ 3D").classes("text-xs text-gray-400")
+                                    ui.button(icon="tune", on_click=lambda bk=b_key: _adjust_element_model(bk, "bornes"))\
+                                        .props("dense outline size=sm color=primary title='Ajustar posicao/rotacao'")
+                                    _plus_upload(b_key, "bornes")
+                                    ui.button(on_click=lambda bk=b_key: _open_borne_dlg(bk),
+                                              icon="edit").props("dense outline size=sm title='Editar borne'")
+                                    ui.button(on_click=lambda bk=b_key: _confirm_b_delete(bk),
+                                              icon="delete").props("dense outline size=sm color=negative title='Excluir'")
+
+                with ui.tab_panel(t_prices):
+                    from config.price_db import load_all_prices, save_price, PriceSpec
+                    with ui.row().classes("w-full items-center justify-between q-mb-md"):
+                        with ui.column().classes("gap-0"):
+                            ui.label("Preços e Insumos do Projeto").classes("text-xl font-bold")
+                            ui.label("Valores unitários de referência para estimativa de custos no Dossiê.").classes("text-sm text-gray-400")
+
+                    def _open_price_edit_dialog(key: str, spec: PriceSpec):
+                        with ui.dialog() as d, ui.card().props("flat bordered").classes("p-6 w-[420px]"):
+                            ui.label("Editar Preço").classes("text-lg font-bold text-primary")
+                            ui.label(spec.label).classes("text-sm font-medium text-gray-700 q-mt-sm")
+                            ui.label(f"{key} — {spec.unit}").classes("text-xs text-gray-400 q-mb-md")
+                            inp = ui.input(
+                                "Preço (R$)",
+                                value=f"{spec.price_brl:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."),
+                            ).props("outlined dense style=max-width:200px")
+
+                            def _save_pr(k=key, s=spec, v=inp):
+                                try:
+                                    val = float(v.value.replace(".", "").replace(",", "."))
+                                except (ValueError, TypeError):
+                                    ui.notify(f"Preço inválido para '{s.label}'", type="negative")
+                                    return
+                                save_price(PriceSpec(key=k, label=s.label, unit=s.unit, price_brl=val))
+                                ui.notify(f"'{s.label}' atualizado!", type="positive")
+                                d.close()
+                                _navigate("/drivers")
+
+                            with ui.row().classes("gap-2 justify-end w-full q-mt-md"):
+                                ui.button("Cancelar", on_click=d.close).props("flat")
+                                ui.button("Salvar", on_click=_save_pr, icon="save").props("color=positive")
+                        d.open()
+
+                    prices = load_all_prices()
+                    for p_key, p_spec in sorted(prices.items()):
+                        with ui.card().props("flat bordered").classes("w-full"):
+                            with ui.row().classes("items-center justify-between w-full"):
+                                with ui.column().classes("gap-0 flex-1"):
+                                    ui.label(p_spec.label).classes("text-sm font-bold text-primary")
+                                    ui.label(f"{p_key} — {p_spec.unit}").classes("text-xs text-gray-400")
+                                with ui.row().classes("items-center gap-3"):
+                                    ui.label(f"R$ {p_spec.price_brl:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")).classes("text-sm font-bold")
+                                    ui.button(on_click=lambda k=p_key, s=p_spec: _open_price_edit_dialog(k, s), icon="edit").props("dense outline size=sm color=primary title='Editar preço'")
+
+                with ui.tab_panel(t_amps):
+                    from config.amp_db import list_amplifiers, get_amplifier, load_user_amplifiers, save_amplifier, AmplifierSpec
+                    with ui.row().classes("w-full items-center justify-between q-mb-md"):
+                        with ui.column().classes("gap-0"):
+                            ui.label("Amplificadores Cadastrados").classes("text-xl font-bold")
+                            ui.label("Presets de hardware (gerenciados na aba Amplificação/Eletrônica do perfil).").classes("text-sm text-gray-400")
+                        ui.button("Novo Amplificador", on_click=lambda: _open_amp_dlg(),
+                                  icon="add").props("color=primary unelevated")
+
+                    def _open_amp_dlg(existing_name: str | None = None):
+                        cur = get_amplifier(existing_name) if existing_name else None
+                        a_spec = cur or AmplifierSpec(
+                            name="", channels=2, power_w=100.0, target_voltage_v=30.0,
+                            amp_class="D", efficiency=0.9, description="",
+                        )
+                        with ui.dialog() as d, ui.card().props("flat bordered").classes("p-6 w-[520px]"):
+                            ui.label("Editar Amplificador" if existing_name else "Novo Amplificador").classes("text-lg font-bold text-primary")
+                            ui.separator().classes("q-my-sm")
+                            f_name = ui.input("Nome do modelo / preset", value=a_spec.name).props("outlined dense")
+                            ui.label("Para criar um novo preset, digite o nome do modelo (ex: 'TPA3116 2.1').").classes("text-xs text-gray-400 q-mt-xs")
+                            f_chan = ui.input("Canais amplificados", value=str(a_spec.channels)).props("outlined dense type=number")
+                            f_pow = ui.input("Potência RMS/canal (W)", value=f"{a_spec.power_w:g}").props("outlined dense type=number")
+                            f_vol = ui.input("Tensão alvo (V)", value=f"{a_spec.target_voltage_v:g}").props("outlined dense type=number")
+                            f_cls = ui.select(["A", "AB", "D"], value=a_spec.amp_class, label="Classe de operação").props("outlined dense")
+                            f_eff = ui.input("Eficiência (0–1)", value=f"{a_spec.efficiency:g}").props("outlined dense type=number")
+                            f_desc = ui.input("Descrição", value=a_spec.description).props("outlined dense")
+                            f_path = ui.input("Arquivo do preset (opcional)", value="").props("outlined dense").classes("hidden")
+
+                            def _save_amp(existing=existing_name, dlg=d, name_=f_name, chan_=f_chan, pow_=f_pow,
+                                          vol_=f_vol, cls_=f_cls, eff_=f_eff, desc_=f_desc):
+                                try:
+                                    ch = int(chan_.value or 0)
+                                    pw = float(pow_.value or 0)
+                                    vv = float(vol_.value or 0)
+                                    ef = float(eff_.value or 0.9)
+                                    if ch <= 0 or pw <= 0:
+                                        raise ValueError
+                                except ValueError:
+                                    ui.notify("Canais e potência devem ser números positivos.", type="negative")
+                                    return
+                                nm = (name_.value or "").strip() if not existing else (existing or "").strip()
+                                if not nm:
+                                    ui.notify("Nome do amplificador é obrigatório.", type="negative")
+                                    return
+                                if 0 < ef > 1:
+                                    ui.notify("Eficiência deve estar entre 0 e 1.", type="negative")
+                                    return
+                                spec = AmplifierSpec(name=nm, channels=ch, power_w=pw, target_voltage_v=vv,
+                                                     amp_class=cls_.value or "D", efficiency=ef, description=desc_.value or "")
+                                if save_amplifier(spec) is None:
+                                    ui.notify(f"'{nm}' é um preset padrão e não pode ser substituído.", type="negative")
+                                    return
+                                ui.notify(f"Amplificador '{nm}' salvo!", type="positive")
+                                dlg.close()
+                                _navigate("/drivers")
+
+                            with ui.row().classes("gap-2 justify-end w-full q-mt-md"):
+                                ui.button("Cancelar", on_click=d.close).props("flat")
+                                ui.button("Salvar", on_click=_save_amp, icon="save").props("color=positive")
+                        d.open()
+
+                    def _confirm_amp_delete(name: str):
+                        from config.amp_db import is_builtin_amplifier, delete_amplifier
+                        if is_builtin_amplifier(name):
+                            ui.notify("Presets padrão não podem ser removidos.", type="warning")
+                            return
+                        with ui.dialog() as d, ui.card().props("flat bordered").classes("p-6"):
+                            ui.label(f"Excluir amplificador '{name}'?").classes("text-base font-bold")
+                            ui.label("O preset será removido da base de amplificadores.").classes("text-sm text-gray-400 q-mt-sm")
+                            with ui.row().classes("gap-2 justify-end w-full q-mt-md"):
+                                ui.button("Cancelar", on_click=d.close).props("flat")
+                                ui.button("Excluir", on_click=lambda: (delete_amplifier(name), d.close(), _navigate("/drivers"))).props("color=negative")
+                        d.open()
+
+                    for name in list_amplifiers():
+                        amp = get_amplifier(name)
+                        if amp:
+                            with ui.card().props("flat bordered").classes("w-full"):
+                                with ui.row().classes("items-center justify-between w-full"):
+                                    with ui.column().classes("gap-0"):
+                                        ui.label(amp.name).classes("text-sm font-bold text-primary")
+                                        ui.label(f"Canais: {amp.channels} | Potência: {amp.power_w} W/canal | Classe: {amp.amp_class} | Eficiência: {int(amp.efficiency*100)}%").classes("text-xs text-gray-400")
+                                    with ui.row().classes("gap-1 items-center"):
+                                        if amp.description:
+                                            ui.label(amp.description).classes("text-xs text-gray-500 q-mr-md")
+                                        ui.button(icon="edit", on_click=lambda n=name: _open_amp_dlg(n))\
+                                            .props("dense outline size=sm title='Editar amplificador'")
+                                        ui.button(icon="delete", on_click=lambda n=name: _confirm_amp_delete(n))\
+                                            .props("dense outline size=sm color=negative title='Excluir amplificador'")
 
 
 @ui.page("/driver_new")
@@ -5693,6 +6378,17 @@ def driver_new():
                         bind("surround_material", "Material da suspensão")
                         bind("frame_material", "Material do quadro")
                         bind("notes", "Notas")
+                    with ui.card().props("flat bordered").classes("flex-1"):
+                        ui.label("Montagem / Usinagem").classes("text-base font-bold q-mb-sm")
+                        bind_float("cutout_mm", "Furo passante Ø (mm)")
+                        bind_float("faceplate_diameter_mm", "Diâmetro externo Ø (mm)")
+                        bind_float("recess_depth_mm", "Profundidade do rebaixo (mm)")
+                        bind_float("screw_pcd_mm", "PCD parafusos (mm)")
+                        bind("screw_size", "Parafuso (ex: M3)")
+                        bind_int("screw_count", "Qtde parafusos")
+                        ui.checkbox("Requer rebaixo (recess) no MDF", value=True)\
+                            .on("change", lambda e: data.__setitem__("recess_required", bool(e.value)))\
+                            .props("dense")
 
                 def save():
                     key = data.get("key", "").strip()
@@ -5725,6 +6421,13 @@ def driver_new():
                         surround_material=data.get("surround_material", ""),
                         frame_material=data.get("frame_material", ""),
                         notes=data.get("notes", ""),
+                        cutout_mm=data.get("cutout_mm") or None,
+                        faceplate_diameter_mm=data.get("faceplate_diameter_mm") or None,
+                        recess_depth_mm=data.get("recess_depth_mm") or None,
+                        recess_required=data.get("recess_required", True),
+                        screw_pcd_mm=data.get("screw_pcd_mm") or None,
+                        screw_size=data.get("screw_size") or None,
+                        screw_count=data.get("screw_count") or None,
                     )
                     save_spec(spec)
                     ui.notify(f"Driver '{key}' salvo!", type="positive")
@@ -5799,6 +6502,17 @@ def driver_edit(key: str):
                     with ui.card().props("flat bordered").classes("flex-1"):
                         ui.label("Preço (referência)").classes("text-base font-bold q-mb-sm")
                         bind_float("price_brl", "Preço unitário (R$)", spec.price_brl or 0)
+                    with ui.card().props("flat bordered").classes("flex-1"):
+                        ui.label("Montagem / Usinagem").classes("text-base font-bold q-mb-sm")
+                        bind_float("cutout_mm", "Furo passante Ø (mm)", spec.cutout_mm or 0)
+                        bind_float("faceplate_diameter_mm", "Diâmetro externo Ø (mm)", spec.faceplate_diameter_mm or 0)
+                        bind_float("recess_depth_mm", "Profundidade do rebaixo (mm)", spec.recess_depth_mm or 0)
+                        bind_float("screw_pcd_mm", "PCD parafusos (mm)", spec.screw_pcd_mm or 0)
+                        bind("screw_size", "Parafuso (ex: M3)", spec.screw_size or "")
+                        bind_int("screw_count", "Qtde parafusos", spec.screw_count or 0)
+                        ui.checkbox("Requer rebaixo (recess) no MDF", value=spec.recess_required)\
+                            .on("change", lambda e: data.__setitem__("recess_required", bool(e.value)))\
+                            .props("dense")
 
                 def save():
                     diam = data.get("diameter", spec.diameter)
@@ -5829,6 +6543,13 @@ def driver_edit(key: str):
                         frame_material=data.get("frame_material", spec.frame_material),
                         notes=data.get("notes", spec.notes),
                         price_brl=float(data.get("price_brl", spec.price_brl or 0)) or None,
+                        cutout_mm=data.get("cutout_mm") or None,
+                        faceplate_diameter_mm=data.get("faceplate_diameter_mm") or None,
+                        recess_depth_mm=data.get("recess_depth_mm") or None,
+                        recess_required=data.get("recess_required", spec.recess_required),
+                        screw_pcd_mm=data.get("screw_pcd_mm") or None,
+                        screw_size=data.get("screw_size") or None,
+                        screw_count=data.get("screw_count") or None,
                     )
                     save_spec(updated)
                     ui.notify(f"Driver '{key}' atualizado!", type="positive")
@@ -5839,51 +6560,7 @@ def driver_edit(key: str):
 
 @ui.page("/prices")
 def prices_page():
-    _header("AuroraCAD — Preços de Projeto")
-    with ui.row().classes("w-full items-stretch"):
-        _sidebar()
-        with ui.column().classes("flex-1 p-6 gap-4"):
-            with ui.row().classes("w-full items-center justify-between"):
-                ui.label("Preços de Projeto").classes("text-xl font-bold")
-                ui.label("Itens de projeto e insumos usados no orçamento.").classes("text-sm text-gray-400")
-            prices = load_all_prices()
-
-            def _open_edit_dialog(key: str, spec: "PriceSpec"):
-                with ui.dialog() as d, ui.card().props("flat bordered").classes("p-6 w-[420px]"):
-                    ui.label("Editar Preço").classes("text-lg font-bold text-primary")
-                    ui.label(spec.label).classes("text-sm font-medium text-gray-700 q-mt-sm")
-                    ui.label(f"{key} — {spec.unit}").classes("text-xs text-gray-400 q-mb-md")
-                    inp = ui.input(
-                        "Preço (R$)",
-                        value=f"{spec.price_brl:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."),
-                    ).props("outlined dense style=max-width:200px")
-
-                    def _save(k=key, s=spec, v=inp):
-                        try:
-                            val = float(v.value.replace(".", "").replace(",", "."))
-                        except (ValueError, TypeError):
-                            ui.notify(f"Preço inválido para '{s.label}'", type="negative")
-                            return
-                        save_price(PriceSpec(key=k, label=s.label, unit=s.unit, price_brl=val))
-                        ui.notify(f"'{s.label}' atualizado!", type="positive")
-                        d.close()
-                        _navigate("/prices")
-
-                    with ui.row().classes("gap-2 justify-end w-full q-mt-md"):
-                        ui.button("Cancelar", on_click=d.close).props("flat")
-                        ui.button("Salvar", on_click=_save, icon="save").props("color=positive")
-                d.open()
-
-            for key in sorted(prices):
-                spec = prices[key]
-                with ui.card().props("flat bordered").classes("w-full"):
-                    with ui.row().classes("items-center justify-between w-full"):
-                        with ui.column().classes("gap-0 flex-1"):
-                            ui.label(spec.label).classes("text-sm font-bold text-primary")
-                            ui.label(f"{key} — {spec.unit}").classes("text-xs text-gray-400")
-                        with ui.row().classes("items-center gap-3"):
-                            ui.label(f"R$ {spec.price_brl:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")).classes("text-sm font-bold")
-                            ui.button(on_click=lambda k=key, s=spec: _open_edit_dialog(k, s), icon="edit").props("flat dense size=sm color=primary").tooltip("Editar preço")
+    ui.navigate.to("/drivers")
 
 
 # ── Elementos 3D (STEP/STL) ─────────────────────────────────────────────────────
@@ -5893,73 +6570,13 @@ _STEP_ELEMENTS_DIR = Path(__file__).parent / "models" / "step_elements"
 
 @ui.page("/elements")
 def elements_page():
-    _header("AuroraCAD — Modelos 3D dos Elementos")
-    with ui.row().classes("w-full items-stretch"):
-        _sidebar()
-        with ui.column().classes("flex-1 p-6 gap-4"):
-            with ui.row().classes("w-full items-center justify-between"):
-                ui.label("Modelos 3D de Drivers e Componentes").classes("text-xl font-bold")
-                ui.label("Adicione modelos STEP/STL reais para substituir as geometrias paramétricas.").classes("text-sm text-gray-400")
-
-            specs = load_all_specs()
-
-            for key in sorted(specs):
-                spec = specs[key]
-                current_path = spec.step_model_path or ""
-                full_path = _STEP_ELEMENTS_DIR / current_path if current_path else None
-                has_model = full_path is not None and full_path.exists()
-
-                with ui.card().props("flat bordered").classes("w-full"):
-                    with ui.row().classes("items-center justify-between w-full"):
-                        with ui.column().classes("gap-0 flex-1"):
-                            label = f"{spec.manufacturer} {spec.model}" if spec.manufacturer else key
-                            ui.label(label).classes("text-sm font-bold text-primary")
-                            ui.label(key).classes("text-xs text-gray-400")
-                        with ui.row().classes("items-center gap-2"):
-                            if has_model:
-                                ui.label("Carregado").classes("text-xs text-green-600")
-                                ui.label(current_path).classes("text-xs text-gray-600")
-                                ui.button(on_click=lambda k=key: _remove_element_model(k), icon="delete")\
-                                    .props("flat dense round size=sm color=negative").tooltip("Remover")
-                            else:
-                                ui.label("Nenhum modelo").classes("text-xs text-gray-400")
-                                ui.label("(placeholder genérico)").classes("text-xs text-gray-400")
-                            ui.button(icon="tune", on_click=lambda k=key: _adjust_element_model(k))\
-                                .props("flat dense round size=sm color=primary").tooltip("Ajustar posicao/rotacao")
-                            _plus_upload(key)
-
-            with ui.card().props("flat bordered").classes("w-full q-mt-sm"):
-                with ui.row().classes("items-center justify-between w-full"):
-                    with ui.column().classes("gap-0 flex-1"):
-                        ui.label("Terminal (Borne)").classes("text-sm font-bold text-primary")
-                        ui.label("terminal.step — modelo padrao para o borne traseiro").classes("text-xs text-gray-400")
-                    with ui.row().classes("items-center gap-2"):
-                        term_path = _STEP_ELEMENTS_DIR / "terminal.step"
-                        if term_path.exists():
-                            ui.label("Carregado").classes("text-xs text-green-600")
-                            ui.label("terminal.step").classes("text-xs text-gray-600")
-                        else:
-                            ui.label("Nenhum modelo").classes("text-xs text-gray-400")
-                        _plus_upload("terminal")
-
-            with ui.card().props("flat bordered").classes("w-full q-mt-sm"):
-                ui.label("Onde encontrar modelos 3D").classes("text-sm font-bold q-mb-sm")
-                ui.html(
-                    '<div class="text-xs text-gray-500">'
-                    '<ul class="q-ml-md">'
-                    '<li><a href="https://grabcad.com" target="_blank" class="text-primary">GrabCAD</a> — maior biblioteca de modelos CAD gratuitos</li>'
-                    '<li><a href="https://www.daytonaudio.com" target="_blank" class="text-primary">Dayton Audio</a> — alguns modelos disponiveis</li>'
-                    '<li><a href="https://www.bombertech.com.br" target="_blank" class="text-primary">Bomber Tech</a> — fabricante nacional</li>'
-                    '</ul>'
-                    '<p class="q-mt-sm"><b>Convencao:</b> origem no centro da face de montagem, eixo do driver ao longo de X.</p>'
-                    '</div>'
-                )
+    ui.navigate.to("/drivers")
 
 
 _plus_seq = [0]
 
 
-def _plus_upload(driver_key: str):
+def _plus_upload(driver_key: str, category: str = "drivers"):
     """Upload icon (just the +, no border/rectangle). Native file picker via JS."""
     seq = _plus_seq[0]
     _plus_seq[0] += 1
@@ -5971,12 +6588,13 @@ def _plus_upload(driver_key: str):
         f"document.body.removeChild(i);"
         f"var fd=new FormData();fd.append('file',this.files[0]);"
         f"fd.append('driver_key','{driver_key}');"
+        f"fd.append('category','{category}');"
         f"fetch('/api/upload_model',{{method:'POST',body:fd}})"
         f".then(function(r){{return r.json();}})"
-        f".then(function(d){{if(d.status==='ok')window.location.href='/elements';else alert('Erro: '+JSON.stringify(d));}})"
+        f".then(function(d){{if(d.status==='ok')window.location.href='/drivers';else alert('Erro: '+JSON.stringify(d));}})"
         f".catch(function(e){{alert('Falha: '+e.message);}});"
         f"}};i.click();"
-    )).props("flat dense round size=sm color=primary").classes("q-pa-none q-ma-none").tooltip("Upload STEP/STL")
+    )).props("dense outline size=sm color=primary title='Upload STEP/STL'")
 
 
 def _upload_element_model(e, driver_key: str):
@@ -5992,7 +6610,7 @@ def _upload_element_model(e, driver_key: str):
         spec.step_model_path = f"{driver_key}{ext}"
         save_spec(spec)
         ui.notify(f"Modelo 3D salvo: {dest.name}", type="positive")
-        _navigate("/elements")
+        _navigate("/drivers")
     except Exception as ex:
         ui.notify(f"Erro ao salvar modelo: {ex}", type="negative")
 
@@ -6006,7 +6624,7 @@ def _upload_terminal_model(e):
         with open(dest, "wb") as f:
             f.write(e.content.read())
         ui.notify(f"Modelo do terminal salvo: {dest.name}", type="positive")
-        _navigate("/elements")
+        _navigate("/drivers")
     except Exception as ex:
         ui.notify(f"Erro ao salvar modelo: {ex}", type="negative")
 
@@ -6026,51 +6644,141 @@ def _remove_element_model(driver_key: str):
         spec.step_model_path = None
         save_spec(spec)
         ui.notify("Modelo removido", type="positive")
-        _navigate("/elements")
+        _navigate("/drivers")
     except Exception as ex:
         ui.notify(f"Erro ao remover: {ex}", type="negative")
 
 
-def _adjust_element_model(driver_key: str):
-    """Open dialog to adjust position/rotation with a live 3D preview.
+def _adjust_element_model(driver_key: str, category: str = "drivers"):
+    """Open dialog to adjust position/rotation with a live 3D preview."""
+    if category == "bornes":
+        from config.components.borne_db import get_borne, save_borne
+        spec = get_borne(driver_key)
+        save_fn = save_borne
+        not_found_msg = "Borne não encontrado"
+    else:
+        from acoustic.driver_db import load_all_specs, save_spec
+        specs = load_all_specs()
+        spec = specs.get(driver_key)
+        save_fn = save_spec
+        not_found_msg = "Driver não encontrado"
 
-    Works for ANY element. Without a real STEP/STL the server renders the generic
-    parametric placeholder (``/api/preview_element`` mode="auto"); with a real model
-    the user can toggle the preview source between the generic image and the
-    project's real STL ("STL do projeto").
-    """
-    from acoustic.driver_db import load_all_specs, save_spec
-    specs = load_all_specs()
-    spec = specs.get(driver_key)
     if spec is None:
-        ui.notify("Driver nao encontrado", type="warning")
+        ui.notify(not_found_msg, type="warning")
         return
 
     has_stl = bool(spec.step_model_path) and (_STEP_ELEMENTS_DIR / spec.step_model_path).exists()
     preview_cid = f"prev_{driver_key.replace('-', '_').replace('.', '_')}"
     preview_timer = [None]
 
+    p = get_profile()
+    sat_key = getattr(p, "satellite_driver", "") or "BOMBER6-100-4"
+    sub_key = getattr(p, "subwoofer_driver", "") or "BOMBER10-4"
+    tw_key = getattr(p, "tweeter_driver", "") or "DC28F-8"
+    is_borne = category == "bornes"
+    if driver_key == sub_key:
+        _cab_for_driver = "sub"
+    elif driver_key in (sat_key, tw_key):
+        _cab_for_driver = "sat"
+    elif is_borne:
+        # Borne do sistema — montado na traseira de TODAS as caixas. O contexto
+        # default é o subwoofer (duas câmaras = dois bornes); o usuário pode
+        # escolher outra caixa no seletor do diálogo.
+        _cab_for_driver = "sub"
+    else:
+        _cab_for_driver = None
+    # Holder mutável — o seletor "Caixa de contexto" (bornes) altera [0] em runtime
+    _cab_holder = [_cab_for_driver]
+
+    def _ctx_mode():
+        val = ctx_radio.value
+        return "none" if val == "comp" else val
+
+    def _src_mode():
+        return src_radio.value
+
+    def _adj_fields(mode: str) -> tuple:
+        """Field names for offset/rotation adjustments of a given source mode.
+
+        The generic placeholder (build_generic_driver_3d/borne_3d) and the real
+        STEP/STL have DIFFERENT coordinate origins, so they need independent
+        adjustment values. "stl" -> step_model_*; "generic" -> generic_*.
+        """
+        prefix = "generic" if mode == "generic" else "step_model"
+        return (f"{prefix}_offset_x", f"{prefix}_offset_y", f"{prefix}_offset_z",
+                f"{prefix}_rotation_x", f"{prefix}_rotation_y", f"{prefix}_rotation_z")
+
+    def _get_adj(mode: str, field: str) -> float:
+        v = getattr(spec, field)
+        if v is None and field == "step_model_offset_x":
+            v = spec.step_model_offset_mm
+        return v or 0
+
     def _read_vals():
-        return (sx.value, sy.value, sz.value, rx.value, ry.value, rz.value, source_sel.value)
+        return (sx.value, sy.value, sz.value, rx.value, ry.value, rz.value, _src_mode(), _ctx_mode())
 
     def _preview_url(cache_bust: bool = False):
-        ox_v, oy_v, oz_v, rx_v, ry_v, rz_v, src = _read_vals()
-        url = (f"/api/preview_element/{driver_key}"
-               f"?ox={ox_v}&oy={oy_v}&oz={oz_v}&rx={rx_v}&ry={ry_v}&rz={rz_v}"
-               f"&mode={src}")
+        ox_v, oy_v, oz_v, rx_v, ry_v, rz_v, src, ctx = _read_vals()
+        if ctx == "mdf":
+            return ""  # Apenas MDF — no element preview needed
+        url = f"/api/preview_element/{driver_key}?category={category}"
+        if ctx != "none" and _cab_holder[0] is not None:
+            url += f"&cab={_cab_holder[0]}"
+        url += f"&ox={ox_v}&oy={oy_v}&oz={oz_v}&rx={rx_v}&ry={ry_v}&rz={rz_v}&mode={src}"
         if cache_bust:
             url += f"&v={int(time.time() * 1000)}"
         return url
 
+    def _box_url(cache_bust: bool = False):
+        ctx = _ctx_mode()
+        if ctx == "none" or _cab_for_driver is None:
+            return ""
+        url = f"/api/preview_box/{_cab_holder[0]}"
+        if cache_bust:
+            url += f"?v={int(time.time() * 1000)}"
+        return url
+
     def _initial_preview():
-        # Injecta o viewer three.js UMA vez; as atualizações seguem via setStlUrl.
-        ui.run_javascript(_stl_viewer_js(preview_cid, f"../{_preview_url()}", "", False))
+        ctx = _ctx_mode()
+        box = _box_url()
+        elem = _preview_url()
+        if ctx != "none" and box:
+            ui.run_javascript(
+                _stl_viewer_js(preview_cid, box, elem if ctx == "full" else "", False, preserve_frame=True))
+        else:
+            ui.run_javascript(_stl_viewer_js(preview_cid, elem, "", True))
 
     def _refresh_preview():
-        ui.run_javascript(
-            f"if (window.setStlUrl_{preview_cid}) "
-            f"window.setStlUrl_{preview_cid}('{_preview_url(cache_bust=True)}');"
-        )
+        ctx = _ctx_mode()
+        if ctx == "full":
+            ui.run_javascript(
+                f"if (window.setElementsUrl_{preview_cid}) "
+                f"window.setElementsUrl_{preview_cid}('{_preview_url(cache_bust=True)}');")
+        elif ctx == "mdf":
+            ui.run_javascript(
+                f"if (window.setElementsUrl_{preview_cid}) "
+                f"window.setElementsUrl_{preview_cid}('');")
+        else:
+            ui.run_javascript(
+                f"if (window.setStlUrl_{preview_cid}) "
+                f"window.setStlUrl_{preview_cid}('{_preview_url(cache_bust=True)}');")
+
+    def _on_context_change():
+        ctx = _ctx_mode()
+        box = _box_url()
+        elem = _preview_url()
+        if ctx == "none":
+            ui.run_javascript(
+                f"if (window.setScene_{preview_cid}) "
+                f"window.setScene_{preview_cid}('{elem}', '', 'gray');")
+        elif ctx == "mdf":
+            ui.run_javascript(
+                f"if (window.setScene_{preview_cid}) "
+                f"window.setScene_{preview_cid}('{box}', '', 'mdf');")
+        else:
+            ui.run_javascript(
+                f"if (window.setScene_{preview_cid}) "
+                f"window.setScene_{preview_cid}('{box}', '{elem}', 'mdf');")
 
     def _schedule_preview():
         if preview_timer[0] is not None:
@@ -6078,40 +6786,79 @@ def _adjust_element_model(driver_key: str):
             except RuntimeError: pass
         preview_timer[0] = ui.timer(0.3, _refresh_preview, once=True, active=True)
 
-    with ui.dialog() as d, ui.card().props("flat bordered").classes("p-0 w-[860px] max-w-[94vw]"):
+    def _on_src_change():
+        # Switched between placeholder ("generic") and real model ("stl") — reload
+        # the sliders from that mode's own stored adjustments (different origins).
+        mode = _src_mode()
+        for s, fld in zip((sx, sy, sz, rx, ry, rz), _adj_fields(mode)):
+            s.value = _get_adj(mode, fld)
+        _schedule_preview()
+
+    with ui.dialog() as d, ui.card().props("flat bordered").classes("p-0 w-[860px] max-w-[94vw]")\
+            .style("max-height: 92vh; overflow-y: auto;") as dlg_card:
         with ui.column().classes("w-full gap-0"):
             with ui.row().classes("items-center justify-between w-full q-px-md q-pt-md q-pb-sm"):
                 ui.label(f"Ajustar: {spec.manufacturer} {spec.model}").classes("text-base font-bold text-primary")
                 ui.button(on_click=d.close, icon="close").props("flat dense round size=sm")
 
-            with ui.element("div").classes("w-full bg-gray-50").style("height:300px;position:relative;overflow:hidden"):
-                ui.html(f'<div id="{preview_cid}" style="width:100%;height:100%"></div>')
+            with ui.column().classes("w-full q-px-md").style("box-sizing: border-box;"):
+                with ui.element("div").classes("w-full").style(
+                    "height:340px; position:relative; overflow:hidden; box-sizing:border-box;"
+                    "border:2px solid #cbd5e1; border-radius:10px; background:#f8fafc;"
+                    "box-shadow: inset 0 1px 3px rgba(0,0,0,0.06);"):
+                    ui.html(f'<div id="{preview_cid}" style="width:100%;height:100%;position:relative"></div>')
 
             with ui.column().classes("w-full gap-3 q-pa-md"):
-                with ui.row().classes("w-full items-center gap-3"):
+                with ui.row().classes("w-full items-center gap-4"):
                     ui.label("Fonte do modelo 3D").classes("text-xs font-bold text-gray-600")
-                    source_opts = {"generic": "Imagem genérica"}
-                    if has_stl:
-                        source_opts["stl"] = "STL do projeto"
-                    source_sel = ui.toggle(source_opts, value="stl" if has_stl else "generic",
-                                           on_change=_schedule_preview).props("dense")
+                    src_opts = {"generic": "Imagem padrão", "stl": "Arquivo STL"}
+                    if not has_stl:
+                        src_opts = {"generic": "Imagem padrão"}
+                    src_radio = ui.radio(src_opts, value="stl" if has_stl else "generic",
+                                         on_change=_on_src_change).props("inline dense")
                     if not has_stl:
                         ui.label("Nenhum STEP/STL carregado — usando o placeholder paramétrico.")\
                             .classes("text-xs text-gray-400 italic")
 
+                with ui.row().classes("w-full items-center gap-4"):
+                    ui.label("Contexto").classes("text-xs font-bold text-gray-600")
+                    ctx_opts = {"mdf": "Apenas MDF", "comp": "Componente", "full": "Caixa completa"}
+                    ctx_radio = ui.radio(ctx_opts, value="full",
+                                         on_change=_on_context_change).props("inline dense")
+                    if _cab_for_driver is not None:
+                        ui.label("Caixa MDF ao redor do driver (verificar posição no rebaixo).")\
+                            .classes("text-xs text-gray-400 italic")
+                    else:
+                        ui.label("Driver não usado pelo perfil atual — sem contexto de caixa.")\
+                            .classes("text-xs text-gray-400 italic")
+
+                if is_borne:
+                    with ui.row().classes("w-full items-center gap-4"):
+                        ui.label("Caixa de contexto").classes("text-xs font-bold text-gray-600")
+                        _cab_opts = {"sub": "Subwoofer", "sat": "Satélite", "cen": "Central", "atm": "Atmos"}
+                        _cab_sel = ui.select(_cab_opts, value=_cab_holder[0]).props("dense")
+
+                        def _apply_box_ctx():
+                            _cab_holder[0] = _cab_sel.value
+                            _on_context_change()
+
+                        _cab_sel.on("update:model-value", lambda e: _apply_box_ctx())
+                        ui.label("Borne do sistema — escolha a caixa para inspecionar a montagem.")\
+                            .classes("text-xs text-gray-400 italic")
+
                 with ui.row().classes("w-full gap-6"):
-                    # Offset sliders
+                    # Offset sliders (mode-aware: step_model_* for STL, generic_* for placeholder)
                     with ui.column().classes("flex-1 gap-2"):
                         ui.label("Offset (mm)").classes("text-xs font-bold text-gray-600")
-                        for label, attr, default, min_v, max_v, step in [
-                            ("X", "step_model_offset_x", spec.step_model_offset_x or spec.step_model_offset_mm or 0, -100, 100, 1),
-                            ("Y", "step_model_offset_y", spec.step_model_offset_y or 0, -100, 100, 1),
-                            ("Z", "step_model_offset_z", spec.step_model_offset_z or 0, -100, 100, 1),
+                        for label, field, min_v, max_v, step in [
+                            ("X", "offset_x", -100, 100, 1),
+                            ("Y", "offset_y", -100, 100, 1),
+                            ("Z", "offset_z", -100, 100, 1),
                         ]:
+                            attr = _adj_fields(_src_mode())[{"offset_x": 0, "offset_y": 1, "offset_z": 2}[field]]
                             with ui.row().classes("items-center gap-2 w-full"):
                                 ui.label(label).classes("text-xs text-gray-500 w-[12px]")
-                                val = getattr(spec, attr) or 0
-                                s = ui.slider(min=min_v, max=max_v, step=step, value=val)\
+                                s = ui.slider(min=min_v, max=max_v, step=step, value=_get_adj(_src_mode(), attr))\
                                     .props("dense label-always").classes("flex-1").on("change", _schedule_preview)
                                 ui.label().bind_text_from(s, 'value', lambda v: f"{v:.0f}").classes("text-xs font-mono w-[40px]")
                             if label == "X":
@@ -6121,18 +6868,18 @@ def _adjust_element_model(driver_key: str):
                             else:
                                 sz = s
 
-                    # Rotation sliders
+                    # Rotation sliders (mode-aware)
                     with ui.column().classes("flex-1 gap-2"):
                         ui.label("Rotacao (graus)").classes("text-xs font-bold text-gray-600")
-                        for label, attr, default, min_v, max_v, step in [
-                            ("X", "step_model_rotation_x", spec.step_model_rotation_x or 0, -180, 180, 5),
-                            ("Y", "step_model_rotation_y", spec.step_model_rotation_y or 0, -180, 180, 5),
-                            ("Z", "step_model_rotation_z", spec.step_model_rotation_z or 0, -180, 180, 5),
+                        for label, field, min_v, max_v, step in [
+                            ("X", "rotation_x", -180, 180, 5),
+                            ("Y", "rotation_y", -180, 180, 5),
+                            ("Z", "rotation_z", -180, 180, 5),
                         ]:
+                            attr = _adj_fields(_src_mode())[{"rotation_x": 3, "rotation_y": 4, "rotation_z": 5}[field]]
                             with ui.row().classes("items-center gap-2 w-full"):
                                 ui.label(label).classes("text-xs text-gray-500 w-[12px]")
-                                val = getattr(spec, attr) or 0
-                                s = ui.slider(min=min_v, max=max_v, step=step, value=val)\
+                                s = ui.slider(min=min_v, max=max_v, step=step, value=_get_adj(_src_mode(), attr))\
                                     .props("dense label-always").classes("flex-1").on("change", _schedule_preview)
                                 ui.label().bind_text_from(s, 'value', lambda v: f"{v:.0f}").classes("text-xs font-mono w-[40px]")
                             if label == "X":
@@ -6144,13 +6891,10 @@ def _adjust_element_model(driver_key: str):
 
                 def _save():
                     try:
-                        spec.step_model_offset_x = sx.value if sx.value else None
-                        spec.step_model_offset_y = sy.value if sy.value else None
-                        spec.step_model_offset_z = sz.value if sz.value else None
-                        spec.step_model_rotation_x = rx.value if rx.value else None
-                        spec.step_model_rotation_y = ry.value if ry.value else None
-                        spec.step_model_rotation_z = rz.value if rz.value else None
-                        save_spec(spec)
+                        fields = _adj_fields(_src_mode())
+                        for fld, val in zip(fields, (sx.value, sy.value, sz.value, rx.value, ry.value, rz.value)):
+                            setattr(spec, fld, val if val else None)
+                        save_fn(spec)
                         ui.notify("Ajustes salvos! Regere os STLs.", type="positive")
                         d.close()
                     except Exception as ex:
@@ -6162,6 +6906,10 @@ def _adjust_element_model(driver_key: str):
 
         d.on('open', lambda: ui.timer(0.5, _initial_preview, once=True))
     d.open()
+    # O evento 'open' NÃO dispara para aberturas programáticas (d.open() sopra o
+    # valor ao cliente); sem a chamada direta o preview nunca era injetado e o
+    # diálogo ficava em branco. waitStl aguarda o contêiner ficar visível.
+    _initial_preview()
 
 
 # ── Dialogs ───────────────────────────────────────────────────────────────────
@@ -6431,6 +7179,7 @@ if __name__ in {"__main__", "__mp_main__"}:
     app.on_startup(on_startup)
 
     # Se estiver rodando como .exe (frozen), executa em modo janela nativa desktop (native=True)
+    nicegui_core.script_mode = False  # compatibilidade com NiceGUI 3.15+ (user_simulation)
     if is_frozen:
         ui.run(title="AuroraCAD", native=True, reload=False, port=8085, storage_secret="aurora_cad_secret")
     else:
