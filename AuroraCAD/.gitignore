@@ -49,3 +49,12 @@ Thumbs.db
 
 # Runtime logs
 logs/
+
+# Local FreeCAD config (machine-specific)
+config/freecad_path.json
+
+# FreeCAD/3D output (not part of the repo)
+3D/
+
+# Local notes
+modelos.txt

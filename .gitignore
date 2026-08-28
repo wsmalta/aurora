@@ -25,3 +25,13 @@ __pycache__/
 conversa com o chatgpt.md
 lista.txt
 test_write.txt
+modelos.txt
+
+# Output do projeto (regenerável)
+output/
+
+# Modelos locais STEP/STL (não versionados)
+models/
+
+# FreeCAD / exportação 3D
+3D/
