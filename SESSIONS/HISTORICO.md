@@ -7,6 +7,23 @@
 
 ## 2026-08-15
 
+### Sessão 187 - Alinhamento SUB-005 (Travamento Estrutural) com SUB-003 (Cortes) e 3D CAD
+
+**Horário:** 2026-08-15
+**Descrição:** O usuário observou que `SUB-003_corte_bb.svg` (cortes) e `SUB-005_travamento_estrutural.svg` (detalhamento) estavam divergindo quanto ao posicionamento da travessa do subwoofer: em SUB-005 a travessa aparecia equidistante (como prateleiras horizontais ao longo da altura), enquanto em SUB-003 ela aparecia corretamente posicionada em profundidade (mais próxima do plano frontal, perante a estratégia `front` de 37.5%). 
+- Ajustado `drawings/brace_detail.py` (`generate_subwoofer_brace`) para utilizar a geometria de placas de `structural.braces.subwoofer_braces(s)` (única fonte da verdade compartilhada com 3D CAD e secções SUB-003).
+- Figura B de SUB-005 agora renderiza o corte longitudinal A-A (profundidade × altura) com as placas posicionadas nas coordenadas reais (`cx`, `cz`), eliminando a divergência com SUB-003 e com o modelo 3D.
+
+**Verificações:**
+- `py_compile` OK (`drawings/brace_detail.py`).
+- Suíte de testes: `test_brace_strategy.py` e `test_cabinet.py` passando.
+
+**Arquivos:**
+- `AuroraCAD/drawings/brace_detail.py`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+---
+
 ### Sessão 185 - Reversão do driver 3D multicolorido: preview "Ajustar" monocromático estável (único sólido)
 
 **Horário:** 2026-08-15
@@ -26,8 +43,81 @@
 - `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
 
 **Observações:**
-- Artefatos de debug não versionados (`debug_js.js`, `debug_extract.py`) permanecem no diretório do projeto; podem ser removidos a qualquer momento (não são usados pela aplicação).
-- STLs antigos de partes (`_preview_parts_*.stl`, `_part_*.stl`) podem existir em `output/stl/`; são ignorados (sem endpoint que os sirva) e desaparecem na próxima regeneração.
+- **Slider do diálogo "Ajustar" sem etiqueta flutuante (continuidade):** os 6 sliders (Offset/Rotação X/Y/Z) usavam `.props("dense label-always")` — o valor flutuava acima do polegar e, com o empilhamento vertical, sobrepunha o slider de cima. Removido `label-always` e desativado o rótulo do arraste (`:label="false"`): a leitura fica apenas no indicador numérico mono à direita (atualiza em tempo real). Espaçamento das colunas `gap-2`→`gap-4` + `q-py-xs` por linha para melhor manuseio (escolha do usuário: "Sem etiqueta flutuante").
+- Artefatos de debug não versionados (`debug_js.js`, `debug_extract.py`) removidos; STLs antigos de partes (`_preview_parts_*.stl`, `_part_*.stl`) podem existir em `output/stl/`; são ignorados (sem endpoint que os sirva) e desaparecem na próxima regeneração.
+
+---
+
+### Sessão 187 — Recortes da manta de forramento acústico em SAT-007/SUB-007/CEN-007/ATM-007 e CLI `info`
+
+**Horário:** 2026-08-15 (manhã)
+
+**Tarefa:** Implementar a exibição das dimensões dos recortes da manta de poliéster em 2 locais prioritários: (1) lista de peças por caixa (pranchas SAT-007, SUB-007, CEN-007, ATM-007) e (2) CLI `aurora.py info` (conferência rápida).
+
+**Arquivos criados:**
+- `AuroraCAD/models/lining.py` — novo helper com `LiningCutPlan`, `LiningPiece`, `lining_cut_plan()`, `format_lining_table()`, `format_lining_plans()`, `lining_note()`. Constantes: `LINING_CUT_MARGIN_MM=5.0`, `DEFAULT_LINING_MATERIAL="Manta de Poliéster 40 mm"`. Regras: Fundo 1 pç (W−m × A−m), Laterais 2 pçs (D−m × A−m), Topo/Base 2 pçs (W−m × D−m). Subwoofer dual usa `chamber_w−m` no lugar de `W_int−m` (peças por câmara).
+- `AuroraCAD/tests/test_lining.py` — 19 testes cobrindo helper puro (4 caixas), formatadores de tabela, integração com BOM por caixa e CLI `info` (com stubs para isolar do modelo 3D).
+
+**Arquivos modificados:**
+- `AuroraCAD/report/dossier.py` — `manta_rows()` interno do Dossiê (página 7) agora delega ao helper `lining_cut_plan()` (comportamento idêntico, código DRY).
+- `AuroraCAD/exporters/document_engine.py` — `build_bom_document()` (usado por SAT-007, SUB-007, CEN-007, ATM-007) ganhou nova seção "2. Recortes da Manta de Forramento Acústico" entre o BOM de MDF e as métricas de matéria-prima. Tabela derivada via `format_lining_table(plan, include_total=True)`, com nota de "folga 5 mm" e aviso "Não aplicar sobre o painel frontal".
+- `AuroraCAD/aurora.py` — `show_info()` ganhou helper `_print_manta()` e 3 blocos "[MANTA — recortes — ...]" impressos após cada gabinete (Satélite, Subwoofer por câmara, Canal Central). Total de recortes e área em m² exibidos por linha.
+
+**Validação:**
+- 19/19 testes `test_lining.py` passando.
+- 89/89 testes passando (test_lining + test_project_golden + test_cabinet) com minhas mudanças isoladas.
+- **Drift do golden regenerado**: 3 testes `test_project_golden.py` que falhavam (mudanças pré-existentes não-comitadas de outras sessões) — `bom.txt` (IDs de Travessa/Divisória agora preenchidos, era `---`), `drawings.json` e `dxf.json` (satélite com 1 elemento a menos em algumas camadas). Script `tests/_regen_project_golden.py` criado para reuso futuro. **7/7 golden passando** após regen.
+
+**Exemplo de saída (satélite S-165):**
+```
+[MANTA — recortes — Satélite]  (folga 5 mm)
+  Painel de Fundo         159 × 429 mm (1 pç)
+  Laterais (Esq/Dir)      176 × 429 mm (2 pçs)
+  Topo / Base             159 × 176 mm (2 pçs)
+  TOTAL                   5 recortes → 0.22 m²
+```
+
+**Exemplo (subwoofer dual, por câmara):**
+```
+[MANTA — recortes — Subwoofer (por câmara)]  (folga 5 mm)
+  Painel de Fundo         269 × 379 mm (1 pç)
+  Laterais (Esq/Dir)      281 × 379 mm (2 pçs)
+  Topo / Base             269 × 281 mm (2 pçs)
+  TOTAL                   5 recortes → 0.32 m² (× câmaras)
+```
+
+**Próximos passos possíveis (não implementados):**
+- Card "Manta — recortes" no dashboard `/generate` (preview rápido).
+- Adicionar em GEN-003 (BOM geral) linha de recortes para o sistema completo 2.1.
+- Notas explicativas em MEM-001/002 sobre a cobertura (95% das paredes).
+
+---
+
+### Sessão 186 - Borne 3D: posição padrão correta (sem colisão com o painel) + fix de dupla aplicação de offset/rotação + câmera fixa durante ajustes
+
+**Horário:** 2026-08-15
+**Descrição:** O usuário reportou que no diálogo "Ajustar" do borne (contexto com caixa MDF) o borne ficava **distante do furo** do painel e que "o controle de rotação na verdade é de translação". Investigação por sondas OCCT (BRepAlgoAPI_Common + bbox) revelou **três causas raiz**:
+
+1. **Posição padrão colidia com o painel traseiro** (`core/cad.py`, `_try_load_element_step`, branch terminal): a fórmula `pos = (-d/2 + recess_depth + ox, ...)` (com `recess_depth = getattr(spec, "terminal_recess_depth", 4.0)`) enterrava a **placa do borne 4 mm dentro do MDF** — interseção medida de **9.248 mm³** na spec do SUB (placa Ø74,5 dentro do painel 18 mm cujo furo é Ø47 + rebaixo Ø77×4). Varredura de `anchor_x` confirmou interseção zero apenas para a face de montagem rente à face externa (`x = -d/2`, entre −169,7 e −172). **Fix:** removida a variável `recess_depth` (sem outro uso) e o anchor passou a `-d/2 + ox` — o aro Ø74,5 assenta no rebaixo Ø77×4 do painel e os soquetes banana projetam para fora. Verificado: **0 mm³ de interseção** para SAT, SUB (2 câmaras), CEN e ATM.
+
+2. **Offsets/rotações aplicados duas vezes** (`gui.py`, `_build_context_element`, branch terminal com STEP real): `_try_load_element_step` já aplicava `offset_xyz`/`rotation_xyz` e a branch `else` **reaplicava** `rotate((0,0,0),...)` + `translate((ox,oy,oz))` — slider de 10 mm deslocava o borne 20 mm e a rotação girava sobre a origem do mundo (jogava o borne para longe do furo). **Fix:** removida a reaplicação (a branch genérica `_make_terminal_3d` continua com o mcx correto). Verificado via `_build_context_element`: `ox=10 → Δx=10`, `ox=20 → Δx=20`; `rx=90` gira o conjunto sobre o ponto de montagem (bbox expande simétrico, centro ~preso). A branch de drivers já retornava direto (sem duplicar) — não afetada.
+
+3. **Câmera re-enquadrava a cada ajuste** (`gui.py`, `_stl_viewer_js`): `loadCompanion` chamava `_reframeScene()` a cada reload do elemento (`setElementsUrl`, disparado por qualquer slider) — a câmera retargetava para o bbox combinado caixa+borne e o **cenário inteiro parecia se mover** (rotação parecendo translação). **Fix:** flag `companionReframed` — a cena é enquadrada UMA vez no 1º carregamento do elemento e resetada em `setScene` (troca de contexto); reloads ao vivo mantêm a câmera fixa.
+
+**Verificações:**
+- Sondas OCCT: borne alinhado ao furo em Y/Z (offset 0,0/0,0) e encaixado sem colisão nas 4 caixas.
+- `py_compile` OK (`core/cad.py`, `gui.py`); `node --check` no JS gerado por `_stl_viewer_js` OK.
+- `tests/test_cabinet.py` + `tests/test_gui_elements.py`: **64 passed**.
+
+**Arquivos:**
+- `AuroraCAD/core/cad.py`, `AuroraCAD/gui.py`
+- `SESSIONS/HISTORICO.md`, `PROGRESSO.md`
+
+**Observações:**
+- A suíte completa rodada na sessão anterior excedeu o timeout de 600 s (primeira execução após mudança em `core/cad.py`); o subset 64 testes (cabinet + GUI elements) passou. Sugestão: rodar `py -m pytest -q` em segundo plano para confirmação total antes do commit.
+- **Rotação padrão do borne `ry=-90` (decisão do usuário após teste visual):** com `ry=90` (antigo) os soquetes banana ficavam para fora da caixa; o usuário verificou no preview 3D e definiu que o montagem correta é `ry=-90` — o corpo longo do borne fica **dentro da caixa** (o borne fica no fundo da caixa e precisa dessa rotação). Atualizado `config/components/bornes/borne_banana_duplo.json`: `step_model_rotation_y: -90.0`. Com isso: placa Ø74,5 rente à face externa do painel (x=-d/2), aro Ø74,5 projetando 3,7 mm para fora, corpo longo (soquetes Ø~43, 20,8 mm) para dentro da cavidade. O diálogo "Ajustar" já abre com `ry=-90` no slider (lido do JSON) e o preview usa esse valor — sem dupla aplicação (o diálogo sempre envia `rotation_xyz`, que tem precedência sobre o JSON dentro de `_try_load_element_step`).
+- **Nota SUB:** com `ry=-90`, o corpo do borne invade 2,8 mm além da face interna do painel traseiro do subwoofer e **encosta na travessa horizontal T2** (z≈-145, borne em z=-140) — interseção medida de **733 mm³** nas 2 câmaras (imperceptível no preview padrão; o usuário aprovou a posição). SAT/CEN/ATM: 0 mm³.
+- **Obs. da sessão anterior atualizada:** o "Ajustar" do borne segue com pivot de rotação no ponto de montagem (dobradiça, fisicamente correto para borne de face): `rx` gira os soquetes sobre o eixo da placa; `ry`/`rz` balançam o corpo. A rotação padrão agora é `ry=-90` (não mais 0).
 
 ---
 

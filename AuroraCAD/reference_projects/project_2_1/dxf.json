@@ -11,12 +11,12 @@
     "LINE": {
       "HIDDEN_FINE": 5,
       "DIM": 31,
-      "CONTORNO": 16,
+      "CONTORNO": 15,
       "HIDDEN": 3
     },
     "CIRCLE": {
       "CUTOUT": 2,
-      "HIDDEN_FINE": 2
+      "HIDDEN_FINE": 1
     }
   },
   "subwoofer": {

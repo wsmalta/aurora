@@ -41,6 +41,7 @@ from models.atmos import AtmosCabinet
 from structural.advisor import analyze_cabinet_structure
 from acoustic.crossover import design_crossover
 from exporters.glossary import GLOSSARY_SECTIONS
+from models.lining import lining_cut_plan, format_lining_table, lining_note
 
 
 def _tweeter_driver_label(profile: ProjectProfile) -> str:
@@ -48,7 +49,7 @@ def _tweeter_driver_label(profile: ProjectProfile) -> str:
     tw = DRIVERS.get(profile.tweeter_driver)
     if tw:
         return tw.name
-    return profile.tweeter_driver or "Dayton Audio DC28F-8"
+    return profile.tweeter_driver or "Bomber Tweeter Upgrade 1\" (1.49.010)"
 
 # ── Document Model ──────────────────────────────────────────────────────────
 
@@ -876,15 +877,17 @@ def build_mem002(profile: ProjectProfile, sat_spec) -> Document:
     )
     
     doc.heading("3. Ferragens e Acabamento", level=2)
+    ferragens_rows = [
+        ["Parafusos Woofer/Sub", "Parafuso M6 sextavado (bucha americana)", "Ciser / Tigre", "Fixação dos alto-falantes de graves com bucha americana M6."],
+        ["Pinos Guia", "6 mm × 30 mm", "Tigre / Ciser", "Para alinhamento das chapas da frente dupla colada."],
+        ["Pés de Borracha", "Diâmetro de 30 mm", "3M / Diversos", "Para amortecimento da base do subwoofer (4 unidades)."],
+        ["Espuma Piramidal", "Espessura de 30 mm", "Sonex / Termicol", "Aplicação parcial interna para otimizar amortecimento."],
+    ]
+    if getattr(sat_spec, "tweeter_screw_count", 0) > 0:
+        ferragens_rows.insert(0, ["Parafusos Tweeter", "Parafuso M4 sextavado", "Ciser / Tigre", "Fixação do tweeter utilizando porca-garra."])
     doc.table(
         ["Componente", "Especificação", "Fornecedor Sugerido", "Observações"],
-        [
-            ["Parafusos Tweeter", "Parafuso M4 sextavado", "Ciser / Tigre", "Fixação do tweeter utilizando porca-garra."],
-            ["Parafusos Woofer/Sub", "Parafuso M6 sextavado (bucha americana)", "Ciser / Tigre", "Fixação dos alto-falantes de graves com bucha americana M6."],
-            ["Pinos Guia", "6 mm × 30 mm", "Tigre / Ciser", "Para alinhamento das chapas da frente dupla colada."],
-            ["Pés de Borracha", "Diâmetro de 30 mm", "3M / Diversos", "Para amortecimento da base do subwoofer (4 unidades)."],
-            ["Espuma Piramidal", "Espessura de 30 mm", "Sonex / Termicol", "Aplicação parcial interna para otimizar amortecimento."],
-        ],
+        ferragens_rows,
         col_widths=[0.25, 0.25, 0.25, 0.25]
     )
     
@@ -1219,10 +1222,10 @@ def build_bom_document(prefix: str, cab) -> Document:
     title = f"{prefix}-007 — Lista de Peças"
     doc = Document(title, f"Mapeamento de Painéis de Corte para {cab.name}", code=f"{prefix}-007")
     doc.heading(f"Módulo {prefix} — Lista de Peças e BOM de Corte (Código {prefix}-007)", level=1)
-    
+
     # Generate panels
     bom_rows = generate_bom(cab)
-    
+
     doc.heading("1. Tabela Dimensional de Corte do MDF", level=2)
     rows_data = []
     for r in bom_rows:
@@ -1233,15 +1236,49 @@ def build_bom_document(prefix: str, cab) -> Document:
             f"{r.get('width', 0):.0f} × {r.get('height', 0):.0f} × {r.get('thickness', 0):.0f} mm",
             r.get("obs", "—"),
         ])
-        
+
     doc.table(
         ["Código", "Nome do Painel", "Qtd", "Dimensões (mm)", "Detalhes / Observações"],
         rows_data,
         col_aligns=["left", "left", "center", "left", "left"],
         col_widths=[0.15, 0.25, 0.1, 0.25, 0.25]
     )
-    
-    doc.heading("2. Métricas de Matéria-Prima de Corte", level=2)
+
+    doc.heading("2. Recortes da Manta de Forramento Acústico", level=2)
+    doc.paragraph(
+        "Plano de corte derivado das dimensões internas do gabinete, "
+        "com folga de 5 mm vs. dimensão interna (margem de corte). "
+        "A manta NÃO é aplicada sobre o painel frontal. "
+        "Material padrão: Manta de Poliéster 40 mm."
+    )
+    spec = getattr(cab, "spec", None)
+    if spec is not None:
+        int_w = float(getattr(spec, "internal_width", 0) or 0)
+        int_h = float(getattr(spec, "internal_height", 0) or 0)
+        int_d = float(getattr(spec, "internal_depth", 0) or 0)
+        chamber_w = float(getattr(spec, "chamber_width", 0) or 0)
+        cab_type = {
+            "SAT": "satellite",
+            "SUB": "subwoofer",
+            "CEN": "center",
+            "ATM": "atmos",
+        }.get(prefix, prefix.lower())
+        plan = lining_cut_plan(
+            cab_type=cab_type,
+            int_w=int_w,
+            int_h=int_h,
+            int_d=int_d,
+            position_name=cab.name,
+            chamber_w=chamber_w if chamber_w > 0 else None,
+            per_chamber=(cab_type == "subwoofer"),
+        )
+        headers, rows = format_lining_table(plan, include_total=True)
+        doc.table(headers, rows, col_aligns=["left", "left"], col_widths=[0.35, 0.65])
+        doc.paragraph(lining_note(cab_type))
+    else:
+        doc.paragraph("Recortes não disponíveis — spec não encontrada para este gabinete.")
+
+    doc.heading("3. Métricas de Matéria-Prima de Corte", level=2)
     doc.table(
         ["Indicador de Matéria-Prima", "Cálculo do Otimizador"],
         [
@@ -1250,7 +1287,7 @@ def build_bom_document(prefix: str, cab) -> Document:
             ["Massa Estimada Completa (com drivers/acessórios)", f"{cab.estimate_weight_kg():.1f} kg"],
         ]
     )
-    
+
     return doc
 
 

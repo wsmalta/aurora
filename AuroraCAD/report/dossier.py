@@ -18,6 +18,7 @@ from models.subwoofer import SubwooferCabinet
 from models.center import CenterCabinet
 from models.atmos import AtmosCabinet
 from structural.advisor import analyze_cabinet_structure, StructuralReport
+from models.lining import lining_cut_plan, format_lining_table, lining_note
 from acoustic.crossover import calculate_second_order_butterworth, CrossoverResult, design_crossover, CrossoverDesign
 from acoustic.report_builder import build_evaluation_report
 from acoustic.evaluation import CrossoverPlan, analyze_system
@@ -725,25 +726,18 @@ def dossier_to_pdf(d: ConsolidatedDossier, filepath: str | Path) -> None:
     y -= 24
 
     def manta_rows(cab: DossierCabinet) -> list[tuple[str, str]]:
-        m = 5  # folga de corte vs. dimensões internas (mm)
         if cab.int_w <= 0 or cab.int_h <= 0:
             return []
-        iw, ih, id = cab.int_w, cab.int_h, cab.int_d
-        if cab.cab_type == "subwoofer" and cab.chamber_w > 0:
-            cw = cab.chamber_w - m
-            h_i = ih - m
-            d_i = id - m if id > 0 else cw
-            return [
-                ("Painel de Fundo", f"{cw:.0f} × {h_i:.0f} mm (1 pç)"),
-                ("Laterais", f"{d_i:.0f} × {h_i:.0f} mm (2 pçs)"),
-                ("Topo / Base", f"{cw:.0f} × {d_i:.0f} mm (2 pçs)"),
-            ]
-        w_i, h_i, d_i = iw - m, ih - m, (id - m if id > 0 else iw - m)
-        return [
-            ("Painel de Fundo", f"{w_i:.0f} × {h_i:.0f} mm (1 pç)"),
-            ("Laterais (Esq/Dir)", f"{d_i:.0f} × {h_i:.0f} mm (2 pçs)"),
-            ("Topo / Base", f"{w_i:.0f} × {d_i:.0f} mm (2 pçs)"),
-        ]
+        plan = lining_cut_plan(
+            cab_type=cab.cab_type,
+            int_w=cab.int_w,
+            int_h=cab.int_h,
+            int_d=cab.int_d,
+            position_name=cab.position_name,
+            chamber_w=cab.chamber_w if cab.chamber_w > 0 else None,
+            per_chamber=(cab.cab_type == "subwoofer"),
+        )
+        return plan.rows()
 
     done = set()
     for cab in d.cabinets:

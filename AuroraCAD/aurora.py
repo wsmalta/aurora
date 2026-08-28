@@ -501,6 +501,23 @@ def show_info():
     from acoustic.calculator import sealed_box, system_summary, DRIVERS, net_driver_volume_liters
     from acoustic.response import export_svg
     from config.profile import build_satellite_spec, build_subwoofer_spec, build_center_spec
+    from models.lining import lining_cut_plan
+
+    def _print_manta(label: str, cab_type: str, int_w: float, int_h: float, int_d: float, chamber_w: float = 0):
+        plan = lining_cut_plan(
+            cab_type=cab_type,
+            int_w=int_w,
+            int_h=int_h,
+            int_d=int_d,
+            position_name=label,
+            chamber_w=chamber_w if chamber_w > 0 else None,
+            per_chamber=(cab_type == "subwoofer"),
+        )
+        print(f"  [MANTA — recortes — {label}]  (folga 5 mm)")
+        for face, dim in plan.rows():
+            print(f"    {face:<20s} {dim}")
+        per_chamber_note = " (× câmaras)" if plan.per_chamber else ""
+        print(f"    {'TOTAL':<20s} {plan.total_pieces} recortes → {plan.total_area_m2:.2f} m²{per_chamber_note}")
 
     p = get_profile()
     sat = SatelliteCabinet(spec=build_satellite_spec(p), name=p.satellite_name, code=p.satellite_code)
@@ -523,6 +540,8 @@ def show_info():
     print()
     r_sat = sealed_box(DRIVERS[p.satellite_driver], net_driver_volume_liters(sat.spec))
     print(system_summary(DRIVERS[p.satellite_driver], net_driver_volume_liters(sat.spec)))
+    _print_manta("Satélite", "satellite",
+                 sat.spec.internal_width, sat.spec.internal_height, sat.spec.internal_depth)
     print()
     print("  [SUBWOOFER]")
     print(f"  Dimensões externas: {sub.spec.width} x {sub.spec.height} x {sub.spec.depth} mm")
@@ -537,6 +556,9 @@ def show_info():
     print()
     r_sub = sealed_box(DRIVERS[p.subwoofer_driver], net_driver_volume_liters(sub.spec))
     print(system_summary(DRIVERS[p.subwoofer_driver], net_driver_volume_liters(sub.spec)))
+    _print_manta("Subwoofer (por câmara)", "subwoofer",
+                 sub.spec.internal_width, sub.spec.internal_height, sub.spec.internal_depth,
+                 chamber_w=sub.spec.chamber_width)
     print()
     print()
     print("  [CANAL CENTRAL]")
@@ -545,6 +567,8 @@ def show_info():
     print(f"  Peso estimado:      {cen.estimate_weight_kg()} kg")
     print(f"  Painéis:            {len(cen.panels)}")
     print(f"  Área MDF:           {cen.total_mdf_area_m2:.2f} m²")
+    _print_manta("Canal Central", "center",
+                 cen.spec.internal_width, cen.spec.internal_height, cen.spec.internal_depth)
     print()
     print("  [AMPLIFICAÇÃO] Externa")
     print("  [TIPO] Selado")

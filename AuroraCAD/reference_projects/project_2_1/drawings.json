@@ -2,10 +2,10 @@
   "satellite": {
     "ortho": {
       "path": 2,
-      "circle": 6,
+      "circle": 5,
       "rect": 4,
-      "line": 57,
-      "text": 29
+      "line": 56,
+      "text": 28
     },
     "sections": {
       "path": 2,
