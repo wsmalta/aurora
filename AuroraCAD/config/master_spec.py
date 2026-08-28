@@ -27,6 +27,7 @@ class SatelliteSpec(BaseModel):
     tweeter_screw_count: int = Field(default=4, description="Tweeter parafusos")
     tweeter_screw_size: str = Field(default="M4")
     tweeter_screw_pcd: float = Field(default=92, description="Tweeter PCD (mm)")
+    tweeter_mount_style: str = Field(default="recessed", description="Montagem do tweeter: recessed (rebaixo+parafusos) ou press_fit (furo exato)")
 
     tweeter_center_y: float = Field(
         default=85, description="Tweeter centro Y a partir do topo (mm)"

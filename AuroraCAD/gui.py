@@ -224,7 +224,7 @@ def _element_role(profile, driver_key: str, cab: str) -> str:
         pass
     if cab == "sub":
         return "sub"
-    if driver_key == (getattr(profile, "tweeter_driver", "") or "DC28F-8"):
+    if driver_key == (getattr(profile, "tweeter_driver", "") or "BOMBER-TW-60-4"):
         return "tweeter"
     return "woofer"
 
@@ -304,14 +304,10 @@ def _build_context_element(driver_key: str, cab: str, role: str, mode: str,
             except Exception:
                 pass
             wp = wp.translate((ox, oy, oz))
-        else:
-            try:
-                if rx: wp = wp.rotate((0, 0, 0), (1, 0, 0), rx)
-                if ry: wp = wp.rotate((0, 0, 0), (0, 1, 0), ry)
-                if rz: wp = wp.rotate((0, 0, 0), (0, 0, 1), rz)
-            except Exception:
-                pass
-            wp = wp.translate((ox, oy, oz))
+        # STEP real: offsets/rotações já foram aplicados dentro de
+        # _try_load_element_step via offset_xyz/rotation_xyz. NÃO reaplicar —
+        # duplicava o deslocamento (slider 10 mm movia 20 mm) e rotacionava o
+        # borne sobre a origem do mundo, jogando-o para longe do furo.
         return wp
 
     spec_y, spec_x, cutout, rec_d, rec_depth = _role_mount(spec, role)
@@ -2295,7 +2291,7 @@ def profile_edit(name: str):
                                     with ui.row().classes("w-full items-center gap-2 no-wrap"):
                                         ui.label("Tweeter").classes("text-sm w-[130px]")
                                         ui.label("Tweeter").classes("text-sm text-gray-400 w-[70px]")
-                                        ui.label(edited_data.get("tweeter_driver", getattr(p, "tweeter_driver", "DC28F-8"))).classes("text-sm text-primary w-[150px]")
+                                        ui.label(edited_data.get("tweeter_driver", getattr(p, "tweeter_driver", "BOMBER-TW-60-4"))).classes("text-sm text-primary w-[150px]")
                                         ui.label("—").classes("text-sm text-gray-400 w-[40px]")
                                 ui.label("Timbre matching ativo em todas as posições correspondentes.").classes("text-2xs text-gray-400 italic q-mt-xs")
                         _render_profile_topo_positions()
@@ -2561,7 +2557,7 @@ def profile_edit(name: str):
                                             _info("Driver tweeter comum a todas as caixas de 2 vias (satélite, central e "
                                                   "atmos). O furo passante Ø vem do banco de drivers — você pode sobrepor "
                                                   "o diâmetro no Modo Avançado (campo 'Diâmetro do Furo do Tweeter').")
-                                        _tw_key = edited_data.get("tweeter_driver", getattr(p, "tweeter_driver", "DC28F-8"))
+                                        _tw_key = edited_data.get("tweeter_driver", getattr(p, "tweeter_driver", "BOMBER-TW-60-4"))
                                         _tw_label = tweeter_opts_inv.get(_tw_key, _tw_key)
 
                                         def make_tw_change():
@@ -5333,7 +5329,7 @@ def configure_page():
                         with ui.row().classes("items-center gap-1 no-wrap"):
                             ui.icon("music_note", size="14px").classes("text-gray-400")
                             ui.label("Timbre Matching").classes("text-xs font-bold text-gray-500")
-                        ui.label("Todas as posições satélite e central compartilham os mesmos drivers (midwoofer BOMBER6-100-4 + tweeter DC28F-8), garantindo timbre uniforme entre todos os canais.").classes("text-2xs text-gray-500")
+                        ui.label("Todas as posições satélite e central compartilham os mesmos drivers (midwoofer BOMBER6-100-4 + tweeter BOMBER-TW-60-4), garantindo timbre uniforme entre todos os canais.").classes("text-2xs text-gray-500")
                         ui.label("O subwoofer usa driver dedicado de 10\" (BOMBER10-4) para subgraves.").classes("text-2xs text-gray-500")
                         ui.label("Dica: ao expandir para Atmos, use o mesmo conjunto de drivers em gabinete reduzido para manter a assinatura sonora.").classes("text-2xs text-gray-400 italic")
 
@@ -5619,6 +5615,7 @@ def _stl_viewer_js(cid: str, rel_path: str, elements_rel: str = "",
     let meshRef = null;
     let elemMeshRef = null;
     let companionAdded = false;
+    let companionReframed = false;
     let firstFrameChecked = false;
     try {{
       renderer = new THREE.WebGLRenderer({{ antialias: true, preserveDrawingBuffer: true }});
@@ -5737,7 +5734,14 @@ def _stl_viewer_js(cid: str, rel_path: str, elements_rel: str = "",
             const elemEdgeMat = new THREE.LineBasicMaterial({{ color: 0x2a2a2a, linewidth: 1 }});
             elemMeshRef.add(new THREE.LineSegments(elemEdges, elemEdgeMat));
             scene.add(elemMeshRef);
-            _reframeScene();
+            // Enquadra a cena UMA única vez (no 1º carregamento do elemento, ex.
+            // após trocar o contexto). Reloads ao vivo (setElementsUrl, sliders do
+            // "Ajustar") mantêm a câmera fixa — sem isso cada ajuste re-enquadrava
+            // a câmera e o cenário inteiro parecia se mover (rotação parecia translação).
+            if (!companionReframed) {{
+              companionReframed = true;
+              _reframeScene();
+            }}
             console.log('[stl-viewer] elementos carregados:', elemGeom.attributes.position.count, 'verts');
           }} catch (ee) {{
             console.log('[stl-viewer] erro ao processar elementos:', ee.message);
@@ -5855,6 +5859,7 @@ def _stl_viewer_js(cid: str, rel_path: str, elements_rel: str = "",
     window.setScene_{cid} = function(mainUrl, elemUrl, materialType) {{
       currentElementsUrl = elemUrl || '';
       companionAdded = false;
+      companionReframed = false;
       clearCompanion();
       loadModel(mainUrl, materialType);
     }};
@@ -6674,7 +6679,7 @@ def _adjust_element_model(driver_key: str, category: str = "drivers"):
     p = get_profile()
     sat_key = getattr(p, "satellite_driver", "") or "BOMBER6-100-4"
     sub_key = getattr(p, "subwoofer_driver", "") or "BOMBER10-4"
-    tw_key = getattr(p, "tweeter_driver", "") or "DC28F-8"
+    tw_key = getattr(p, "tweeter_driver", "") or "BOMBER-TW-60-4"
     is_borne = category == "bornes"
     if driver_key == sub_key:
         _cab_for_driver = "sub"
@@ -6846,9 +6851,9 @@ def _adjust_element_model(driver_key: str, category: str = "drivers"):
                         ui.label("Borne do sistema — escolha a caixa para inspecionar a montagem.")\
                             .classes("text-xs text-gray-400 italic")
 
-                with ui.row().classes("w-full gap-6"):
+                with ui.row().classes("w-full gap-6 items-start"):
                     # Offset sliders (mode-aware: step_model_* for STL, generic_* for placeholder)
-                    with ui.column().classes("flex-1 gap-2"):
+                    with ui.column().classes("flex-1 gap-4"):
                         ui.label("Offset (mm)").classes("text-xs font-bold text-gray-600")
                         for label, field, min_v, max_v, step in [
                             ("X", "offset_x", -100, 100, 1),
@@ -6856,10 +6861,10 @@ def _adjust_element_model(driver_key: str, category: str = "drivers"):
                             ("Z", "offset_z", -100, 100, 1),
                         ]:
                             attr = _adj_fields(_src_mode())[{"offset_x": 0, "offset_y": 1, "offset_z": 2}[field]]
-                            with ui.row().classes("items-center gap-2 w-full"):
+                            with ui.row().classes("items-center gap-2 w-full q-py-xs"):
                                 ui.label(label).classes("text-xs text-gray-500 w-[12px]")
                                 s = ui.slider(min=min_v, max=max_v, step=step, value=_get_adj(_src_mode(), attr))\
-                                    .props("dense label-always").classes("flex-1").on("change", _schedule_preview)
+                                    .props('dense :label="false"').classes("flex-1").on("change", _schedule_preview)
                                 ui.label().bind_text_from(s, 'value', lambda v: f"{v:.0f}").classes("text-xs font-mono w-[40px]")
                             if label == "X":
                                 sx = s
@@ -6869,7 +6874,7 @@ def _adjust_element_model(driver_key: str, category: str = "drivers"):
                                 sz = s
 
                     # Rotation sliders (mode-aware)
-                    with ui.column().classes("flex-1 gap-2"):
+                    with ui.column().classes("flex-1 gap-4"):
                         ui.label("Rotacao (graus)").classes("text-xs font-bold text-gray-600")
                         for label, field, min_v, max_v, step in [
                             ("X", "rotation_x", -180, 180, 5),
@@ -6877,10 +6882,10 @@ def _adjust_element_model(driver_key: str, category: str = "drivers"):
                             ("Z", "rotation_z", -180, 180, 5),
                         ]:
                             attr = _adj_fields(_src_mode())[{"rotation_x": 3, "rotation_y": 4, "rotation_z": 5}[field]]
-                            with ui.row().classes("items-center gap-2 w-full"):
+                            with ui.row().classes("items-center gap-2 w-full q-py-xs"):
                                 ui.label(label).classes("text-xs text-gray-500 w-[12px]")
                                 s = ui.slider(min=min_v, max=max_v, step=step, value=_get_adj(_src_mode(), attr))\
-                                    .props("dense label-always").classes("flex-1").on("change", _schedule_preview)
+                                    .props('dense :label="false"').classes("flex-1").on("change", _schedule_preview)
                                 ui.label().bind_text_from(s, 'value', lambda v: f"{v:.0f}").classes("text-xs font-mono w-[40px]")
                             if label == "X":
                                 rx = s

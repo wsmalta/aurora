@@ -22,6 +22,7 @@ PART_ID_MAP: dict[str, dict[str, int]] = {
         "Lateral esquerda": 4,
         "Lateral direita": 5,
         "Divisoria": 6,
+        "Divisória": 6,
         "Travessa estrutural": 2,
     },
 }
@@ -30,7 +31,12 @@ PART_ID_MAP: dict[str, dict[str, int]] = {
 def _balloon_id(cabinet: Cabinet, panel_name: str) -> int | None:
     code = cabinet.code
     mapping = PART_ID_MAP.get(code, {})
-    return mapping.get(panel_name)
+    if panel_name in mapping:
+        return mapping[panel_name]
+    for k, bid in mapping.items():
+        if panel_name.startswith(k) or panel_name.lower().startswith(k.lower()):
+            return bid
+    return None
 
 
 def generate_bom(cabinet: Cabinet) -> list[dict]:

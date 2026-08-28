@@ -180,7 +180,7 @@ def test_screw_counts_from_spec(project):
     m6_total = ss.woofer_screw_count * 2 + sw.driver_screw_count * sw.num_drivers
     m4_total = ss.tweeter_screw_count * 2
     assert m6_total == 32, f"Total M6 = {m6_total}, esperado 32"
-    assert m4_total == 8, f"Total M4 = {m4_total}, esperado 8"
+    assert m4_total == 0, f"Total M4 = {m4_total}, esperado 0 (tweeter press-fit sem parafusos)"
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

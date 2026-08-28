@@ -43,12 +43,28 @@ class SatelliteCabinet(Cabinet):
         woofer_y = s.woofer_center_y
         body_depth = s.depth - s.front
 
+        press_fit_tw = s.tweeter_mount_style == "press_fit"
+
         front_outer = Panel(
             name="Frente externa",
             width=s.width,
             height=s.height,
             thickness=s.panel,
             quantity=1,
+            cutouts=[
+                *(
+                    [
+                        Cutout(
+                            x=cx,
+                            y=tweeter_y,
+                            diameter=s.tweeter_cutout,
+                            description="Tweeter press-fit",
+                        )
+                    ]
+                    if press_fit_tw
+                    else []
+                ),
+            ],
             recesses=[
                 *(
                     [
@@ -59,7 +75,7 @@ class SatelliteCabinet(Cabinet):
                             depth=s.tweeter_recess_depth,
                         )
                     ]
-                    if s.tweeter_recess_depth > 0
+                    if (s.tweeter_recess_depth > 0 and not press_fit_tw)
                     else []
                 ),
                 Recess(
@@ -83,11 +99,17 @@ class SatelliteCabinet(Cabinet):
             thickness=s.panel,
             quantity=1,
             cutouts=[
-                Cutout(
-                    x=cx,
-                    y=tweeter_y,
-                    diameter=s.tweeter_cutout,
-                    description="Tweeter passante",
+                *(
+                    [
+                        Cutout(
+                            x=cx,
+                            y=tweeter_y,
+                            diameter=s.tweeter_cutout,
+                            description="Tweeter passante",
+                        )
+                    ]
+                    if not press_fit_tw
+                    else []
                 ),
                 Cutout(
                     x=cx,

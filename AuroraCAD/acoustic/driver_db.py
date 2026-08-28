@@ -53,6 +53,7 @@ class DriverSpec(BaseModel):
     screw_pcd_mm: Optional[float] = None
     screw_size: Optional[str] = None
     depth_mm: Optional[float] = None                # Mounting depth behind baffle
+    mount_style: str = "recessed"                   # "recessed" (counterbore + screws) or "press_fit" (exact hole, no recess/screws)
 
     price_brl: Optional[float] = None               # Unit price in BRL (informational / costing)
 

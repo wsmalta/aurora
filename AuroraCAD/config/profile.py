@@ -143,7 +143,7 @@ class ProjectProfile:
     satellite_driver: str = "BOMBER6-100-4"
     subwoofer_driver: str = "BOMBER10-4"
     center_driver: str = "BOMBER6-100-4"
-    tweeter_driver: str = "DC28F-8"
+    tweeter_driver: str = "BOMBER-TW-60-4"
     preferred_drivers: list[str] = field(default_factory=lambda: ["BOMBER6-100-4", "BOMBER10-4", "BOMBER6-60-4"])
 
     # Borne/terminal do painel traseiro, selecionado no nível do SISTEMA (optativo).
@@ -377,6 +377,13 @@ def _apply_tweeter_driver(data: dict, profile: ProjectProfile) -> None:
         data["tweeter_screw_pcd"] = tw.screw_pcd_mm
     if tw.screw_size is not None:
         data["tweeter_screw_size"] = tw.screw_size
+    # Press-fit: furo exato no painel externo, sem rebaixo e sem parafusos.
+    data["tweeter_mount_style"] = tw.mount_style
+    if tw.mount_style == "press_fit":
+        data["tweeter_recess_depth"] = 0.0
+        data["tweeter_screw_count"] = 0
+        data["tweeter_screw_pcd"] = 0.0
+        data["tweeter_screw_size"] = ""
 
 
 def _apply_borne(data: dict, adv: dict) -> None:

@@ -50,7 +50,7 @@
   "satellite_driver": "BOMBER6-100-4",
   "subwoofer_driver": "BOMBER10-4",
   "center_driver": "BOMBER6-100-4",
-  "tweeter_driver": "DC28F-8",
+  "tweeter_driver": "BOMBER-TW-60-4",
   "preferred_drivers": [
     "DC160-8",
     "DCS255-4"

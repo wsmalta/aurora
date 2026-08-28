@@ -206,25 +206,60 @@ def generate_subwoofer_brace(spec=None) -> OrthoView:
     view.text(cx, y_div + 8, "Figura B — Posição no Gabinete (corte longitudinal A-A)",
               font_size=FONTS.figure_subtitle, font_weight="bold", fill="#34495e", text_anchor="middle", font_family="Courier New")
 
-    rows = _cab_rows(s, max(1, -(-qty // 2)))
-    cab_w, cab_h = 70, 70
+    chamber_ys = [ch_cx - s.width / 2 for ch_cx in s.driver_centers_x]
+    num_ch = len(chamber_ys)
+    cab_w, cab_h = 100, 75
     cab_y = y_div + 34
-    total_w = cab_w * 2 + 70
+    total_w = cab_w * num_ch + 50 * (num_ch - 1)
     start_x = cx - total_w / 2
-    for i, cab_x in enumerate([start_x, start_x + cab_w + 70]):
-        _draw_cabinet(view, p, cab_x, cab_y, cab_w, cab_h, rows, "#fff3cd", "#856404",
-                      "Travessa", ("T1 (acima do driver)", "T2 (abaixo do driver)"), s.internal_height,
-                      label_y=cab_y + 8, dim_side="right" if i == 1 else "left")
-        if i == 0:
-            view.dim_v(cab_x - 10, cab_y, cab_y + cab_h, f"H int {s.internal_height:.0f}", offset=8)
-        else:
-            view.dim_v(cab_x + cab_w + 10, cab_y, cab_y + cab_h, f"H int {s.internal_height:.0f}", offset=-8)
-    view.dim_h(start_x, start_x + total_w, cab_y - 10, f"{s.chamber_depth:.0f}", offset=6)
+    scale_x = cab_w / s.depth
+    scale_y = cab_h / s.height
 
-    view.text(cx, cab_y + cab_h + 22,
+    for i, cq_y in enumerate(chamber_ys):
+        cab_x = start_x + i * (cab_w + 50)
+        # Outline cavity / box
+        view.rect(cab_x, cab_y, cab_w, cab_h, fill="#f5f0e8", stroke="#000", stroke_width=0.5)
+        # Top/bottom panels
+        view.rect(cab_x, cab_y, cab_w, s.panel * scale_y, fill="#d8c8a8", stroke="#000", stroke_width=0.3)
+        view.rect(cab_x, cab_y + cab_h - s.panel * scale_y, cab_w, s.panel * scale_y, fill="#d8c8a8", stroke="#000", stroke_width=0.3)
+        # Front/back panels
+        view.rect(cab_x, cab_y, s.front * scale_x, cab_h, fill="#d8c8a8", stroke="#000", stroke_width=0.3)
+        view.rect(cab_x + (s.depth - s.panel) * scale_x, cab_y, s.panel * scale_x, cab_h, fill="#d8c8a8", stroke="#000", stroke_width=0.3)
+
+        # Draw plates belonging to this chamber
+        ch_plates = [pl for pl in plates if abs(pl.cy - cq_y) < 1.0]
+        for pl in ch_plates:
+            bx = cab_x + (s.depth / 2 - (pl.cx + pl.dx / 2)) * scale_x
+            by = cab_y + (s.height / 2 - (pl.cz + pl.dz / 2)) * scale_y
+            bw = pl.dx * scale_x
+            bh = pl.dz * scale_y
+            view.rect(bx, by, bw, bh, fill="#d8c8a8", stroke="#000", stroke_width=0.4)
+            if pl.opening is not None:
+                op = pl.opening
+                if op.thin_axis == "x":
+                    gx = bx
+                    gw = bw
+                    gy = cab_y + (s.height / 2 - (pl.cz + op.sz_b / 2)) * scale_y
+                    gh = op.sz_b * scale_y
+                    view.rect(gx, gy, gw, gh, fill="#f5f0e8", stroke="#666", stroke_width=0.3, stroke_dasharray="3,3")
+                elif op.thin_axis == "z":
+                    gx = cab_x + (s.depth / 2 - (pl.cx + op.sz_a / 2)) * scale_x
+                    gw = op.sz_a * scale_x
+                    gy = by
+                    gh = bh
+                    view.rect(gx, gy, gw, gh, fill="#f5f0e8", stroke="#666", stroke_width=0.3, stroke_dasharray="3,3")
+
+        # Dimensions
+        if i == 0:
+            view.dim_v(cab_x - 10, cab_y + s.panel * scale_y, cab_y + cab_h - s.panel * scale_y, f"H int {s.internal_height:.0f}", offset=8)
+        else:
+            view.dim_v(cab_x + cab_w + 10, cab_y + s.panel * scale_y, cab_y + cab_h - s.panel * scale_y, f"H int {s.internal_height:.0f}", offset=-8)
+        view.dim_h(cab_x, cab_x + cab_w, cab_y + cab_h + 8, f"{s.depth:.0f}", offset=6)
+
+    view.text(cx, cab_y + cab_h + 28,
               "Travessas unem frente e fundo, reduzindo a flexão do painel frontal.",
               font_size=FONTS.brace_caption, fill="#666", text_anchor="middle", font_family="Courier New", font_style="italic")
-    view.text(cx, cab_y + cab_h + 32,
-              "Divisória central dupla (36 mm) completa a malha estrutural bidirecional.",
+    view.text(cx, cab_y + cab_h + 38,
+              "Posicionamento estrutural em profundidade otimizado pelo motor acústico-mecânico.",
               font_size=FONTS.brace_caption, fill="#666", text_anchor="middle", font_family="Courier New", font_style="italic")
     return view

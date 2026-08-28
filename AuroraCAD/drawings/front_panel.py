@@ -108,7 +108,8 @@ font_size=FONTS.annotation,
 
     tw_pcd = s.tweeter_screw_pcd / 2
     wf_pcd = s.woofer_screw_pcd / 2
-    view.leader(cx + p + tw_pcd + 6, tw_y + p + 24, f'PCD {tw_pcd*2:.0f} ({s.tweeter_screw_count}x M{s.tweeter_screw_size.replace("M","")})', direction="right")
+    if s.tweeter_screw_count > 0 and tw_pcd > 0:
+        view.leader(cx + p + tw_pcd + 6, tw_y + p + 24, f'PCD {tw_pcd*2:.0f} ({s.tweeter_screw_count}x M{s.tweeter_screw_size.replace("M","")})', direction="right")
     view.leader(cx + p + wf_pcd + 6, wf_y + p, f'PCD {wf_pcd*2:.0f} ({s.woofer_screw_count}x M{s.woofer_screw_size.replace("M","")})', direction="right")
 
     view.dim_v(s.width + p + 14, p, tw_y + p, f"Y {s.tweeter_center_y:.0f}", offset=12)
@@ -145,7 +146,8 @@ font_size=FONTS.note,
                 fill="#666",
     )
 
-    view.text(p + 2, tw_y + p - 2, f"{s.tweeter_screw_count}x M4 90°", font_size=FONTS.note_small, fill="#888")
+    if s.tweeter_screw_count > 0:
+        view.text(p + 2, tw_y + p - 2, f"{s.tweeter_screw_count}x M4 90°", font_size=FONTS.note_small, fill="#888")
     view.text(p + 2, wf_y + p - 2, f"{s.woofer_screw_count}x M6 (bucha americana)", font_size=FONTS.note_small, fill="#888")
 
     return view
@@ -281,7 +283,8 @@ def generate_center_front_panel(spec=None, center_driver_key="BOMBER6-100-4") ->
     view.leader(s.tweeter_center_x + p, s.transducer_center_y + p, f'Furo tweeter Ø{s.tweeter_cutout:.0f}')
     if s.tweeter_recess_depth > 0:
         view.leader(s.tweeter_center_x + p + 18, s.transducer_center_y + p - 10, f'Rebaixo Ø{s.tweeter_recess_diameter:.0f} ({s.tweeter_recess_depth:.0f} mm)', direction="right")
-    view.leader(s.tweeter_center_x + p + s.tweeter_screw_pcd / 2 + 6, s.transducer_center_y + p + 14, f'PCD {s.tweeter_screw_pcd:.0f} ({s.tweeter_screw_count}x M4)', direction="right")
+    if s.tweeter_screw_count > 0 and s.tweeter_screw_pcd > 0:
+        view.leader(s.tweeter_center_x + p + s.tweeter_screw_pcd / 2 + 6, s.transducer_center_y + p + 14, f'PCD {s.tweeter_screw_pcd:.0f} ({s.tweeter_screw_count}x M4)', direction="right")
 
     y_note = s.height + p + 64
     view.text(s.width / 2 + p, y_note, f"Frente dupla: 2x{s.panel:.0f} mm coladas ({s.front:.0f} mm total)", text_anchor="middle", font_size=FONTS.note, fill="#666")

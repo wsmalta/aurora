@@ -39,6 +39,12 @@ _ELEMENTS_DIR = Path(__file__).parent.parent / "models" / "step_elements"
 
 
 def _get_active_driver_key(role: str, default: str = "") -> str:
+    _ROLE_DEFAULTS = {
+        "tweeter": "BOMBER-TW-60-4",
+        "subwoofer": "BOMBER10-4",
+        "woofer": "BOMBER6-100-4",
+        "satellite": "BOMBER6-100-4",
+    }
     for mod_name in ("gui", "aurora"):
         try:
             mod = sys.modules.get(mod_name)
@@ -50,14 +56,14 @@ def _get_active_driver_key(role: str, default: str = "") -> str:
             p = gp()
             if p is not None:
                 if role == "tweeter":
-                    return getattr(p, "tweeter_driver", "") or default or "DC28F-8"
+                    return getattr(p, "tweeter_driver", "") or default or "BOMBER-TW-60-4"
                 elif role == "subwoofer":
                     return getattr(p, "subwoofer_driver", "") or default or "BOMBER10-4"
                 elif role == "woofer" or role == "satellite":
                     return getattr(p, "satellite_driver", "") or default or "BOMBER6-100-4"
         except Exception:
             pass
-    return default
+    return default or _ROLE_DEFAULTS.get(role, "")
 
 
 def _load_step(rel_path: str):
@@ -111,7 +117,6 @@ def _try_load_element_step(driver_key: str, spec, spec_y: float, spec_x: float |
         d, h, pt = spec.depth, spec.height, spec.panel
         cq_z = 70 - h / 2
         cq_y = spec_x if spec_x is not None else 0.0
-        recess_depth = getattr(spec, "terminal_recess_depth", 4.0)
         # Offsets/rotação: overrides do diálogo "Ajustar" têm precedência;
         # senão usa os campos salvos do BorneSpec.
         if offset_xyz is not None:
@@ -152,7 +157,11 @@ def _try_load_element_step(driver_key: str, spec, spec_y: float, spec_x: float |
             if rz: wp = wp.rotate((0, 0, 0), (0, 0, 1), rz)
         except Exception:
             pass
-        pos = (-d / 2 + recess_depth + ox, cq_y + oy, cq_z + oz)
+        # Face de montagem do borne rente à face EXTERNA do painel traseiro
+        # (x=-d/2): o rebaixo Ø77×4 do painel recebe o aro do borne. A fórmula
+        # antiga (-d/2 + recess_depth) enterrava a placa 4 mm dentro do MDF e o
+        # borne colidia com o painel (~9,2 L de interseção na spec do SUB).
+        pos = (-d / 2 + ox, cq_y + oy, cq_z + oz)
         return _place_step_at_origin(wp, pos)
 
     if not driver_key:
@@ -479,29 +488,41 @@ def _build_realistic_tweeter_parts(cq, r_out, r_in, depth, recess_depth, screw_c
 
     Returns ``dict[str, Shape]`` keyed by color group: flange (faceplate ring),
     corpo (rear body), calota (dome).
+
+    Press-fit (``r_out <= r_in`` — body diameter equals the hole): no separate
+    flange ring, the body is a full-diameter cylinder with no screw holes.
     """
     t_fl = recess_depth if recess_depth > 0 else 2.0
     dome_r = _clip(r_in * 0.6, 12, 26)
-    body_r = max(6.0, r_in - 3)
     parts: dict[str, object] = {}
 
-    flange = cq.Workplane("YZ").circle(r_out).circle(r_in).extrude(-t_fl)
-    sc = int(screw_count) if screw_count else 4
-    pcd = float(screw_pcd) if screw_pcd else r_in * 1.7
-    if sc > 0 and pcd > 0:
-        for i in range(sc):
-            ang = 2 * math.pi * i / sc
-            hy = (pcd / 2) * math.cos(ang)
-            hz = (pcd / 2) * math.sin(ang)
-            hole = _make_cylinder_x(cq, 1.6, t_fl + 2, (-t_fl / 2, hy, hz))
-            flange = flange.cut(hole)
-    parts["flange"] = flange.val()
+    press_fit = r_out <= r_in + 1e-9
+    if press_fit:
+        body_r = r_in
+        body_len = max(4.0, depth)
+        parts["corpo"] = _make_cylinder_x(cq, body_r, body_len, (-body_len / 2, 0, 0)).val()
+    else:
+        body_r = max(6.0, r_in - 3)
+        flange = cq.Workplane("YZ").circle(r_out).circle(r_in).extrude(-t_fl)
+        sc = int(screw_count) if screw_count is not None else 4
+        pcd = float(screw_pcd) if screw_pcd else r_in * 1.7
+        if sc > 0 and pcd > 0:
+            for i in range(sc):
+                ang = 2 * math.pi * i / sc
+                hy = (pcd / 2) * math.cos(ang)
+                hz = (pcd / 2) * math.sin(ang)
+                hole = _make_cylinder_x(cq, 1.6, t_fl + 2, (-t_fl / 2, hy, hz))
+                flange = flange.cut(hole)
+        parts["flange"] = flange.val()
+        body_len = max(4.0, depth - t_fl - 2)
+        parts["corpo"] = _make_cylinder_x(cq, body_r, body_len, (-(t_fl + body_len / 2), 0, 0)).val()
 
-    body_len = max(4.0, depth - t_fl - 2)
-    parts["corpo"] = _make_cylinder_x(cq, body_r, body_len, (-(t_fl + body_len / 2), 0, 0)).val()
-
-    dome_recess = min(3.0, t_fl * 0.5)
-    base_x = -(dome_recess + dome_r)
+    if press_fit:
+        dome_recess = min(1.5, dome_r * 0.1)
+        base_x = -(dome_recess + dome_r * 0.25)
+    else:
+        dome_recess = min(3.0, t_fl * 0.5)
+        base_x = -(dome_recess + dome_r)
     parts["calota"] = _make_dome_x(cq, dome_r, base_x, cap_height=dome_r * 0.45)
 
     return parts
@@ -601,7 +622,15 @@ def _make_driver_3d(cq, spec, cutout_diam, recess_diam, recess_depth, spec_y, sp
     if drv is None:
         return _simple_driver_3d(cq, spec, cutout_diam, recess_diam, recess_depth, spec_y, spec_x)
     # Mounting face (X=0 of the local model) goes flush with the outer front face.
-    return drv.translate((d / 2, cq_y, cq_z))
+    # Press-fit drivers protrude out of the panel by the excess of the body depth
+    # over the external panel thickness (e.g. 23.5mm body vs 18mm panel = +5.5mm).
+    mount_style = getattr(ds, "mount_style", "recessed") if ds is not None else None
+    if mount_style is None and style == "tweeter":
+        mount_style = getattr(spec, "tweeter_mount_style", "recessed")
+    protrude = 0.0
+    if mount_style == "press_fit":
+        protrude = max(0.0, depth - spec.panel)
+    return drv.translate((d / 2 + protrude, cq_y, cq_z))
 
 
 def build_generic_driver_3d(ds) -> object | None:
@@ -708,9 +737,15 @@ def build_generic_borne_3d(bs) -> object | None:
 
 
 def _cut_driver(
-    shell, cq, spec, cutout_diam, recess_diam, recess_depth, spec_y, chamfer_width, spec_x=None
+    shell, cq, spec, cutout_diam, recess_diam, recess_depth, spec_y, chamfer_width, spec_x=None,
+    hole_depth=None,
 ):
-    """Cut a driver hole through the front panel with outside flange recess and inside (rear) 45° chamfer."""
+    """Cut a driver hole through the front panel with outside flange recess and inside (rear) 45° chamfer.
+
+    ``hole_depth`` (mm) overrides the default full-front through-hole: press-fit
+    drivers only pass through the external panel (hole_depth = pt), leaving the
+    internal panel solid.
+    """
     d, w, h, ft = spec.depth, spec.width, spec.height, spec.front
     r = cutout_diam / 2
     rec_r = recess_diam / 2
@@ -718,8 +753,8 @@ def _cut_driver(
     cq_y = 0.0 if spec_x is None else spec_x - w / 2
 
     # Through-hole
-    through_len = ft + 2
-    through_cx = d / 2 - ft / 2
+    through_len = (hole_depth + 2) if hole_depth else ft + 2
+    through_cx = d / 2 - (hole_depth or ft) / 2
     cyl = _make_cylinder_x(cq, r, through_len, (through_cx, cq_y, cq_z))
     shell = shell.cut(cyl)
 
@@ -822,7 +857,8 @@ def build_satellite_3d(spec: SatelliteSpec, include_elements: bool = True,
         spec.tweeter_recess_diameter,
         spec.tweeter_recess_depth,
         spec.tweeter_center_y,
-        5,
+        0 if spec.tweeter_mount_style == "press_fit" else 5,
+        hole_depth=pt if spec.tweeter_mount_style == "press_fit" else None,
     )
     shell = _cut_driver(
         shell,
@@ -1014,8 +1050,9 @@ def build_center_3d(spec: CenterSpec, include_elements: bool = True,
         spec.tweeter_recess_diameter,
         spec.tweeter_recess_depth,
         spec.transducer_center_y,
-        5,
+        0 if spec.tweeter_mount_style == "press_fit" else 5,
         spec.tweeter_center_x,
+        hole_depth=pt if spec.tweeter_mount_style == "press_fit" else None,
     )
     shell = _cut_terminal(shell, cq, spec, 0.0)
 
@@ -1036,8 +1073,10 @@ def build_center_3d(spec: CenterSpec, include_elements: bool = True,
                 spec.tweeter_recess_depth, spec.transducer_center_y, spec.tweeter_center_x,
                 driver_key=tweeter_key, style="tweeter",
             )
+            parts.append(tw)
             te_step = _try_load_element_step("", spec, 0, is_terminal=True)
             te = te_step if te_step is not None else _make_terminal_3d(cq, spec, 0.0)
+            parts.append(te)
             return _as_compound_workplane(*parts)
         except Exception as e:
             logger.warning("Failed to add elements to center 3D: %s", e)
@@ -1071,7 +1110,8 @@ def build_atmos_3d(spec: AtmosSpec, include_elements: bool = True,
         spec.tweeter_recess_diameter,
         spec.tweeter_recess_depth,
         spec.tweeter_center_y,
-        5,
+        0 if spec.tweeter_mount_style == "press_fit" else 5,
+        hole_depth=pt if spec.tweeter_mount_style == "press_fit" else None,
     )
     shell = _cut_driver(
         shell,

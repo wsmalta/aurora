@@ -43,6 +43,7 @@ class CenterSpec(BaseModel):
     tweeter_recess_depth: float = Field(default=5, description="Tweeter rebaixo profundidade (mm)")
     tweeter_screw_count: int = Field(default=4, description="Tweeter parafusos")
     tweeter_screw_pcd: float = Field(default=92, description="Tweeter PCD (mm)")
+    tweeter_mount_style: str = Field(default="recessed", description="Montagem do tweeter: recessed (rebaixo+parafusos) ou press_fit (furo exato)")
     tweeter_center_x: float = Field(default=280, description="Tweeter centro X (mm)")
 
     transducer_center_y: float = Field(default=105, description="Centro Y dos transdutores (mm)")
@@ -106,6 +107,7 @@ class CenterCabinet(Cabinet):
         tx = s.tweeter_center_x
         cy = s.transducer_center_y
         body_depth = s.depth - s.front
+        press_fit_tw = s.tweeter_mount_style == "press_fit"
 
         front_outer = Panel(
             name="Frente externa",
@@ -113,6 +115,17 @@ class CenterCabinet(Cabinet):
             height=s.height,
             thickness=s.panel,
             quantity=1,
+            cutouts=[
+                *(
+                    [
+                        Cutout(
+                            x=tx, y=cy, diameter=s.tweeter_cutout, description="Tweeter press-fit"
+                        )
+                    ]
+                    if press_fit_tw
+                    else []
+                ),
+            ],
             recesses=[
                 Recess(x=x, y=cy, diameter=s.woofer_recess_diameter, depth=s.woofer_recess_depth)
                 for x in s.woofer_center_xs
@@ -123,7 +136,7 @@ class CenterCabinet(Cabinet):
                         x=tx, y=cy, diameter=s.tweeter_recess_diameter, depth=s.tweeter_recess_depth
                     )
                 ]
-                if s.tweeter_recess_depth > 0
+                if (s.tweeter_recess_depth > 0 and not press_fit_tw)
                 else []
             ),
             holes=[
@@ -147,7 +160,11 @@ class CenterCabinet(Cabinet):
                 Cutout(x=x, y=cy, diameter=s.woofer_cutout, description="Woofer passante")
                 for x in s.woofer_center_xs
             ]
-            + [Cutout(x=tx, y=cy, diameter=s.tweeter_cutout, description="Tweeter passante")],
+            + (
+                [Cutout(x=tx, y=cy, diameter=s.tweeter_cutout, description="Tweeter passante")]
+                if not press_fit_tw
+                else []
+            ),
             chamfer=True,
             notes="Furos passantes + chanfros",
         )

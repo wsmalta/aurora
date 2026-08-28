@@ -318,7 +318,7 @@ class TestTweeterCutout:
         from config.profile import default_profile, build_satellite_spec
 
         spec = build_satellite_spec(default_profile())
-        assert spec.tweeter_cutout == pytest.approx(74.0)
+        assert spec.tweeter_cutout == pytest.approx(48.5)
 
     def test_advanced_value_overrides_driver_db(self):
         from config.profile import default_profile, build_satellite_spec
@@ -346,7 +346,7 @@ class TestTweeterCutout:
         p = default_profile()
         p.advanced_engineering["satellite"]["tweeter_cutout"] = ""
         spec = build_satellite_spec(p)
-        assert spec.tweeter_cutout == pytest.approx(74.0)
+        assert spec.tweeter_cutout == pytest.approx(48.5)
 
     def test_center_and_atmos_override(self):
         from config.profile import default_profile, build_center_spec, build_atmos_spec

@@ -29,6 +29,7 @@
   "faceplate_diameter_mm": 254.0,
   "cutout_mm": 233.0,
   "recess_depth_mm": null,
+  "recess_required": true,
   "screw_count": null,
   "screw_pcd_mm": null,
   "screw_size": null,
@@ -40,6 +41,12 @@
   "step_model_offset_y": null,
   "step_model_offset_z": null,
   "step_model_rotation_x": null,
-  "step_model_rotation_y": null,
-  "step_model_rotation_z": null
+  "step_model_rotation_y": 90.0,
+  "step_model_rotation_z": null,
+  "generic_offset_x": null,
+  "generic_offset_y": null,
+  "generic_offset_z": null,
+  "generic_rotation_x": null,
+  "generic_rotation_y": null,
+  "generic_rotation_z": null
 }

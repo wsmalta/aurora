@@ -18,6 +18,6 @@
   "step_model_offset_y": null,
   "step_model_offset_z": null,
   "step_model_rotation_x": null,
-  "step_model_rotation_y": 90.0,
+  "step_model_rotation_y": -90.0,
   "step_model_rotation_z": null
 }

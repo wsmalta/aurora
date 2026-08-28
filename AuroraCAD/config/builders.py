@@ -19,7 +19,7 @@ class ResolvedPosition:
     spec_sub: Optional[SubwooferSpec] = None
     spec_center: Optional[CenterSpec] = None
     spec_atmos: Optional[AtmosSpec] = None
-    tweeter_key: str = "DC28F-8"
+    tweeter_key: str = "BOMBER-TW-60-4"
 
 
 def resolve_topology(profile: ProjectProfile) -> tuple[SystemTopology, list[ResolvedPosition]]:

@@ -362,7 +362,7 @@ class TestDocumentEngineTweeterLabel:
         docs = get_all_documents(default_profile())
         for code in ("MEM-001", "MEM-002", "GEN-003"):
             text = self._flat_text(docs[code])
-            assert "DC28F-8" in text, f"{code} não exibe o tweeter do perfil"
+            assert "Bomber Tweeter" in text, f"{code} não exibe o tweeter do perfil"
 
     def test_changed_tweeter_reflected_in_documents(self):
         from config.profile import default_profile
