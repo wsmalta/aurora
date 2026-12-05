@@ -184,7 +184,7 @@ class ProjectProfile:
             "custom_dimensions": False, "width": 620, "height": 420, "depth": 340,
             "wood_thickness": 18, "wood_type": "MDF Ultra Premium", "density": 760,
             "lining_material": "Manta de Poliéster 40 mm", "lining_enabled": True, "enclosure_type": "Selada (Closed)",
-            "manufacturer_volume_l": 0.0, "brace_type": "horizontal", "brace_quantity": 4,
+            "manufacturer_volume_l": 0.0, "brace_type": "window", "brace_quantity": 2,
             "brace_auto": False, "terminal_hole_diameter": 47.0, "borne": "borne_banana_duplo"
         },
         "center": {

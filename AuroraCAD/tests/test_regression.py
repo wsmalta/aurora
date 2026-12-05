@@ -405,7 +405,7 @@ def test_subwoofer_horizontal_brace_keeps_t1_t2_dims():
     from config.master_spec import SubwooferSpec
     from drawings.sections import generate_subwoofer_sections
 
-    s = SubwooferSpec()  # default: horizontal, qty 4
+    s = SubwooferSpec(brace_type="horizontal", brace_quantity=4)  # explicit horizontal for T1/T2 dims
     views = generate_subwoofer_sections(spec=s, sub_driver_key="BOMBER10-4")
     labels = _dim_labels(views["aa"])
     assert any(lb.startswith("T1") for lb in labels)

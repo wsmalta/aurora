@@ -26,8 +26,8 @@ def test_default_manual_preserved_satellite():
 def test_default_manual_preserved_subwoofer_and_atmos():
     p = default_profile()
     sub = build_subwoofer_spec(p)
-    assert sub.brace_type == "horizontal"
-    assert sub.brace_quantity == 4
+    assert sub.brace_type == "window"
+    assert sub.brace_quantity == 2
 
     atm = build_atmos_spec(p)
     assert atm.brace_type == "none"

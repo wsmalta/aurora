@@ -5,6 +5,164 @@
 
 ---
 
+## 2026-09-13
+
+### Sessão 191 — Fix "Connection lost" ao clicar Medir na Análise Acústica + fix Bluetooth
+
+**Horário:** 2026-09-13
+**Descrição:** Correção do bug que causava perda de conexão WebSocket ao clicar no botão "Medir" da Análise Acústica interativa, além de falha com dispositivos Bluetooth no Windows.
+
+**Causa raiz 1 (Connection lost):** `_acoustic_measure()` em `gui.py` executava `measure_response()` sincronamente no event loop do NiceGUI. Dentro de `measure_response()`, a chamada `sd.play(signal_np, blocking=True)` bloqueava o thread por `num_averages × duration_s` segundos (mínimo 30s com configurações padrão). Durante esse tempo, o event loop não processava mensagens WebSocket, causando timeout e "Connection lost" no navegador.
+
+**Causa raiz 2 (Bluetooth PaErrorCode -9999):** O código usava `sd.InputStream` + `sd.play()` separados — no Windows com Bluetooth, o backend WDM-KS não consegue abrir input e output simultaneamente. Além disso, o buffer de 4096 samples era pequeno demais para BT.
+
+**Alterações:**
+
+1. **`gui.py`** — `_acoustic_measure()` reescrita para rodar em `threading.Thread` daemon:
+   - Estado compartilhado via dict `state` (result/error/done/status)
+   - `_progress()` atualiza `state["status"]` (thread-safe, sem tocar UI)
+   - `ui.timer(0.3)` faz polling do status e atualiza `status_label` no event loop
+   - Quando `state["done"]` é True, timer cancela e chama `_process_measurement_result()`
+   - `_process_measurement_result()` — nova função que processa resultado no event loop (chart, info, status, notify)
+   - Valor `-1` nos seletores de dispositivo = "Default Input/Output" (padrão do sistema)
+   - Nota visual "Bluetooth? Selecione Default..." nos seletores
+
+2. **`gui.py`** — `_init_measure()`: opção "Default Input/Output (padrão do sistema)" adicionada ao topo da lista de dispositivos; seleção padrão agora é Default (antes selecionava o 1º device, que podia ser BT)
+
+3. **`acoustic/measurements.py`** — Loop de medição reescrito com `sd.Stream` unificado (input+output juntos):
+   - Antes: `sd.InputStream` + `sd.play()` separados (incompatível com BT no Windows)
+   - Agora: `sd.Stream(device=(in, out), channels=(1,1), ...)` — stream único, compatível com WASAPI e BT
+   - Buffer adaptativo: `max(4096, sample_rate // 10)` (~100ms)
+   - Pausa de 100ms após `sd.play` para flush do buffer (importante para BT)
+   - Fallback automático: se o dispositivo selecionado falhar, tenta com os defaults do sistema
+
+4. **`acoustic/measurements.py`** — `generate_sine_sweep()` vetorizada com numpy:
+   - Antes: loop Python puro com 441k iterações (math.sin por amostra)
+   - Agora: operação vetorial numpy (`np.sin`, `np.arange`, `np.minimum`) — 1000× mais rápido
+   - Fallback sem numpy mantido para compatibilidade
+
+**Arquivos alterados:** `gui.py`, `acoustic/measurements.py`, `PROGRESSO.md`, `SESSIONS/HISTORICO.md`
+
+**Validação:** 31 testes passando (acoustic, advanced_acoustics).
+
+---
+
+## 2026-09-12
+
+### Sessão 190 — GUI de Análise Acústica + Limpeza de Status
+
+**Horário:** 2026-09-12
+**Descrição:** Implementação da página de Análise Acústica (substituto básico do REW) e limpeza de documentação/code.
+
+**Alterações:**
+
+1. **`ESPECIFICACOES_PROJETO_AURORA.md`** — Corrigida coluna "Status no código": 17 documentos (SAT-001/004/005/008/009, SUB-001/004/005/008/009, MEM-001 a MEM-005) alterados de "NÃO implementado" para "IMPLEMENTADO". O status reflete o estado real do código.
+
+2. **`gui.py`** — Removido dead code: função JavaScript `setElementsVisible_{cid}` (definida mas nunca chamada, legado do DEBUG TEMPORÁRIO da sessão 179). Atualizado status em PROGRESSO.md de "⚠️ TEMPORÁRIO" para "✅ Removido".
+
+3. **`gui.py`** — Nova página `/acoustic` (Análise Acústica interativa):
+   - **Sidebar**: novo item "Acústica" com ícone `graphic_eq` (posicionado entre "Gerar" e "Ajustar")
+   - **4 abas**: Resposta em Frequência, Equalização (PEQ), Sala, Crossover
+   - **Tab Resposta**: seleção de driver (banco completo), volume da caixa, curva alvo (Flat/Harman/House/HT); gráfico canvas interativo em escala log com marcadores Fc/F3, Qtc, alinhamento; curva alvo sobreposta (tracejada)
+   - **Tab PEQ**: geração automática de filtros PEQ com slider de máx filtros e tolerância; tabela de filtros (tipo/freq/ganho/Q); melhoria % (antes/depois); exportação REW/miniDSP
+   - **Tab Sala**: entrada de dimensões (L×C×A) e RT60; cálculo de modos axiais (1ª–4ª harmônicos por eixo); frequência de Schroeder; posicionamento recomendado (regra 38%/25%)
+   - **Tab Crossover**: rede passiva (Fc, ordem 1–4, topologia B/LR/Bessel, impedância); Bode plot LP+HP; componentes E-series calculados (L1/C1/L2/C2/L-Pad)
+   - **Gráficos**: HTML5 Canvas via `_FREQ_CHART_JS` e `_ROOM_MODES_JS` (funções JS injetadas via `ui.html("<script>...")`)
+   - **Backend**: usa módulos existentes (`acoustic/calculations.py`, `acoustic/eq.py`, `acoustic/room.py`, `acoustic/crossover.py`)
+
+4. **`PROGRESSO.md`** — Adicionada entrada na tabela de sessões (Sessão 190) e status "GUI de Análise Acústica" como Implementado.
+
+**Arquivos alterados:**
+- `ESPECIFICACOES_PROJETO_AURORA.md` (status de 17 documentos)
+- `gui.py` (remoção dead code + nova página /acoustic ~460 linhas)
+- `PROGRESSO.md` (status + sessão 190)
+
+---
+
+## 2026-09-11
+
+### Sessão 189 - Refatoração de Modelos e Desenhos (BaseView + validação 3D do subwoofer)
+
+**Horário:** 2026-09-11
+**Descrição:** Refatoração para eliminar código duplicado entre os módulos de desenho e adicionar validação 3D ao subwoofer.
+
+**Alterações:**
+
+1. **`models/subwoofer.py`** — Adicionado `_validate_3d_consistency()` (idêntico ao satélite): valida que os painéis 2D batem com o bounding box do modelo 3D CadQuery via `validate_panels_against_3d()`. Adicionado `import logging` e `logger`.
+
+2. **`drawings/engine.py`** — Nova classe `BaseView` (dataclass) com primitivas de desenho compartilhadas:
+   - `rect`, `circle`, `line`, `text` (elementos SVG)
+   - `centerline`, `dim_h`, `dim_v` (cotas e eixos)
+   - `leader`, `note` (anotações)
+   - `DrawingContext.add_view()` genérico (aceita qualquer `BaseView`) + `add_ortho_view()` backward-compat
+
+3. **`drawings/orthographic.py`** — `OrthoView` agora herda de `BaseView` em vez de redefinir primitivas. Métodos únicos mantidos: `section_mark`, `cutting_plane_line`, `dim_r`.
+
+4. **`drawings/sections.py`** — `SectionView` herda de `BaseView`. Métodos únicos mantidos: `translate`, `mdf_section`, `manta_strip`, `part_id`. Override de `dim_h`/`dim_v` com `min_offset` e `dimension_section`.
+
+5. **`drawings/exploded.py`** — `ExplodedView` herda de `BaseView`. Métodos únicos mantidos: `balloon`, `assembly_arrow`.
+
+**Impacto:** ~200 linhas de código duplicado eliminadas. Todas as funções de geração de desenho (ortho, sections, exploded para SAT/SUB/CEN/ATM) funcionam idêntico.
+
+**Verificações:**
+- `py_compile` OK em todos os arquivos alterados
+- Importação OK: `BaseView`, `OrthoView`, `SectionView`, `ExplodedView`, `SubwooferCabinet`
+- Geração de views: SAT ortho (90 elements), sections (136), exploded (61); SUB ortho (104), sections (240), exploded (57)
+- 157+ testes passando (dxf 10, brace 13, acoustic 18, lining 19, design 81, satellite cabinet 9, golden 7)
+
+**Arquivos:**
+- `AuroraCAD/models/subwoofer.py`
+- `AuroraCAD/drawings/engine.py`
+- `AuroraCAD/drawings/orthographic.py`
+- `AuroraCAD/drawings/sections.py`
+- `AuroraCAD/drawings/exploded.py`
+- `PROGRESSO.md`
+- `SESSIONS/HISTORICO.md`
+
+---
+
+## 2026-09-10
+
+### Sessão 188 - Módulo de Equalização Paramétrica (PEQ) - REW Simplificado
+
+**Horário:** 2026-09-10
+**Descrição:** Implementação completa do módulo de equalização paramétrica (`acoustic/eq.py`), inspirado no REW (Room EQ Wizard). O módulo gera filtros PEQ para corrigir a resposta de frequência de caixas acústicas, aproximando-a de curvas alvo (Harman, flat, house, home theater, bass boost, bright).
+
+**Componentes implementados:**
+1. **`acoustic/eq.py`** — Núcleo do módulo (~600 linhas):
+   - Tipos de filtro: PK (Peaking), LS (Low Shelf), HS (High Shelf), HP (High Pass), LP (Low Pass), AP (All Pass)
+   - 6 curvas alvo padrão: flat, Harman, house, HT, bass_boost, bright
+   - Detecção de desvio dual: por regiões (curvas suaves) + picos locais (dados medidos)
+   - Algoritmo iterativo de geração de filtros com tolerância e limite por iteração
+   - Importação: REW (.txt), CSV, filtros REW existentes
+   - Exportação: REW (.txt), miniDSP (.csv), texto legível, CSV resposta completa
+   - Relatório antes/depois com erro RMS, máximo e médio
+
+2. **CLI `aurora.py eq`** — 6 subcomandos:
+   - `auto` — Gera filtros automaticamente (resposta teórica vs curva alvo)
+   - `import <arquivo>` — Importa dados medidos e gera filtros
+   - `filters <arquivo>` — Importa filtros REW existentes
+   - `curves` — Lista curvas alvo disponíveis
+   - `export <arquivo>` — Exporta filtros (REW/minidsp/txt)
+   - `report` — Relatório de correção (antes/depois)
+
+**Resultados (perfil default Aurora 2.1):**
+- Satélite (Bomber 6" 100W, 12.5L, Qtc 1.302): RMS 9.13→2.35 dB (74% melhoria)
+- Subwoofer (Bomber 10" 400W, 29.3L, Qtc 1.71): RMS 4.92→1.44 dB (71% melhoria)
+
+**Verificações:**
+- `py_compile acoustic/eq.py` OK
+- Importação do formato REW validada (6 filtros do arquivo do usuário importados corretamente)
+- CLI `aurora.py eq auto --target harman` funcional
+- 31 testes acústicos existentes passando
+
+**Arquivos criados/alterados:**
+- `AuroraCAD/acoustic/eq.py` (novo) — Módulo completo de equalização
+- `AuroraCAD/acoustic/__init__.py` — Exportações do eq.py
+- `AuroraCAD/aurora.py` — Comando `eq` no CLI (build_parser + _cmd_equalize)
+
+---
+
 ## 2026-08-15
 
 ### Sessão 187 - Alinhamento SUB-005 (Travamento Estrutural) com SUB-003 (Cortes) e 3D CAD

@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 from exporters.output_config import _SVG_FONTS as FONTS
 from acoustic.calculator import DRIVERS
+from drawings.engine import BaseView
 
 
 @dataclass
@@ -13,87 +14,18 @@ class DrawingElement:
 
 
 @dataclass
-class OrthoView:
-    name: str
-    width: float
-    height: float
-    elements: list[DrawingElement] = field(default_factory=list)
-
-    def rect(self, x, y, w, h, **kw):
-        self.elements.append(
-            DrawingElement("rect", {"x": x, "y": y, "width": w, "height": h, **kw})
-        )
-
-    def circle(self, cx, cy, r, **kw):
-        self.elements.append(DrawingElement("circle", {"cx": cx, "cy": cy, "r": r, **kw}))
-
-    def line(self, x1, y1, x2, y2, **kw):
-        self.elements.append(DrawingElement("line", {"x1": x1, "y1": y1, "x2": x2, "y2": y2, **kw}))
-
-    def text(self, x, y, text, **kw):
-        if "data_text_id" not in kw:
-            fill = kw.get("fill", "#000")
-            if fill == "#d00":
-                kw["data_text_id"] = "dimension"
-                kw["data_text_prop"] = "font_size_dim"
-            else:
-                kw["data_text_id"] = "info"
-                kw["data_text_prop"] = "font_size_info"
-        self.elements.append(DrawingElement("text", {"x": x, "y": y, "text": text, **kw}))
-
-    def centerline(self, x1, y1, x2, y2):
-        self.line(
-            x1,
-            y1,
-            x2,
-            y2,
-            stroke="#999",
-            stroke_dasharray="12,3,2,3",
-            stroke_width=0.25,
-        )
-
-    def dim_h(self, x1, x2, y, label, offset=16, dim_engine=None):
-        if dim_engine:
-            offset = dim_engine.fit_offset_h(x1, x2, y, label, base_offset=offset, font_size=FONTS.dimension)
-        y_line = y + offset
-        self.line(x1, y, x2, y, stroke="#d00", stroke_width=0.3)
-        self.line(x1, y, x1, y_line, stroke="#d00", stroke_width=0.3)
-        self.line(x2, y, x2, y_line, stroke="#d00", stroke_width=0.3)
-        self.line(x1, y_line - 3, x1, y_line + 3, stroke="#d00", stroke_width=0.5)
-        self.line(x2, y_line - 3, x2, y_line + 3, stroke="#d00", stroke_width=0.5)
-        fs = FONTS.dimension
-        cx = (x1 + x2) / 2
-        cy = y_line - 5
-        self.text(cx, cy, label, font_size=fs, fill="#d00", text_anchor="middle", font_family="Courier New")
-
-    def dim_v(self, x, y1, y2, label, offset=16, dim_engine=None):
-        if dim_engine:
-            offset = dim_engine.fit_offset_v(x, y1, y2, label, base_offset=offset, font_size=FONTS.dimension)
-        x_line = x - offset
-        self.line(x, y1, x, y2, stroke="#d00", stroke_width=0.3)
-        self.line(x, y1, x_line, y1, stroke="#d00", stroke_width=0.3)
-        self.line(x, y2, x_line, y2, stroke="#d00", stroke_width=0.3)
-        self.line(x_line - 3, y1, x_line + 3, y1, stroke="#d00", stroke_width=0.5)
-        self.line(x_line - 3, y2, x_line + 3, y2, stroke="#d00", stroke_width=0.5)
-        fs = FONTS.dimension
-        cx = x_line - 10
-        cy = (y1 + y2) / 2 + 3
-        self.text(cx, cy, label, font_size=fs, fill="#d00", text_anchor="end", font_family="Courier New")
+class OrthoView(BaseView):
+    """Orthographic view — extends BaseView with section marks, cutting planes and dim_r."""
 
     def section_mark(self, x, y, label):
         self.text(
-            x,
-            y - 8,
-            label,
-            font_size=FONTS.section_mark,
-            font_weight="bold",
-            font_family="Courier New",
-            text_anchor="middle",
+            x, y - 8, label,
+            font_size=FONTS.section_mark, font_weight="bold",
+            font_family="Courier New", text_anchor="middle",
         )
         self.line(x - 5, y - 3, x + 5, y - 3, stroke="#000", stroke_width=0.8)
 
     def cutting_plane_line(self, x1, y1, x2, y2, label_a, label_b, arrow_side_a="left", arrow_side_b="right"):
-        """Desenha linha de corte (traço-ponto) com labels e setas nas extremidades."""
         self.line(x1, y1, x2, y2, stroke="#000", stroke_width=0.5, stroke_dasharray="14,4,2,4")
         fs = FONTS.section_mark
         if x1 == x2:
@@ -117,23 +49,6 @@ class OrthoView:
             self.line(x2, y2 - 5, x2 + 6, y2, stroke="#000", stroke_width=0.8)
             self.line(x2, y2 - 5, x2 - 6, y2, stroke="#000", stroke_width=0.8)
 
-    def leader(self, x, y, text, direction="right", offset=10, font_size=None):
-        fs = font_size or FONTS.leader
-        if direction == "right":
-            self.line(x, y, x + offset, y, stroke="#000", stroke_width=0.3)
-            self.text(x + offset + 2, y + 3, text, font_size=fs, fill="#333", font_family="Courier New")
-        else:
-            self.line(x, y, x - offset, y, stroke="#000", stroke_width=0.3)
-            self.text(
-                x - offset - 2,
-                y + 3,
-                text,
-                font_size=fs,
-                fill="#333",
-                text_anchor="end",
-                font_family="Courier New",
-            )
-
     def dim_r(self, cx, cy, r, label, offset=12):
         angle = -45
         import math
@@ -141,23 +56,6 @@ class OrthoView:
         ey = cy + (r + offset) * math.sin(math.radians(angle))
         self.line(cx, cy, ex, ey, stroke="#d00", stroke_width=0.3)
         self.text(ex + 3, ey + 3, label, font_size=FONTS.dimension, fill="#d00", font_family="Courier New")
-
-    def note(self, x, y, text, data_text_id=None, **kw):
-        defaults = {
-            "font_size": FONTS.note,
-            "fill": "#333",
-            "font_family": "Courier New, monospace",
-        }
-        if data_text_id:
-            defaults["data_text_id"] = data_text_id
-        elif "Corte" in text:
-            defaults["data_text_id"] = "note_corte"
-        elif "Usinagem" in text:
-            defaults["data_text_id"] = "note_usinagem"
-        elif "Travessa" in text:
-            defaults["data_text_id"] = "note_travessa"
-        defaults.update(kw)
-        self.text(x, y, text, **defaults)
 
 
 def generate_satellite_orthographic(spec=None, sat_driver_key="BOMBER6-100-4") -> dict[str, OrthoView]:

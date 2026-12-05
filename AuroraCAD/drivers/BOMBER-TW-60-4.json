@@ -36,7 +36,7 @@
   "depth_mm": 23.5,
   "mount_style": "press_fit",
   "price_brl": 31.28,
-  "step_model_path": "BOMBER-TW-60-4.stl",
+  "step_model_path": null,
   "step_model_offset_mm": null,
   "step_model_offset_x": null,
   "step_model_offset_y": null,

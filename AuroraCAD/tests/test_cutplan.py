@@ -23,12 +23,12 @@ class TestCutPlan:
     def test_subwoofer_single_sheet(self, sub):
         plan = optimize(sub)
         assert plan.sheet_count >= 1
-        assert plan.total_parts == 13
+        assert plan.total_parts == 11
 
     def test_combined_system(self, sat, sub):
         plan = optimize([sat, sat, sub])
         assert plan.sheet_count >= 1
-        assert plan.total_parts == 31
+        assert plan.total_parts == 29
 
     def test_utilization_positive(self, sat):
         plan = optimize(sat)

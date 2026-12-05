@@ -1,9 +1,12 @@
 """SUB — Subwoofer model for Projeto Aurora 2.1 (dual 10\")."""
 
+import logging
 from core.cabinet import Cabinet
 from core.panel import Panel, Cutout, Recess, Hole, screw_holes_on_pcd
 from core.material import MDF_ULTRA
 from config.master_spec import SubwooferSpec
+
+logger = logging.getLogger(__name__)
 
 
 class SubwooferCabinet(Cabinet):
@@ -12,6 +15,7 @@ class SubwooferCabinet(Cabinet):
         super().__init__(name=name, code=code, spec=spec)
         self.build_panels()
         self._solid_3d = self.build_3d()
+        self._validate_3d_consistency()
 
     def build_3d(self):
         try:
@@ -19,6 +23,17 @@ class SubwooferCabinet(Cabinet):
             return _build(self.spec)
         except (RuntimeError, ImportError):
             return None
+
+    def _validate_3d_consistency(self):
+        if self._solid_3d is not None:
+            try:
+                from core.panel_export import validate_panels_against_3d
+                warns = validate_panels_against_3d(self._solid_3d, self._panels)
+                if warns:
+                    for w in warns:
+                        logger.warning("3D/panel mismatch [%s]: %s", self.name, w)
+            except Exception:
+                pass
 
     def build_panels(self) -> None:
         s = self.spec

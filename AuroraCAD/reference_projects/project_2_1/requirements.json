@@ -6,7 +6,7 @@
     "verdict": "APROVADO",
     "blockers": [],
     "warnings": [
-      "Fabricação: Complexidade mecânica elevada (score 50/100, abaixo de 65 — exige maior atenção em cortes, esquadro e usinagem)"
+      "Fabricação: Complexidade mecânica elevada (score 57/100, abaixo de 65 — exige maior atenção em cortes, esquadro e usinagem)"
     ]
   },
   "physical": {
@@ -41,7 +41,7 @@
       "acoustic": 74.0,
       "cost": 70.0,
       "electrical": 70.0,
-      "manufacturing": 50.0,
+      "manufacturing": 57.0,
       "structural": 94.0
     },
     "passed": {
@@ -53,7 +53,7 @@
     },
     "failures": [
       "acoustic 74 < 80",
-      "manufacturing 50 < 75"
+      "manufacturing 57 < 75"
     ],
     "gate2_satisfied": false,
     "note": "Em modo frozen o gate 2 (mínimos por goal) NÃO é exigido: o contrato é o veredito APROVADO + ausência de blockers. Os gates são registrados aqui apenas como documentação transparente das lacunas de engenharia; permanecem como critério obrigatório somente no modo free (Goal-Driven Design Loop)."

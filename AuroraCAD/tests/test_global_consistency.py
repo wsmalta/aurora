@@ -96,8 +96,8 @@ def test_subwoofer_mdf_mass_consistency(project):
     sub = project["sub"]
     mdf = sub.total_mdf_mass_kg
     total = sub.estimate_weight_kg()
-    assert mdf == pytest.approx(26.0, abs=1.0), f"MDF mass SUB = {mdf}, esperado ~26.0"
-    assert total == pytest.approx(35.5, abs=1.0), f"Total mass SUB = {total}, esperado ~35.5"
+    assert mdf == pytest.approx(24.4, abs=1.0), f"MDF mass SUB = {mdf}, esperado ~24.4"
+    assert total == pytest.approx(33.9, abs=1.0), f"Total mass SUB = {total}, esperado ~33.9"
 
 
 def test_dossier_mass_matches_cabinet(project):
@@ -196,11 +196,11 @@ def test_panel_count_satellite(project):
 
 
 def test_panel_count_subwoofer(project):
-    """SUB: 13 peças de MDF."""
+    """SUB: 11 peças de MDF."""
     sub = project["sub"]
     total_pieces = sum(p.quantity for p in sub.panels)
-    # 13 panels: 2 front, 1 back, 2 sides, 1 top, 1 base, 4 braces, 2 dividers
-    expected = 13
+    # 11 panels: 2 front, 1 back, 2 sides, 1 top, 1 base, 2 window braces, 2 dividers
+    expected = 11
     assert total_pieces == expected, f"SUB pieces = {total_pieces}, esperado {expected}"
 
 

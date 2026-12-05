@@ -25,25 +25,25 @@
 
 | Código | Nome | Status no código |
 |--------|------|:-----------------:|
-| SAT-001 | Capa | NÃO implementado |
+| SAT-001 | Capa | IMPLEMENTADO |
 | SAT-002 | Vistas ortográficas | IMPLEMENTADO |
 | SAT-003 | Cortes A-A, B-B e C-C | IMPLEMENTADO |
-| SAT-004 | Painel frontal (usinagem) | NÃO implementado |
-| SAT-005 | Travamento estrutural | NÃO implementado |
+| SAT-004 | Painel frontal (usinagem) | IMPLEMENTADO |
+| SAT-005 | Travamento estrutural | IMPLEMENTADO |
 | SAT-006 | Vista explodida | IMPLEMENTADO |
 | SAT-007 | Lista de peças (BOM) | IMPLEMENTADO |
-| SAT-008 | Plano de corte otimizado | NÃO implementado |
-| SAT-009 | Manual de montagem | NÃO implementado |
+| SAT-008 | Plano de corte otimizado | IMPLEMENTADO |
+| SAT-009 | Manual de montagem | IMPLEMENTADO |
 
 ### Volume II — Subwoofer
 
 | Código | Nome | Status no código |
 |--------|------|:-----------------:|
-| SUB-001 | Especificação geral | NÃO implementado |
+| SUB-001 | Especificação geral | IMPLEMENTADO |
 | SUB-002 | Vistas ortográficas | IMPLEMENTADO |
 | SUB-003 | Cortes A-A, B-B e C-C | IMPLEMENTADO |
-| SUB-004 | Painel frontal (usinagem) | NÃO implementado |
-| SUB-005 | Travamento estrutural | NÃO implementado |
+| SUB-004 | Painel frontal (usinagem) | IMPLEMENTADO |
+| SUB-005 | Travamento estrutural | IMPLEMENTADO |
 | SUB-006 | Vista explodida | IMPLEMENTADO |
 | SUB-007 | Lista de peças (BOM) | IMPLEMENTADO |
 
@@ -51,11 +51,11 @@
 
 | Código | Nome | Status no código |
 |--------|------|:-----------------:|
-| MEM-001 | Especificações técnicas | NÃO implementado |
-| MEM-002 | Materiais e fornecedores | NÃO implementado |
-| MEM-003 | Cabeamento e esquema elétrico | NÃO implementado |
-| MEM-004 | Posicionamento no ambiente | NÃO implementado |
-| MEM-005 | Checklist final e manutenção | NÃO implementado |
+| MEM-001 | Especificações técnicas | IMPLEMENTADO |
+| MEM-002 | Materiais e fornecedores | IMPLEMENTADO |
+| MEM-003 | Cabeamento e esquema elétrico | IMPLEMENTADO |
+| MEM-004 | Posicionamento no ambiente | IMPLEMENTADO |
+| MEM-005 | Checklist final e manutenção | IMPLEMENTADO |
 
 ---
 
@@ -152,7 +152,7 @@
 | P05 | Lateral direita | 1 | 470 × 199 × 18 | Painel estrutural |
 | P06 | Topo | 1 | 164 × 199 × 18 | Entre laterais |
 | P07 | Base | 1 | 164 × 199 × 18 | Entre laterais |
-| P08 | Travessa estrutural | 1 | 164 × 160 × 18 | 4 janelas ovais |
+| P08 | Travessa estrutural | 2 | 164 × 160 × 18 | 4 janelas ovais |
 
 ### 3.7 Estimativas
 
@@ -220,18 +220,17 @@
 
 ### 4.5 Travamento Estrutural (SUB-005)
 
+> **Tipo padrão: Window Brace** — o subwoofer dual 10" usa window braces (placa com furo circular para o ímã do driver). Cada placa ocupa toda a seção transversal da câmara (`chamber_width × internal_height`). Posicionamento no eixo de profundidade definido por `brace_strategy`.
+
 | Parâmetro | Valor |
 |-----------|-------|
-| Número de travessas | 4 (2 por câmara) |
+| Tipo padrão | Window brace (`brace_type=window`) |
+| Número de travessas | 2 (1 por câmara) |
 | Largura da travessa | 274 mm (largura da câmara) |
-| Altura da travessa | 70 mm |
+| Altura da travessa | 384 mm (altura interna) |
 | Espessura | 18 mm |
-| Janelas por travessa | 2 grandes janelas |
-| Largura da janela | 150 mm |
-| Altura da janela | 35 mm |
-| Raio das janelas | 17,5 mm |
-| Posição vertical | T1 = 60 mm do topo; T2 = 65 mm da base (acima e abaixo do driver) |
-| Folga travessa→driver | T1: 14 mm acima; T2: 9 mm abaixo |
+| Furo central | Para ímã do driver (Ø derivado do driver + folga) |
+| Posição em profundidade | Estratégia `front` (default): ~25-37,5% da profundidade interna |
 
 > **Window brace (alternativa configurável):** quando `brace_type=window`, a placa atravessa toda a altura/câmara com janela para o ímã do driver. A posição no eixo de profundidade é definida por `brace_strategy` (campo em `SubwooferSpec`, ajustável no diálogo avançado da GUI):
 >
@@ -267,9 +266,9 @@
 | P05 | Lateral direita | 1 | 420 × 304 × 18 |
 | P06 | Topo | 1 | 584 × 304 × 18 |
 | P07 | Base | 1 | 584 × 304 × 18 |
-| P08–P11 | Travessas (1–4) | 4 | 274 × 70 × 18 |
-| P12 | Divisória A | 1 | 384 × 304 × 18 |
-| P13 | Divisória B | 1 | 384 × 304 × 18 |
+| P08–P09 | Travessas window (1–2) | 2 | 274 × 384 × 18 |
+| P10 | Divisória A | 1 | 384 × 304 × 18 |
+| P11 | Divisória B | 1 | 384 × 304 × 18 |
 
 ---
 
@@ -365,9 +364,9 @@
 
 ## 10. Aproveitamento de Chapa
 
-- Chapa padrão: 2750 × 1850 mm (≈5,08 m²)
-- Área necessária (sistema completo 2.1): ≈1,05 m²
-- Aproveitamento: ≈21%
+- Chapa padrão: 2750 × 1830 mm (≈5,03 m²)
+- Área necessária (sistema completo 2.1): ≈2,93 m² (bruta, sem kerf)
+- Aproveitamento: ≈58% (varia conforme otimizador de nesting)
 - Uma chapa é suficiente para um sistema completo + sobras
 
 ---

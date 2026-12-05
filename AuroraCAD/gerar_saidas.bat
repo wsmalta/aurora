@@ -16,17 +16,17 @@ if exist output (
 
 echo.
 echo [2/4] Gerando todos os documentos (aurora.py all) ...
-py aurora.py all
+"C:\Users\User\AppData\Local\Python\pythoncore-3.14-64\python.exe" aurora.py all
 if errorlevel 1 goto :falhou
 
 echo.
 echo [3/4] Gerando Dossie consolidado (aurora.py dossier) ...
-py aurora.py dossier
+"C:\Users\User\AppData\Local\Python\pythoncore-3.14-64\python.exe" aurora.py dossier
 if errorlevel 1 goto :falhou
 
 echo.
 echo [4/4] Gerando Relatorio tecnico consolidado (aurora.py relatorio) ...
-py aurora.py relatorio
+"C:\Users\User\AppData\Local\Python\pythoncore-3.14-64\python.exe" aurora.py relatorio
 if errorlevel 1 goto :falhou
 
 echo.

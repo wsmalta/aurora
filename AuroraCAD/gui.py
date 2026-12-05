@@ -5830,10 +5830,6 @@ def _stl_viewer_js(cid: str, rel_path: str, elements_rel: str = "",
       );
     }}
 
-    window.setElementsVisible_{cid} = function(visible) {{
-      if (elemMeshRef) elemMeshRef.visible = visible;
-    }};
-
     loadModel(STL_URL);
 
     // Live reload for the "Ajustar" dialog (offset / rotation sliders and source mode).
@@ -5948,6 +5944,7 @@ def _sidebar(dark_toggle=None):
         for href, icon, label in [
             ("/", "dashboard", "Dashboard"),
             ("/generate", "play_circle", "Gerar"),
+            ("/acoustic", "graphic_eq", "Acústica"),
             ("/configure", "tune", "Ajustar"),
             ("/profiles", "manage_accounts", "Perfis"),
             ("/dossier", "description", "Relatório"),
@@ -7159,6 +7156,1132 @@ document.addEventListener('keydown', function(e) {
 });
 </script>
 """, shared=True)
+
+# ── Página de Análise Acústica (/acoustic) ────────────────────────────────────
+# Substituto básico do REW: resposta em frequência, PEQ, sala, crossover.
+
+_FREQ_CHART_JS = r"""
+function drawFreqChart(canvasId, data) {
+  var c = document.getElementById(canvasId);
+  if (!c) return;
+  var ctx = c.getContext('2d');
+  var W = c.width = c.parentElement.clientWidth;
+  var H = c.height = Math.max(320, c.parentElement.clientHeight);
+  ctx.clearRect(0, 0, W, H);
+
+  var pad = {l:55, r:20, t:30, b:40};
+  var pw = W - pad.l - pad.r;
+  var ph = H - pad.t - pad.b;
+
+  var fMin = 20, fMax = 20000;
+  var dbMin = -40, dbMax = 10;
+  if (data.dbRange) { dbMin = data.dbRange[0]; dbMax = data.dbRange[1]; }
+
+  function fx(f) { return pad.l + pw * (Math.log10(f/fMin) / Math.log10(fMax/fMin)); }
+  function fy(db) { return pad.t + ph * (1 - (db - dbMin) / (dbMax - dbMin)); }
+
+  var gridFreqs = [20,50,100,200,500,1000,2000,5000,10000,20000];
+  ctx.strokeStyle = '#e5e7eb'; ctx.lineWidth = 0.5;
+  gridFreqs.forEach(function(f) {
+    if (f >= fMin && f <= fMax) {
+      var x = fx(f);
+      ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t+ph); ctx.stroke();
+    }
+  });
+  var dbStep = 5;
+  for (var di = 0; di <= Math.round((dbMax - dbMin) / dbStep); di++) {
+    var d = Math.round(dbMin + di * dbStep);
+    var y = fy(d);
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l+pw, y); ctx.stroke();
+  }
+
+  ctx.fillStyle = '#6b7280'; ctx.font = '11px monospace'; ctx.textAlign = 'center';
+  gridFreqs.forEach(function(f) {
+    if (f >= fMin && f <= fMax) ctx.fillText(f >= 1000 ? (f/1000)+'k' : f+'', fx(f), H - pad.b + 18);
+  });
+  ctx.textAlign = 'right';
+  for (var di = 0; di <= Math.round((dbMax - dbMin) / dbStep); di++) {
+    var d = Math.round(dbMin + di * dbStep);
+    ctx.fillText(d+'', pad.l - 8, fy(d) + 4);
+  }
+  ctx.textAlign = 'center';
+  ctx.fillText('Frequencia (Hz)', pad.l + pw/2, H - 5);
+  ctx.save(); ctx.translate(12, pad.t + ph/2); ctx.rotate(-Math.PI/2);
+  ctx.fillText('SPL (dB)', 0, 0); ctx.restore();
+
+  function drawCurve(pts, color, width, dash) {
+    ctx.strokeStyle = color; ctx.lineWidth = width || 2;
+    if (dash) ctx.setLineDash(dash); else ctx.setLineDash([]);
+    ctx.beginPath();
+    var started = false;
+    pts.forEach(function(p) {
+      if (p[0] < fMin || p[0] > fMax) return;
+      var x = fx(p[0]), y = fy(p[1]);
+      if (!started) { ctx.moveTo(x, y); started = true; }
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  if (data.target) drawCurve(data.target, '#9ca3af', 1.5, [5,3]);
+  if (data.response) drawCurve(data.response, '#2563eb', 2.5);
+  if (data.corrected) drawCurve(data.corrected, '#16a34a', 2, [4,2]);
+  if (data.measured) drawCurve(data.measured, '#f59e0b', 1.5);
+
+  if (data.markers) {
+    data.markers.forEach(function(m) {
+      var x = fx(m.freq);
+      ctx.strokeStyle = m.color || '#ef4444'; ctx.lineWidth = 1;
+      ctx.setLineDash([3,3]);
+      ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t+ph); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = m.color || '#ef4444'; ctx.font = 'bold 11px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(m.label, x, pad.t - 5);
+    });
+  }
+
+  var ly = pad.t + 12;
+  var legends = [];
+  if (data.response) legends.push(['Resposta', '#2563eb']);
+  if (data.target) legends.push(['Alvo', '#9ca3af']);
+  if (data.corrected) legends.push(['Corrigida', '#16a34a']);
+  if (data.measured) legends.push(['Medida', '#f59e0b']);
+  ctx.font = '11px sans-serif'; ctx.textAlign = 'left';
+  legends.forEach(function(l, i) {
+    var lx = pad.l + 10 + i * 110;
+    ctx.fillStyle = l[1];
+    ctx.fillRect(lx, ly - 4, 14, 3);
+    ctx.fillStyle = '#374151';
+    ctx.fillText(l[0], lx + 18, ly);
+  });
+}
+"""
+
+_ROOM_MODES_JS = r"""
+function drawRoomModes(canvasId, data) {
+  var c = document.getElementById(canvasId);
+  if (!c) return;
+  var ctx = c.getContext('2d');
+  var W = c.width = c.parentElement.clientWidth;
+  var H = c.height = Math.max(260, c.parentElement.clientHeight);
+  ctx.clearRect(0, 0, W, H);
+
+  var pad = {l:50, r:20, t:20, b:40};
+  var pw = W - pad.l - pad.r;
+  var ph = H - pad.t - pad.b;
+  var fMax = 300;
+
+  function fx(f) { return pad.l + pw * (f / fMax); }
+
+  ctx.strokeStyle = '#e5e7eb'; ctx.lineWidth = 0.5;
+  for (var f = 0; f <= fMax; f += 50) {
+    var x = fx(f);
+    ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t+ph); ctx.stroke();
+    ctx.fillStyle = '#6b7280'; ctx.font = '10px monospace'; ctx.textAlign = 'center';
+    ctx.fillText(f+'', x, H - pad.b + 15);
+  }
+  ctx.fillText('Frequencia (Hz)', pad.l + pw/2, H - 5);
+
+  var colors = {'width': '#3b82f6', 'length': '#ef4444', 'height': '#22c55e'};
+  var labels = {'width': 'Largura', 'length': 'Comprimento', 'height': 'Altura'};
+  var barH = 12;
+  var yOff = pad.t + 10;
+
+  ['width', 'length', 'height'].forEach(function(dim, di) {
+    var modes = data[dim] || [];
+    var by = yOff + di * (barH + 20);
+    ctx.fillStyle = '#374151'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText(labels[dim], pad.l, by - 2);
+    modes.forEach(function(f) {
+      if (f <= fMax) {
+        var x = fx(f);
+        ctx.fillStyle = colors[dim];
+        ctx.globalAlpha = 0.7;
+        ctx.fillRect(x - 2, by, 4, barH);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#374151'; ctx.font = '9px monospace'; ctx.textAlign = 'center';
+        ctx.fillText(f.toFixed(0), x, by + barH + 10);
+      }
+    });
+  });
+
+  if (data.schroeder && data.schroeder <= fMax) {
+    var sx = fx(data.schroeder);
+    ctx.strokeStyle = '#a855f7'; ctx.lineWidth = 2; ctx.setLineDash([6,3]);
+    ctx.beginPath(); ctx.moveTo(sx, pad.t); ctx.lineTo(sx, pad.t+ph); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#a855f7'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('Schroeder ' + data.schroeder + ' Hz', sx, pad.t - 4);
+  }
+}
+"""
+
+
+@ui.page("/acoustic")
+def acoustic_page():
+    _header("AuroraCAD — Análise Acústica")
+    with ui.row().classes("w-full items-stretch"):
+        _sidebar()
+        with ui.column().classes("flex-1 p-6 gap-4"):
+
+            ui.label("Análise Acústica interativa").classes("text-xl font-bold")
+            ui.label("Resposta em frequência, equalização PEQ, simulação de sala e rede crossover passiva — ferramentas de análise acústica para projeto de caixas").classes("text-sm text-gray-500")
+            ui.separator()
+
+            # Inject chart JS
+            ui.add_body_html(f"<script>{_FREQ_CHART_JS}</script>")
+            ui.add_body_html(f"<script>{_ROOM_MODES_JS}</script>")
+
+            # ── Tabs ──────────────────────────────────────────────────────
+            tabs = ui.tabs().classes("w-full")
+            with tabs:
+                t_resp = ui.tab("Resposta")
+                t_peq = ui.tab("Equalização (PEQ)")
+                t_sys = ui.tab("Sistema")
+                t_measure = ui.tab("Medição")
+                t_room = ui.tab("Sala")
+                t_xo = ui.tab("Crossover")
+
+            with ui.tab_panels(tabs, value=t_resp).classes("w-full"):
+
+                # ── TAB 1: Resposta em Frequência ─────────────────────────
+                with ui.tab_panel(t_resp):
+                    ui.label("Simula a resposta em frequência de um driver em caixa selada. Selecione o driver, ajuste o volume interno e a curva alvo para visualizar Qtc, Fc e F3 no gráfico.").classes("text-xs text-gray-500 mb-2")
+                    with ui.row().classes("w-full gap-4"):
+                        # Controls
+                        with ui.card().props("flat bordered").classes("w-[320px]"):
+                            ui.label("Driver & Caixa").classes("text-sm font-bold")
+                            ui.separator()
+                            driver_select = ui.select(
+                                [], label="Driver", value=None,
+                                on_change=lambda e: _acoustic_update_response(chart_container, driver_select, volume_input, target_select, markers_container)
+                            ).classes("w-full")
+                            volume_input = ui.number(
+                                label="Volume caixa (L)", value=13.0, min=1, max=200, step=0.5,
+                                on_change=lambda e: _acoustic_update_response(chart_container, driver_select, volume_input, target_select, markers_container)
+                            ).classes("w-full")
+                            target_select = ui.select(
+                                ["Nenhum", "Flat", "Harman", "House", "Home Theater"],
+                                label="Curva alvo", value="Flat",
+                                on_change=lambda e: _acoustic_update_response(chart_container, driver_select, volume_input, target_select, markers_container)
+                            ).classes("w-full")
+                            ui.separator()
+                            markers_container = ui.column()
+                            ui.button("Atualizar", icon="refresh",
+                                      on_click=lambda: _acoustic_update_response(chart_container, driver_select, volume_input, target_select, markers_container)
+                                      ).props("color=primary unelevated").classes("w-full")
+
+                        # Chart
+                        with ui.card().props("flat bordered").classes("flex-1"):
+                            chart_container = ui.column().classes("w-full")
+                            with chart_container:
+                                ui.html(f'<div style="width:100%;height:380px"><canvas id="freq_chart" style="width:100%;height:100%"></canvas></div>')
+
+                    # Init driver list
+                    def _init_resp():
+                        try:
+                            from acoustic.driver_db import load_all_specs
+                            specs = load_all_specs()
+                            opts = {s.key: f"{s.manufacturer} {s.model} ({s.diameter})" for s in specs.values() if s.driver_type in ("woofer", "subwoofer")}
+                            driver_select.options = opts
+                            if opts:
+                                first = list(opts.keys())[0]
+                                driver_select.value = first
+                        except Exception:
+                            pass
+                    _init_resp()
+
+                # ── TAB 2: Equalização (PEQ) ─────────────────────────────
+                with ui.tab_panel(t_peq):
+                    ui.label("Gera filtros PEQ (parametric EQ) para equalizar a resposta do driver. O algoritmo detecta picos e regiões fora do alvo e propõe filtros PK/LS/HS com ganho, frequência e Q otimizados.").classes("text-xs text-gray-500 mb-2")
+                    with ui.row().classes("w-full gap-4"):
+                        with ui.card().props("flat bordered").classes("w-[360px]"):
+                            ui.label("Equalização Paramétrica").classes("text-sm font-bold")
+                            ui.separator()
+                            peq_driver = ui.select([], label="Driver").classes("w-full")
+                            peq_volume = ui.number(label="Volume (L)", value=13.0, min=1, max=200, step=0.5).classes("w-full")
+                            peq_target = ui.select(
+                                ["Flat", "Harman", "House", "Home Theater", "Bass Boost", "Bright"],
+                                label="Curva alvo", value="Flat"
+                            ).classes("w-full")
+                            peq_max_filters = ui.slider(min=1, max=16, value=8, step=1).classes("w-full")
+                            ui.label().bind_text_from(peq_max_filters, 'value', lambda v: f"Máx filtros: {v}")
+                            peq_tolerance = ui.slider(min=0.1, max=2.0, value=0.5, step=0.1).classes("w-full")
+                            ui.label().bind_text_from(peq_tolerance, 'value', lambda v: f"Tolerância: {v:.1f} dB")
+                            ui.separator()
+                            with ui.row().classes("w-full gap-2"):
+                                ui.button("Gerar PEQ", icon="auto_fix_high",
+                                          on_click=lambda: _acoustic_generate_peq(peq_chart, peq_table, peq_driver, peq_volume, peq_target, peq_max_filters, peq_tolerance)
+                                          ).props("color=primary unelevated").classes("flex-1")
+                                ui.button("Exportar", icon="download",
+                                          on_click=lambda: _acoustic_export_peq(peq_table)
+                                          ).props("outline").classes("flex-1")
+                            ui.separator()
+                            peq_filters_container = ui.column().classes("w-full max-h-[200px] overflow-auto")
+
+                        with ui.card().props("flat bordered").classes("flex-1"):
+                            peq_chart = ui.column().classes("w-full")
+                            with peq_chart:
+                                ui.html(f'<div style="width:100%;height:320px"><canvas id="peq_chart" style="width:100%;height:100%"></canvas></div>')
+                            peq_table = ui.column().classes("w-full")
+
+                    def _init_peq():
+                        try:
+                            from acoustic.driver_db import load_all_specs
+                            specs = load_all_specs()
+                            opts = {s.key: f"{s.manufacturer} {s.model}" for s in specs.values() if s.driver_type in ("woofer", "subwoofer")}
+                            peq_driver.options = opts
+                            if opts:
+                                peq_driver.value = list(opts.keys())[0]
+                        except Exception:
+                            pass
+                    _init_peq()
+
+                # ── TAB 3: Sistema (resposta combinada + 31 bandas) ────────
+                with ui.tab_panel(t_sys):
+                    ui.label("Resposta combinada do sistema 2.1 (satélites + subwoofer) com equalização gráfica de 31 bandas. Ajuste o driver, volume e crossover para ver a resposta global e os ajustes do equalizador.").classes("text-xs text-gray-500 mb-2")
+                    with ui.row().classes("w-full gap-4"):
+                        # Controls
+                        with ui.card().props("flat bordered").classes("w-[360px]"):
+                            ui.label("Sistema 2.1").classes("text-sm font-bold")
+                            ui.separator()
+                            sys_sat = ui.select([], label="Satélite").classes("w-full")
+                            sys_sat_vol = ui.number(label="Volume sat (L)", value=13.0, min=1, max=200, step=0.5).classes("w-full")
+                            sys_sub = ui.select([], label="Subwoofer").classes("w-full")
+                            sys_sub_vol = ui.number(label="Volume sub (L)", value=29.0, min=1, max=200, step=0.5).classes("w-full")
+                            sys_xo = ui.number(label="Crossover (Hz)", value=80, min=40, max=300, step=10).classes("w-full")
+                            sys_sub_offset = ui.number(label="Sensibilidade sub (dB)", value=0.0, min=-10, max=10, step=0.5).classes("w-full")
+                            ui.separator()
+                            sys_target = ui.select(
+                                ["Flat (Plana)", "Harman", "Home Theater", "Brilhante", "Quente"],
+                                label="Curva alvo", value="Flat (Plana)",
+                            ).classes("w-full")
+                            sys_num_bands = ui.select(
+                                [15, 21, 25, 31],
+                                label="Faixas do equalizador", value=31,
+                            ).classes("w-full")
+                            ui.separator()
+                            ui.button("Calcular Sistema", icon="graphic_eq",
+                                      on_click=lambda: _acoustic_calc_system(
+                                          sys_chart, sys_eq_table, sys_sat, sys_sat_vol,
+                                          sys_sub, sys_sub_vol, sys_xo, sys_sub_offset, sys_target, sys_num_bands,
+                                      )
+                                      ).props("color=primary unelevated").classes("w-full")
+
+                        # Chart
+                        with ui.card().props("flat bordered").classes("flex-1"):
+                            sys_chart = ui.column().classes("w-full")
+                            with sys_chart:
+                                ui.html(f'<div style="width:100%;height:380px"><canvas id="sys_chart" style="width:100%;height:100%"></canvas></div>')
+
+                    # EQ Table (configurable bands)
+                    with ui.card().props("flat bordered").classes("w-full mt-4"):
+                        ui.label("Equalização Gráfica — Faixas ISO 266").classes("text-sm font-bold")
+                        ui.label("Ajustes para equalizador gráfico (ambos canais). Ganho positivo = realçar; negativo = atenuar.").classes("text-xs text-gray-500")
+                        ui.separator()
+                        sys_eq_table = ui.column().classes("w-full")
+
+                    # Sinais de teste
+                    with ui.card().props("flat bordered").classes("w-full mt-4"):
+                        ui.label("Sinais de Teste para Medição com Microfone").classes("text-sm font-bold")
+                        ui.label("Gere sinais de teste, reproduza pelo sistema e meça com microfone calibrado para obter a resposta real da sala.").classes("text-xs text-gray-500")
+                        ui.separator()
+                        with ui.row().classes("w-full gap-4"):
+                            sys_sig_type = ui.select(
+                                ["Pink Noise (Ruído Rosa)", "Sine Sweep (Varredura)"],
+                                label="Tipo de sinal", value="Pink Noise (Ruído Rosa)",
+                            ).classes("flex-1")
+                            sys_sig_dur = ui.number(label="Duração (s)", value=10, min=1, max=60, step=1).classes("w-[120px]")
+                            sys_sig_sr = ui.select([44100, 48000], label="Sample Rate", value=44100).classes("w-[120px]")
+                        with ui.row().classes("w-full gap-2 mt-2"):
+                            ui.button("Gerar e Exportar WAV", icon="download",
+                                      on_click=lambda: _acoustic_export_test_signal(
+                                          sys_sig_type, sys_sig_dur, sys_sig_sr,
+                                      )
+                                      ).props("color=primary unelevated").classes("flex-1")
+
+                    # Importar medição
+                    with ui.card().props("flat bordered").classes("w-full mt-4"):
+                        ui.label("Importar Medição (CSV)").classes("text-sm font-bold")
+                        ui.label("Importe dados medidos (Hz, dB) para calcular ajustes de equalização baseados na resposta real da sala.").classes("text-xs text-gray-500")
+                        ui.separator()
+                        sys_csv_input = ui.input(label="Caminho do CSV", placeholder="C:\\medicao\\resposta.csv").classes("w-full")
+                        with ui.row().classes("w-full gap-2 mt-2"):
+                            sys_csv_target = ui.select(
+                                ["Flat (Plana)", "Harman", "Home Theater", "Brilhante", "Quente"],
+                                label="Curva alvo para EQ", value="Flat (Plana)",
+                            ).classes("flex-1")
+                            sys_csv_num_bands = ui.select(
+                                [15, 21, 25, 31],
+                                label="Faixas", value=31,
+                            ).classes("w-[120px]")
+                            ui.button("Importar e Calcular EQ", icon="upload",
+                                      on_click=lambda: _acoustic_import_and_eq(
+                                          sys_csv_input, sys_csv_target, sys_eq_table, sys_csv_num_bands,
+                                      )
+                                      ).props("outline").classes("flex-1")
+
+                    # Init system driver lists
+                    def _init_sys():
+                        try:
+                            from acoustic.driver_db import load_all_specs
+                            specs = load_all_specs()
+                            sat_opts = {s.key: f"{s.manufacturer} {s.model} ({s.diameter})" for s in specs.values() if s.driver_type in ("woofer", "subwoofer")}
+                            sub_opts = {s.key: f"{s.manufacturer} {s.model} ({s.diameter})" for s in specs.values() if s.driver_type in ("subwoofer", "woofer")}
+                            sys_sat.options = sat_opts
+                            sys_sub.options = sub_opts
+                            if sat_opts:
+                                sys_sat.value = list(sat_opts.keys())[0]
+                            if sub_opts:
+                                sys_sub.value = list(sub_opts.keys())[0]
+                        except Exception:
+                            pass
+                    _init_sys()
+
+                # ── TAB: Medição via Microfone ────────────────────────────
+                with ui.tab_panel(t_measure):
+                    ui.label("Mede a resposta em frequência real usando microfone. Reproduz um sinal de teste (rosa ou sweep), captura pelo microfone e calcula a curva SPL via FFT.").classes("text-xs text-gray-500 mb-2")
+                    with ui.row().classes("w-full gap-4"):
+                        # Controls
+                        with ui.card().props("flat bordered").classes("w-[360px]"):
+                            ui.label("Captura via Microfone").classes("text-sm font-bold")
+                            ui.separator()
+
+                            # Dispositivos
+                            meas_input_dev = ui.select([], label="Microfone (entrada)").classes("w-full")
+                            meas_output_dev = ui.select([], label="Caixa/Saída").classes("w-full")
+                            ui.label("Bluetooth? Selecione 'Default Input/Output' ou use fio.").classes("text-[10px] text-orange-600 -mt-1 mb-1").tooltip("Dispositivos BT podem falhar com captura simultânea no Windows. Fios são mais estáveis.")
+
+                            ui.separator()
+                            # Sinal
+                            meas_sig_type = ui.select(
+                                ["Sine Sweep (Varredura)", "Pink Noise (Ruído Rosa)"],
+                                label="Sinal de teste", value="Sine Sweep (Varredura)",
+                            ).classes("w-full")
+                            meas_duration = ui.number(label="Duração (s)", value=10, min=2, max=60, step=1).classes("w-full")
+                            meas_sr = ui.select([44100, 48000], label="Sample Rate", value=44100).classes("w-full")
+                            meas_averages = ui.number(label="Médias", value=3, min=1, max=10, step=1).classes("w-full")
+                            meas_gain = ui.slider(min=0.05, max=0.8, value=0.3, step=0.05).classes("w-full")
+                            with ui.row().classes("w-full items-center"):
+                                ui.label("Volume de saída:").classes("text-xs flex-1")
+                                ui.label().bind_text_from(meas_gain, "value", lambda v: f"{int(v*125)}%").classes("text-xs font-mono")
+
+                            ui.separator()
+                            # Botões
+                            meas_status = ui.label("").classes("text-xs text-gray-500")
+                            with ui.row().classes("w-full gap-2"):
+                                meas_btn = ui.button("Medir", icon="mic",
+                                                      on_click=lambda: _acoustic_measure(
+                                                          meas_input_dev, meas_output_dev,
+                                                          meas_sig_type, meas_duration, meas_sr, meas_averages,
+                                                          meas_gain,
+                                                          meas_chart, meas_info, meas_status, meas_export_btn,
+                                                      )
+                                                      ).props("color=primary unelevated").classes("flex-1")
+                                meas_export_btn = ui.button("Exportar CSV", icon="download",
+                                                             on_click=lambda: _acoustic_export_measurement()
+                                                             ).props("outline").classes("flex-1")
+                                meas_export_btn.disable()
+
+                        # Chart
+                        with ui.card().props("flat bordered").classes("flex-1"):
+                            meas_chart = ui.column().classes("w-full")
+                            with meas_chart:
+                                ui.html(f'<div style="width:100%;height:380px"><canvas id="meas_chart" style="width:100%;height:100%"></canvas></div>')
+                            meas_info = ui.column().classes("w-full")
+
+                    # Init audio devices
+                    def _init_measure():
+                        try:
+                            from acoustic.measurements import list_input_devices, list_output_devices
+                            in_devs = list_input_devices()
+                            out_devs = list_output_devices()
+                            in_opts = {-1: "Default Input (padrão do sistema)"}
+                            out_opts = {-1: "Default Output (padrão do sistema)"}
+                            for d in in_devs:
+                                in_opts[d.index] = f"{d.name} ({d.channels_in}ch)"
+                            for d in out_devs:
+                                out_opts[d.index] = f"{d.name} ({d.channels_out}ch)"
+                            meas_input_dev.options = in_opts
+                            meas_output_dev.options = out_opts
+                            meas_input_dev.value = -1
+                            meas_output_dev.value = -1
+                        except Exception:
+                            meas_status.text = "sounddevice não disponível — instale com: pip install sounddevice"
+                    _init_measure()
+
+                # ── TAB 4: Sala ──────────────────────────────────────────
+                with ui.tab_panel(t_room):
+                    ui.label("Calcula os modos axiais da sala (Largura/Comprimento/Altura), a curva de Schroeder e sugere posicionamento ótimo do subwoofer. RT60 é o tempo de decaimento sonoro (reverberação) — salas vivas ≈0.3s, salas secas ≈0.5s.").classes("text-xs text-gray-500 mb-2")
+                    with ui.row().classes("w-full gap-4"):
+                        with ui.card().props("flat bordered").classes("w-[320px]"):
+                            ui.label("Simulação de Sala").classes("text-sm font-bold")
+                            ui.separator()
+                            room_w = ui.number(label="Largura (m)", value=4.0, min=1, max=20, step=0.1).classes("w-full")
+                            room_l = ui.number(label="Comprimento (m)", value=5.0, min=1, max=20, step=0.1).classes("w-full")
+                            room_h = ui.number(label="Altura (m)", value=2.8, min=1, max=10, step=0.1).classes("w-full")
+                            room_t60 = ui.number(label="RT60 (s)", value=0.5, min=0.1, max=3.0, step=0.05).classes("w-full")
+                            ui.separator()
+                            ui.button("Calcular", icon="calculate",
+                                      on_click=lambda: _acoustic_calc_room(room_chart, room_info, room_w, room_l, room_h, room_t60)
+                                      ).props("color=primary unelevated").classes("w-full")
+
+                        with ui.card().props("flat bordered").classes("flex-1"):
+                            room_chart = ui.column().classes("w-full")
+                            with room_chart:
+                                ui.html(f'<div style="width:100%;height:300px"><canvas id="room_chart" style="width:100%;height:100%"></canvas></div>')
+                            room_info = ui.column().classes("w-full")
+
+                # ── TAB 4: Crossover ─────────────────────────────────────
+                with ui.tab_panel(t_xo):
+                    ui.label("Projeta uma rede passiva crossover (LP + HP) com componentes reais da série E24. Mostra o diagrama de Bode e os valores de indutores, capacitores e resistores necessários.").classes("text-xs text-gray-500 mb-2")
+                    with ui.row().classes("w-full gap-4"):
+                        with ui.card().props("flat bordered").classes("w-[320px]"):
+                            ui.label("Rede Passiva").classes("text-sm font-bold")
+                            ui.separator()
+                            xo_fc = ui.number(label="Fc crossover (Hz)", value=2500, min=500, max=8000, step=100).classes("w-full")
+                            xo_order = ui.select([1, 2, 3, 4], label="Ordem", value=2).classes("w-full")
+                            xo_topo = ui.select(["Butterworth", "Linkwitz-Riley", "Bessel"], label="Topologia", value="Butterworth").classes("w-full")
+                            xo_imp = ui.number(label="Impedância (Ω)", value=8, min=2, max=16, step=0.5).classes("w-full")
+                            ui.separator()
+                            ui.button("Calcular", icon="calculate",
+                                      on_click=lambda: _acoustic_calc_crossover(xo_chart, xo_info, xo_fc, xo_order, xo_topo, xo_imp)
+                                      ).props("color=primary unelevated").classes("w-full")
+
+                        with ui.card().props("flat bordered").classes("flex-1"):
+                            xo_chart = ui.column().classes("w-full")
+                            with xo_chart:
+                                ui.html(f'<div style="width:100%;height:320px"><canvas id="xo_chart" style="width:100%;height:100%"></canvas></div>')
+                            xo_info = ui.column().classes("w-full")
+
+
+# ── Acoustic page helpers ─────────────────────────────────────────────────────
+
+def _acoustic_update_response(container, driver_sel, vol_input, target_sel, markers_cont):
+    """Recalculate and redraw the frequency response chart."""
+    try:
+        from acoustic.driver_db import load_all_specs
+        from acoustic.calculations import sealed_box, frequency_response
+        from acoustic.eq import TARGET_CURVES, TargetCurve
+    except ImportError:
+        ui.notify("Modulo acustico nao disponivel", type="negative")
+        return
+
+    if not driver_sel.value:
+        return
+
+    specs = load_all_specs()
+    spec = specs.get(driver_sel.value)
+    if not spec:
+        return
+
+    from acoustic.driver_db import spec_to_driver_ts
+    driver = spec_to_driver_ts(spec)
+
+    vb = vol_input.value or 13.0
+    result = sealed_box(driver, vb)
+
+    # Build chart data
+    resp_pts = result.curve
+    db_min = min(p[1] for p in resp_pts) - 5
+    db_max = max(p[1] for p in resp_pts) + 3
+    db_min = max(db_min, -50)
+    db_max = min(db_max, 15)
+
+    chart_data = {
+        "response": resp_pts,
+        "dbRange": [round(db_min), round(db_max)],
+        "markers": [
+            {"freq": result.fc, "label": f"Fc={result.fc:.0f}Hz", "color": "#ef4444"},
+            {"freq": result.f3, "label": f"F3={result.f3:.0f}Hz", "color": "#f97316"},
+        ],
+    }
+
+    # Target curve
+    tgt_name = target_sel.value
+    if tgt_name and tgt_name != "Nenhum":
+        tgt_map = {"Flat": "flat", "Harman": "harman", "House": "house", "Home Theater": "ht"}
+        tgt_key = tgt_map.get(tgt_name, "flat")
+        tgt_curve = TARGET_CURVES.get(tgt_key)
+        if tgt_curve:
+            tgt_pts = [(f, tgt_curve.gain_at(f)) for f in [resp_pts[i][0] for i in range(0, len(resp_pts), 3)]]
+            chart_data["target"] = tgt_pts
+
+    # Update markers
+    with markers_cont:
+        markers_cont.clear()
+        with markers_cont:
+            ui.label(f"Qtc = {result.qtc:.3f} — {result.alignment}").classes("text-xs text-gray-600")
+            ui.label(f"Fc = {result.fc:.1f} Hz  |  F3 = {result.f3:.1f} Hz  |  Vb = {vb:.1f} L").classes("text-xs text-gray-600")
+            ui.label(f"α = {result.alpha:.2f}  |  Valid = {'Sim' if result.is_valid else 'Não'}").classes("text-xs text-gray-600")
+
+    # Draw
+    import json as _json
+    uid = "freq_chart"
+    ui.run_javascript(f"drawFreqChart('{uid}', {_json.dumps(chart_data)})")
+
+
+def _acoustic_generate_peq(chart_container, table_container, driver_sel, vol_input, target_sel, max_filters, tolerance):
+    """Generate PEQ filters and display them."""
+    try:
+        from acoustic.driver_db import load_all_specs
+        from acoustic.calculations import sealed_box
+        from acoustic.eq import (
+            TARGET_CURVES, FrequencyResponse, generate_peq_filters,
+            apply_filters, compute_correction_error, format_filter_summary,
+            export_rew_text, export_minidsp_csv, FilterType, PEQFilter,
+        )
+    except ImportError:
+        ui.notify("Módulo PEQ não disponível", type="negative")
+        return
+
+    if not driver_sel.value:
+        ui.notify("Selecione um driver", type="warning")
+        return
+
+    specs = load_all_specs()
+    spec = specs.get(driver_sel.value)
+    if not spec:
+        return
+
+    from acoustic.driver_db import spec_to_driver_ts
+    driver = spec_to_driver_ts(spec)
+
+    vb = vol_input.value or 13.0
+    result = sealed_box(driver, vb)
+
+    # Build measured response (the sealed box response)
+    measured = FrequencyResponse(
+        label="Medida (teórica)",
+        data=result.curve,
+    )
+
+    # Target
+    tgt_map = {"Flat": "flat", "Harman": "harman", "House": "house", "Home Theater": "ht", "Bass Boost": "bass_boost", "Bright": "bright"}
+    tgt_key = tgt_map.get(target_sel.value, "flat")
+    tgt_curve = TARGET_CURVES.get(tgt_key)
+    if not tgt_curve:
+        tgt_curve = TARGET_CURVES.get("flat")
+
+    target = FrequencyResponse(
+        label=tgt_curve.name,
+        data=[(f, tgt_curve.gain_at(f)) for f in [result.curve[i][0] for i in range(0, len(result.curve), 3)]],
+    )
+
+    # Generate filters
+    filters = generate_peq_filters(measured, target, max_filters=int(max_filters.value), tolerance_db=tolerance.value)
+
+    # Apply filters
+    corrected = apply_filters(measured, filters)
+    error_before = compute_correction_error(measured, target, [])
+    error_after = compute_correction_error(measured, target, filters)
+
+    # Draw chart
+    chart_data = {
+        "measured": result.curve,
+        "target": [(f, tgt_curve.gain_at(f)) for f in [result.curve[i][0] for i in range(0, len(result.curve), 3)]],
+        "corrected": corrected.data,
+        "dbRange": [-40, 10],
+    }
+    import json as _json
+    ui.run_javascript(f"drawFreqChart('peq_chart', {_json.dumps(chart_data)})")
+
+    # Filter table
+    with table_container:
+        table_container.clear()
+        with table_container:
+            ui.label(f"Erro: {error_before['rms_db']:.2f} dB -> {error_after['rms_db']:.2f} dB ({error_after.get('improvement_pct', 0):.0f}% melhoria)").classes("text-xs font-bold text-green-700")
+            if filters:
+                for idx, flt in enumerate(filters):
+                    if flt.is_active:
+                        ui.label(f"#{idx+1}  {flt.filter_type.value}  {flt.frequency_hz:.0f} Hz  {flt.gain_db:+.1f} dB  Q={flt.q:.2f}").classes("text-xs font-mono")
+            else:
+                ui.label("Nenhum filtro necessario").classes("text-xs text-gray-500")
+
+
+def _acoustic_export_peq(table_container):
+    """Export PEQ filters to file."""
+    ui.notify("Exportação: use o CLI `aurora.py eq export`", type="info")
+
+
+def _acoustic_calc_room(chart_container, info_container, w_input, l_input, h_input, t60_input):
+    """Calculate room acoustics and display."""
+    try:
+        from acoustic.room import simulate_room
+    except ImportError:
+        ui.notify("Módulo de sala não disponível", type="negative")
+        return
+
+    w = w_input.value or 4.0
+    l = l_input.value or 5.0
+    h = h_input.value or 2.8
+    t60 = t60_input.value or 0.5
+
+    result = simulate_room(w, l, h, t60)
+
+    chart_data = {
+        "width": result.axial_modes_width,
+        "length": result.axial_modes_length,
+        "height": result.axial_modes_height,
+        "schroeder": result.schroeder_hz,
+    }
+    import json as _json
+    ui.run_javascript(f"drawRoomModes('room_chart', {_json.dumps(chart_data)})")
+
+    with info_container:
+        info_container.clear()
+        with info_container:
+            ui.label(f"Volume: {result.volume_m3:.1f} m³").classes("text-xs font-bold")
+            ui.label(f"Frequência de Schroeder: {result.schroeder_hz:.1f} Hz").classes("text-xs text-gray-600")
+            ui.separator().classes("q-my-xs")
+            ui.label("Modos axiais:").classes("text-xs font-bold")
+            ui.label(f"  Largura: {', '.join(str(m) for m in result.axial_modes_width)} Hz").classes("text-xs text-gray-600")
+            ui.label(f"  Comprimento: {', '.join(str(m) for m in result.axial_modes_length)} Hz").classes("text-xs text-gray-600")
+            ui.label(f"  Altura: {', '.join(str(m) for m in result.axial_modes_height)} Hz").classes("text-xs text-gray-600")
+            ui.separator().classes("q-my-xs")
+            ui.label("Posicionamento recomendado:").classes("text-xs font-bold")
+            ui.label(f"  Caixa: {result.recommended_speaker_dist_m:.2f} m da parede frontal").classes("text-xs text-gray-600")
+            ui.label(f"  Ouvinte: {result.recommended_listener_dist_m:.2f} m da parede traseira").classes("text-xs text-gray-600")
+
+
+# ── Sistema 2.1 helpers ────────────────────────────────────────────────────
+
+def _init_sys_drivers():
+    """Populate satellite and subwoofer driver selects."""
+    try:
+        from acoustic.driver_db import load_all_specs
+        specs = load_all_specs()
+        sat_opts = {s.key: f"{s.manufacturer} {s.model} ({s.diameter})" for s in specs.values() if s.driver_type in ("woofer", "subwoofer")}
+        sub_opts = {s.key: f"{s.manufacturer} {s.model} ({s.diameter})" for s in specs.values() if s.driver_type in ("subwoofer", "woofer")}
+        return sat_opts, sub_opts
+    except Exception:
+        return {}, {}
+
+
+def _acoustic_calc_system(chart_container, eq_table, sat_sel, sat_vol, sub_sel, sub_vol, xo_input, sub_offset, target_sel, num_bands_sel):
+    """Calculate combined system response and graphic EQ."""
+    try:
+        from acoustic.driver_db import load_all_specs, spec_to_driver_ts
+        from acoustic.calculations import sealed_box
+        from acoustic.system import compute_system_response, compute_graphic_eq, get_target_curve, GRAPHIC_EQ_TARGETS
+    except ImportError:
+        ui.notify("Módulo de sistema não disponível", type="negative")
+        return
+
+    if not sat_sel.value or not sub_sel.value:
+        ui.notify("Selecione drivers para satélite e subwoofer", type="warning")
+        return
+
+    specs = load_all_specs()
+    sat_spec = specs.get(sat_sel.value)
+    sub_spec = specs.get(sub_sel.value)
+    if not sat_spec or not sub_spec:
+        return
+
+    sat_driver = spec_to_driver_ts(sat_spec)
+    sub_driver = spec_to_driver_ts(sub_spec)
+
+    sat_result = sealed_box(sat_driver, sat_vol.value or 13.0)
+    sub_result = sealed_box(sub_driver, sub_vol.value or 29.0)
+
+    xo_freq = xo_input.value or 80
+    offset = sub_offset.value or 0.0
+    num_bands = int(num_bands_sel.value or 31)
+
+    sys_result = compute_system_response(
+        satellite=sat_result,
+        subwoofer=sub_result,
+        crossover_hz=xo_freq,
+        sub_sensitivity_offset=offset,
+    )
+
+    # Target curve
+    tgt_key_map = {
+        "Flat (Plana)": "flat",
+        "Harman": "harman",
+        "Home Theater": "home_theater",
+        "Brilhante": "bright",
+        "Quente": "warm",
+    }
+    tgt_key = tgt_key_map.get(target_sel.value, "flat")
+    tgt_curve = get_target_curve(tgt_key, num_bands)
+    tgt_label = GRAPHIC_EQ_TARGETS.get(tgt_key, "Flat")
+
+    # Graphic EQ
+    eq_result = compute_graphic_eq(sys_result, tgt_curve, tgt_label, num_bands)
+
+    # Build chart data
+    chart_data = {
+        "response": sys_result.curve,
+        "satellite": sys_result.sat_curve,
+        "subwoofer": sys_result.sub_curve,
+        "target": tgt_curve,
+        "markers": [{"freq": xo_freq, "label": f"XO={xo_freq:.0f}Hz", "color": "#a855f7"}],
+        "dbRange": [-50, 5],
+    }
+    import json as _json
+    ui.run_javascript(f"drawFreqChart('sys_chart', {_json.dumps(chart_data)})")
+
+    # EQ Table
+    with eq_table:
+        eq_table.clear()
+        with eq_table:
+            ui.label(f"{num_bands} faixas — Erro RMS: {eq_result.error_before_rms:.1f} dB → {eq_result.error_after_rms:.1f} dB").classes("text-xs font-bold text-green-700")
+            ui.separator().classes("q-my-xs")
+            # Header
+            with ui.row().classes("w-full gap-1 text-xs font-bold text-gray-500"):
+                ui.label("Faixa").classes("w-[60px]")
+                ui.label("Freq").classes("w-[60px]")
+                ui.label("Ganho (dB)").classes("w-[80px]")
+                ui.label("Ajuste").classes("flex-1")
+            # Bands
+            for band in eq_result.bands:
+                color = "text-green-600" if abs(band.gain_db) < 2 else ("text-orange-600" if abs(band.gain_db) < 4 else "text-red-600")
+                bar_len = int(abs(band.gain_db) * 4)
+                bar = "█" * bar_len if band.gain_db > 0 else "░" * bar_len
+                sign = "+" if band.gain_db > 0 else ""
+                with ui.row().classes("w-full gap-1 text-xs"):
+                    ui.label(band.label).classes("w-[60px] font-mono")
+                    ui.label(f"{band.frequency_hz:.0f}" if band.frequency_hz >= 1000 else f"{band.frequency_hz:.0f}").classes("w-[60px] text-gray-500")
+                    ui.label(f"{sign}{band.gain_db:.1f}").classes(f"w-[80px] font-mono {color}")
+                    ui.label(bar).classes(f"flex-1 {color}")
+
+
+def _acoustic_export_test_signal(sig_type_sel, dur_input, sr_input):
+    """Generate and export a test signal as WAV file."""
+    try:
+        from acoustic.measurements import (
+            generate_pink_noise, generate_sine_sweep, export_wav,
+        )
+    except ImportError:
+        ui.notify("Módulo de medições não disponível", type="negative")
+        return
+
+    import os
+    output_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "output")
+    os.makedirs(output_dir, exist_ok=True)
+
+    sr = sr_input.value or 44100
+    dur = dur_input.value or 10
+
+    sig_type = sig_type_sel.value or "Pink Noise"
+    if "Pink" in sig_type or "Rosa" in sig_type:
+        signal = generate_pink_noise(duration_s=dur, sample_rate=sr)
+        fname = "pink_noise_test.wav"
+    else:
+        signal = generate_sine_sweep(duration_s=dur, sample_rate=sr)
+        fname = "sine_sweep_test.wav"
+
+    filepath = os.path.join(output_dir, fname)
+    export_wav(signal, filepath)
+    ui.notify(f"Sinal exportado: {filepath}", type="positive")
+
+
+# ── Mutable state for measurement export ─────────────────────────────────────
+_last_measurement_result = {"result": None}
+
+
+def _acoustic_measure(input_dev_sel, output_dev_sel, sig_type_sel, duration_inp, sr_sel, averages_inp, gain_slider, chart_container, info_container, status_label, export_btn):
+    """Captura áudio via microfone e calcula resposta em frequência.
+
+    Executa a medição em thread separada para não bloquear o event loop
+    do NiceGUI (que causaria 'Connection lost' no navegador).
+    """
+    try:
+        from acoustic.measurements import measure_response, capture_to_measurement_points
+    except ImportError:
+        ui.notify("sounddevice não disponível. Instale com: pip install sounddevice", type="negative")
+        return
+
+    try:
+        in_dev = input_dev_sel.value
+        out_dev = output_dev_sel.value
+        # -1 = Default Input/Output (padrão do sistema)
+        in_dev_int = None if in_dev is None or int(in_dev) == -1 else int(in_dev)
+        out_dev_int = None if out_dev is None or int(out_dev) == -1 else int(out_dev)
+    except (ValueError, TypeError):
+        in_dev_int = None
+        out_dev_int = None
+
+    sig_type = sig_type_sel.value or "Sine Sweep"
+    dur = duration_inp.value or 10
+    sr = sr_sel.value or 44100
+    avgs = int(averages_inp.value or 3)
+    gain = float(gain_slider.value) if gain_slider.value is not None else 0.5
+
+    # --- Threading state ---
+    state = {"result": None, "error": None, "done": False, "status": "Iniciando medição..."}
+
+    def _progress(cur, total, msg):
+        state["status"] = msg
+
+    def _worker():
+        try:
+            result = measure_response(
+                signal_type=sig_type,
+                duration_s=dur,
+                sample_rate=sr,
+                input_device=in_dev_int,
+                output_device=out_dev_int,
+                num_averages=avgs,
+                progress_callback=_progress,
+                output_gain=gain,
+            )
+            state["result"] = result
+        except Exception as e:
+            state["error"] = e
+        finally:
+            state["done"] = True
+
+    # UI before threading
+    status_label.text = "Iniciando medição..."
+    export_btn.disable()
+
+    # Timer to poll status updates from the background thread
+    def _poll_status():
+        if not state["done"]:
+            try:
+                status_label.text = state["status"]
+            except Exception:
+                pass
+        else:
+            poll_timer.cancel()
+            _process_measurement_result(state, chart_container, info_container, status_label, export_btn)
+
+    poll_timer = ui.timer(0.3, _poll_status, active=True)
+
+    thread = threading.Thread(target=_worker, daemon=True)
+    thread.start()
+
+
+def _process_measurement_result(state, chart_container, info_container, status_label, export_btn):
+    """Processa o resultado da medição (roda no event loop do NiceGUI)."""
+    if state["error"]:
+        e = state["error"]
+        ui.notify(f"Erro na medição: {e}", type="negative")
+        status_label.text = f"Erro: {e}"
+        return
+
+    result = state["result"]
+    if not result or not result.frequency_hz:
+        ui.notify("Medição retornou dados vazios", type="warning")
+        status_label.text = "Sem dados"
+        return
+
+    # Store for export
+    _last_measurement_result["result"] = result
+    export_btn.enable()
+
+    # Diagnóstico: nível do sinal capturado
+    raw = result.raw_capture or []
+    if raw:
+        import numpy as _np
+        raw_arr = _np.array(raw, dtype=_np.float64)
+        peak = float(_np.max(_np.abs(raw_arr)))
+        rms = float(_np.sqrt(_np.mean(raw_arr ** 2)))
+        diagnostic = f"Pico: {peak:.4f} | RMS: {rms:.4f}"
+    else:
+        peak = 0.0
+        diagnostic = "Sem dados brutos"
+
+    # Plot chart
+    chart_data = {
+        "response": list(zip(result.frequency_hz, result.spl_db)),
+        "satellite": [],
+        "subwoofer": [],
+        "target": [],
+        "markers": [],
+        "dbRange": [min(result.spl_db) - 5, max(result.spl_db) + 5] if result.spl_db else [-50, 5],
+    }
+    import json as _json
+    ui.run_javascript(f"drawFreqChart('meas_chart', {_json.dumps(chart_data)})")
+
+    # Info + Diagnóstico
+    with info_container:
+        info_container.clear()
+        with info_container:
+            ui.label(f"{result.signal_type} — {result.duration_s}s — {result.sample_rate}Hz — {result.num_averages} médias").classes("text-xs font-bold")
+            ui.label(f"Entrada: {result.input_device}").classes("text-xs text-gray-500")
+            ui.label(f"Saída: {result.output_device}").classes("text-xs text-gray-500")
+            ui.label(f"Sinal capturado: {diagnostic}").classes("text-xs font-mono")
+            if peak >= 0.99:
+                ui.label("⚠ CLIPPING — sinal estourou! Reduza o volume de saída.").classes("text-xs text-red-600 font-bold")
+            elif peak < 0.001:
+                ui.label("⚠ Pico muito baixo — microfone não capturou áudio! Verifique o dispositivo de entrada.").classes("text-xs text-red-600 font-bold")
+            elif result.frequency_hz:
+                f_min = result.frequency_hz[0]
+                f_max = result.frequency_hz[-1]
+                spl_max = max(result.spl_db)
+                spl_min = min(result.spl_db)
+                ui.label(f"Faixa: {f_min:.0f}–{f_max:.0f} Hz | SPL: {spl_min:.1f}–{spl_max:.1f} dB").classes("text-xs text-gray-600")
+
+    status_label.text = f"Medição concluída! {diagnostic}"
+    ui.notify("Medição concluída!", type="positive")
+
+
+def _acoustic_export_measurement():
+    """Exporta a última medição como CSV."""
+    result = _last_measurement_result.get("result")
+    if not result:
+        ui.notify("Nenhuma medição para exportar", type="warning")
+        return
+
+    try:
+        from acoustic.measurements import export_capture_csv
+    except ImportError:
+        ui.notify("Módulo não disponível", type="negative")
+        return
+
+    import os
+    output_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "output")
+    os.makedirs(output_dir, exist_ok=True)
+
+    filepath = os.path.join(output_dir, "medicao_microfone.csv")
+    export_capture_csv(result, filepath)
+    ui.notify(f"Medição exportada: {filepath}", type="positive")
+
+
+def _acoustic_import_and_eq(csv_input, target_sel, eq_table, num_bands_sel):
+    """Import CSV measurement and calculate graphic EQ adjustments."""
+    try:
+        from acoustic.measurements import import_measurement_csv
+        from acoustic.system import compute_graphic_eq, SystemResponse, get_target_curve, GRAPHIC_EQ_TARGETS
+    except ImportError:
+        ui.notify("Módulo não disponível", type="negative")
+        return
+
+    csv_path = csv_input.value
+    if not csv_path:
+        ui.notify("Informe o caminho do CSV", type="warning")
+        return
+
+    try:
+        points = import_measurement_csv(csv_path)
+    except Exception as ex:
+        ui.notify(f"Erro ao importar CSV: {ex}", type="negative")
+        return
+
+    if not points:
+        ui.notify("Nenhum dado encontrado no CSV", type="warning")
+        return
+
+    num_bands = int(num_bands_sel.value or 31)
+
+    # Convert to curve
+    from acoustic.measurements import measurement_to_curve
+    curve = measurement_to_curve(points)
+
+    # Create a dummy SystemResponse with the measured curve
+    sys_resp = SystemResponse(curve=curve)
+
+    # Target
+    tgt_key_map = {
+        "Flat (Plana)": "flat",
+        "Harman": "harman",
+        "Home Theater": "home_theater",
+        "Brilhante": "bright",
+        "Quente": "warm",
+    }
+    tgt_key = tgt_key_map.get(target_sel.value, "flat")
+    tgt_curve = get_target_curve(tgt_key, num_bands)
+    tgt_label = GRAPHIC_EQ_TARGETS.get(tgt_key, "Flat")
+
+    eq_result = compute_graphic_eq(sys_resp, tgt_curve, tgt_label, num_bands)
+
+    # Update EQ table
+    with eq_table:
+        eq_table.clear()
+        with eq_table:
+            ui.label(f"Medição importada: {len(points)} pontos — {len(eq_result.bands)} faixas calculadas").classes("text-xs font-bold text-blue-700")
+            ui.label(f"Erro RMS: {eq_result.error_before_rms:.1f} dB → {eq_result.error_after_rms:.1f} dB").classes("text-xs font-bold text-green-700")
+            ui.separator().classes("q-my-xs")
+            with ui.row().classes("w-full gap-1 text-xs font-bold text-gray-500"):
+                ui.label("Faixa").classes("w-[60px]")
+                ui.label("Freq").classes("w-[60px]")
+                ui.label("Ganho (dB)").classes("w-[80px]")
+                ui.label("Ajuste").classes("flex-1")
+            for band in eq_result.bands:
+                color = "text-green-600" if abs(band.gain_db) < 2 else ("text-orange-600" if abs(band.gain_db) < 4 else "text-red-600")
+                bar_len = int(abs(band.gain_db) * 4)
+                bar = "█" * bar_len if band.gain_db > 0 else "░" * bar_len
+                sign = "+" if band.gain_db > 0 else ""
+                with ui.row().classes("w-full gap-1 text-xs"):
+                    ui.label(band.label).classes("w-[60px] font-mono")
+                    ui.label(f"{band.frequency_hz:.0f}").classes("w-[60px] text-gray-500")
+                    ui.label(f"{sign}{band.gain_db:.1f}").classes(f"w-[80px] font-mono {color}")
+                    ui.label(bar).classes(f"flex-1 {color}")
+
+
+def _acoustic_calc_crossover(chart_container, info_container, fc_input, order_input, topo_input, imp_input):
+    """Calculate crossover network and display."""
+    try:
+        from acoustic.crossover import design_crossover, Topology
+    except ImportError:
+        ui.notify("Módulo de crossover não disponível", type="negative")
+        return
+
+    fc = fc_input.value or 2500
+    order = order_input.value or 2
+    imp = imp_input.value or 8
+
+    topo_map = {"Butterworth": "butterworth", "Linkwitz-Riley": "linkwitz_riley", "Bessel": "bessel"}
+    topo = topo_map.get(topo_input.value, "butterworth")
+
+    try:
+        design = design_crossover(fc, imp, order, topo)
+    except Exception as ex:
+        ui.notify(f"Erro no cálculo: {ex}", type="negative")
+        return
+
+    # Generate Bode plot data
+    import math
+    f_start, f_end = max(100, fc / 10), min(20000, fc * 10)
+    pts_lp, pts_hp = [], []
+    n = 100
+    for i in range(n):
+        f = f_start * (f_end / f_start) ** (i / (n - 1))
+        # LP: Butterworth lowpass magnitude
+        ratio = f / fc
+        lp_db = -10 * math.log10(1 + ratio ** (2 * order)) if ratio > 0 else 0
+        # HP: Butterworth highpass magnitude
+        hp_db = -10 * math.log10(1 + (1 / ratio) ** (2 * order)) if ratio > 0 else -100
+        pts_lp.append([round(f, 1), round(lp_db, 1)])
+        pts_hp.append([round(f, 1), round(hp_db, 1)])
+
+    chart_data = {
+        "response": pts_lp,
+        "corrected": pts_hp,
+        "markers": [{"freq": fc, "label": f"Fc={fc:.0f}Hz", "color": "#a855f7"}],
+        "dbRange": [-40, 5],
+    }
+    import json as _json
+    ui.run_javascript(f"drawFreqChart('xo_chart', {_json.dumps(chart_data)})")
+
+    with info_container:
+        info_container.clear()
+        with info_container:
+            ui.label(f"Topologia: {topo_input.value} — {order}ª ordem ({6*order} dB/oitava)").classes("text-xs font-bold")
+            ui.label(f"Impedância: {imp} Ω").classes("text-xs text-gray-600")
+            ui.separator().classes("q-my-xs")
+            ui.label("Componentes calculados:").classes("text-xs font-bold")
+            if design.lp_inductor_mH > 0:
+                part = design.snap_lp_inductor
+                ui.label(f"  LP L1: {part.nominal:.2f} mH ({part.unit})").classes("text-xs text-gray-600")
+            if design.lp_capacitor_uF > 0:
+                part = design.snap_lp_cap
+                ui.label(f"  LP C1: {part.nominal:.2f} uF ({part.unit})").classes("text-xs text-gray-600")
+            if design.hp_capacitor_uF > 0:
+                part = design.snap_hp_cap
+                ui.label(f"  HP C2: {part.nominal:.2f} uF ({part.unit})").classes("text-xs text-gray-600")
+            if design.hp_inductor_mH > 0:
+                part = design.snap_hp_inductor
+                ui.label(f"  HP L2: {part.nominal:.2f} mH ({part.unit})").classes("text-xs text-gray-600")
+            if design.lpad_r1 > 0:
+                ui.label(f"  L-Pad R1: {design.lpad_r1:.1f} Ω  R2: {design.lpad_r2:.1f} Ω").classes("text-xs text-gray-600")
+            if design.baffle_freq_Hz > 0:
+                ui.label(f"  Baffle step: {design.baffle_freq_Hz:.0f} Hz").classes("text-xs text-gray-600")
+
 
 if __name__ in {"__main__", "__mp_main__"}:
     from multiprocessing import freeze_support

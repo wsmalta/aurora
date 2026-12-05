@@ -143,8 +143,8 @@ class SubwooferSpec(BaseModel):
 
     brace_window_radius: float = Field(default=15, description="Raio das janelas (mm)")
     brace_frame: float = Field(default=40, description="Espessura da moldura (mm)")
-    brace_quantity: int = Field(default=4, description="Total de travessas (2 por câmara)")
-    brace_type: str = Field(default="horizontal", description="Tipo de travessa: horizontal, vertical, window, none")
+    brace_quantity: int = Field(default=2, description="Total de travessas (1 por câmara)")
+    brace_type: str = Field(default="window", description="Tipo de travessa: horizontal, vertical, window, none")
     brace_anchor_from_top: bool = Field(
         default=True, description="Posições de travessa (brace_pos_y1/y2) medidas do topo da caixa"
     )

@@ -26,13 +26,11 @@ ID   Código   Peça                   Qtde   Dimensões (mm)            Obs
 (5)  SUB-P05  Lateral direita        1      420 x 304 x 18            Painel estrutural             
 (1)  SUB-P06  Topo                   1      584 x 304 x 18            Entre laterais                
 (9)  SUB-P07  Base                   1      584 x 304 x 18            Entre laterais                
-(2)  SUB-P08  Travessa estrutural 1  1      286 x 274 x 18            Travessa horizontal com janela
-(2)  SUB-P09  Travessa estrutural 2  1      286 x 274 x 18            Travessa horizontal com janela
-(2)  SUB-P10  Travessa estrutural 3  1      286 x 274 x 18            Travessa horizontal com janela
-(2)  SUB-P11  Travessa estrutural 4  1      286 x 274 x 18            Travessa horizontal com janela
-(6)  SUB-P12  Divisória A            1      384 x 286 x 18            Metade da divisória dupla     
-(6)  SUB-P13  Divisória B            1      384 x 286 x 18            Metade da divisória dupla     
+(2)  SUB-P08  Travessa estrutural 1  1      274 x 384 x 18            Window brace — com furo central
+(2)  SUB-P09  Travessa estrutural 2  1      274 x 384 x 18            Window brace — com furo central
+(6)  SUB-P10  Divisória A            1      384 x 286 x 18            Metade da divisória dupla     
+(6)  SUB-P11  Divisória B            1      384 x 286 x 18            Metade da divisória dupla     
 -------------------------------------------------------------------------------------
-Area total de MDF: 1.89 m²
-Massa estimada do MDF: 25.8 kg
-Massa total estimada: 35.3 kg
+Area total de MDF: 1.79 m²
+Massa estimada do MDF: 24.4 kg
+Massa total estimada: 33.9 kg

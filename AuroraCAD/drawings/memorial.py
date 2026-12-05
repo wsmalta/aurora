@@ -298,10 +298,10 @@ def generate_mem002(sat_spec=None) -> OrthoView:
         ],
         ["Pe de borracha", "30 mm diam.", "3M / diversos", "Base do subwoofer (4 pcs)"],
         [
-            "Espuma acustica piramidal",
-            "30x30 cm",
+            "Manta acustica poliester",
+            "40 mm esp.",
             "Sonex / Termicol",
-            "Paredes internas",
+            "Paredes internas (forramento)",
         ],
     ]:
         y = _table_row(view, row, 14, y, [130, 105, 100, 45])

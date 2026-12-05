@@ -501,7 +501,7 @@ def show_info():
     from acoustic.calculator import sealed_box, system_summary, DRIVERS, net_driver_volume_liters
     from acoustic.response import export_svg
     from config.profile import build_satellite_spec, build_subwoofer_spec, build_center_spec
-    from models.lining import lining_cut_plan
+    from models.lining import lining_cut_plan, calculate_fiberglass_grams, fiberglass_note
 
     def _print_manta(label: str, cab_type: str, int_w: float, int_h: float, int_d: float, chamber_w: float = 0):
         plan = lining_cut_plan(
@@ -517,7 +517,21 @@ def show_info():
         for face, dim in plan.rows():
             print(f"    {face:<20s} {dim}")
         per_chamber_note = " (× câmaras)" if plan.per_chamber else ""
-        print(f"    {'TOTAL':<20s} {plan.total_pieces} recortes → {plan.total_area_m2:.2f} m²{per_chamber_note}")
+        print(f"    {'TOTAL':<20s} {plan.total_pieces} recortes -> {plan.total_area_m2:.2f} m²{per_chamber_note}")
+
+    def _print_fibra(label: str, volume_liters: float, num_chambers: int = 1):
+        """Imprime bloco [FIBRA — preenchimento] com quantidade por caixa/câmara."""
+        per_chamber_g = calculate_fiberglass_grams(volume_liters)
+        total_g = per_chamber_g * num_chambers
+        print(f"  [FIBRA — preenchimento — {label}]")
+        if num_chambers > 1:
+            print(f"    Volume por camara:     {volume_liters:.1f} L")
+            print(f"    Qtd por camara:        ~ {per_chamber_g} g")
+            print(f"    Qtd total ({num_chambers} camaras):   ~ {total_g} g ({total_g / 1000:.2f} kg)")
+        else:
+            print(f"    Volume util:           {volume_liters:.1f} L")
+            print(f"    Qtd recomendada:       ~ {total_g} g ({total_g / 1000:.2f} kg)")
+        print(f"    ({fiberglass_note(per_chamber=(num_chambers > 1))})")
 
     p = get_profile()
     sat = SatelliteCabinet(spec=build_satellite_spec(p), name=p.satellite_name, code=p.satellite_code)
@@ -542,6 +556,7 @@ def show_info():
     print(system_summary(DRIVERS[p.satellite_driver], net_driver_volume_liters(sat.spec)))
     _print_manta("Satélite", "satellite",
                  sat.spec.internal_width, sat.spec.internal_height, sat.spec.internal_depth)
+    _print_fibra("Satélite", sat.internal_volume_liters, num_chambers=1)
     print()
     print("  [SUBWOOFER]")
     print(f"  Dimensões externas: {sub.spec.width} x {sub.spec.height} x {sub.spec.depth} mm")
@@ -559,6 +574,7 @@ def show_info():
     _print_manta("Subwoofer (por câmara)", "subwoofer",
                  sub.spec.internal_width, sub.spec.internal_height, sub.spec.internal_depth,
                  chamber_w=sub.spec.chamber_width)
+    _print_fibra("Subwoofer", sub.chamber_volume_liters, num_chambers=2)
     print()
     print()
     print("  [CANAL CENTRAL]")
@@ -569,6 +585,7 @@ def show_info():
     print(f"  Área MDF:           {cen.total_mdf_area_m2:.2f} m²")
     _print_manta("Canal Central", "center",
                  cen.spec.internal_width, cen.spec.internal_height, cen.spec.internal_depth)
+    _print_fibra("Canal Central", cen.internal_volume_liters, num_chambers=1)
     print()
     print("  [AMPLIFICAÇÃO] Externa")
     print("  [TIPO] Selado")
@@ -802,8 +819,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "comando",
         nargs="?",
-        choices=["all", "sat", "sub", "cen", "atm", "gen", "mem", "sistema", "topo", "info", "step", "stl", "check3d", "validate", "dossier", "relatorio", "optimize", "config", "profile"],
-        help="all=tudo, sat=satélites, sub=subwoofer, cen=canal central, atm=atmos A-100, gen=GEN, mem=MEM, sistema=combinado, topo=por topologia, info=resumo, step=STEP, stl=STL, check3d=validar STEP no FreeCAD, validate=validar specs, dossier=dossiê consolidado multi-formato, relatorio=relatório consolidado PDF (botão GUI), optimize=Goal-Driven Design Loop, config=perfis (legado), profile=gerenciar perfis",
+        choices=["all", "sat", "sub", "cen", "atm", "gen", "mem", "sistema", "topo", "info", "step", "stl", "check3d", "validate", "dossier", "relatorio", "optimize", "eq", "config", "profile"],
+        help="all=tudo, sat=satélites, sub=subwoofer, cen=canal central, atm=atmos A-100, gen=GEN, mem=MEM, sistema=combinado, topo=por topologia, info=resumo, step=STEP, stl=STL, check3d=validar STEP no FreeCAD, validate=validar specs, dossier=dossiê consolidado multi-formato, relatorio=relatório consolidado PDF (botão GUI), optimize=Goal-Driven Design Loop, eq=equalização PEQ, config=perfis (legado), profile=gerenciar perfis",
     )
     parser.add_argument(
         "--profile", "-p",
@@ -1029,6 +1046,244 @@ def _run_check3d():
         return 0
 
 
+def _cmd_equalize(args, extra):
+    """Comando 'eq' — equalização PEQ para o sistema Aurora."""
+    from acoustic.eq import (
+        import_rew_text, import_csv, import_rew_filters,
+        generate_peq_filters, apply_filters, compute_correction_error,
+        export_rew_text, export_minidsp_csv, export_peq_text, export_eq_csv,
+        format_filter_summary, format_correction_report,
+        FrequencyResponse, TARGET_CURVES,
+    )
+    from acoustic.calculator import sealed_box, frequency_response as theory_response, DRIVERS
+
+    if not extra:
+        print("  Uso: aurora.py eq <subcomando> [args...]")
+        print("  Subcomandos:")
+        print("    auto                   — Gera filtros PEQ automaticamente (resposta teórica vs curva alvo)")
+        print("    import <arquivo.txt>   — Importa dados medidos (REWR CSV) e gera filtros")
+        print("    filters <arquivo.txt>  — Importa filtros REW existentes e mostra resumo")
+        print("    curves                 — Lista curvas alvo disponíveis")
+        print("    export <arquivo>       — Exporta filtros gerados (REW/minidsp/text)")
+        print("    report                 — Relatório de correção (antes/depois)")
+        print()
+        print("  Exemplos:")
+        print("    aurora.py eq auto --target harman --max-filters 8")
+        print("    aurora.py eq import medicao.csv --target flat")
+        print("    aurora.py eq filters filtro_rew.txt")
+        print("    aurora.py eq export saida.txt --format rew")
+        return
+
+    sub = extra[0].lower()
+    rest = extra[1:]
+
+    # Parse arguments genéricos
+    target_name = "flat"
+    max_filters = 10
+    output_dir = OUTPUT / "eq"
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    for i, arg in enumerate(rest):
+        if arg in ("--target", "-t") and i + 1 < len(rest):
+            target_name = rest[i + 1]
+        elif arg in ("--max-filters", "-n") and i + 1 < len(rest):
+            try:
+                max_filters = int(rest[i + 1])
+            except ValueError:
+                pass
+
+    target = TARGET_CURVES.get(target_name)
+    if target is None and sub != "curves" and sub != "filters":
+        print(f"  Curva alvo '{target_name}' não encontrada. Opções: {', '.join(TARGET_CURVES.keys())}")
+        return
+
+    profile = get_profile()
+
+    if sub == "curves":
+        print("  Curvas alvo disponíveis:")
+        for key, curve in TARGET_CURVES.items():
+            print(f"    {key:15s} — {curve.name}")
+            print(f"    {'':15s}   {curve.description}")
+        return
+
+    elif sub == "filters":
+        if not rest:
+            print("  Uso: aurora.py eq filters <arquivo_rew.txt>")
+            return
+        filepath = rest[0]
+        if not os.path.exists(filepath):
+            print(f"  Arquivo não encontrado: {filepath}")
+            return
+        filters = import_rew_filters(filepath)
+        if not filters:
+            print(f"  Nenhum filtro PEQ encontrado em {filepath}")
+            return
+        print(f"\n  Filtros importados de: {filepath}")
+        print(format_filter_summary(filters))
+        return
+
+    elif sub == "import":
+        if not rest:
+            print("  Uso: aurora.py eq import <arquivo.csv> [--target harman]")
+            return
+        filepath = rest[0]
+        if not os.path.exists(filepath):
+            print(f"  Arquivo não encontrado: {filepath}")
+            return
+
+        # Tenta importar como CSV ou REW
+        if filepath.endswith(".txt"):
+            measured = import_rew_text(filepath)
+        else:
+            measured = import_csv(filepath)
+
+        if not measured.data:
+            print(f"  Não foi possível importar dados de {filepath}")
+            print("  Formatos aceitos: CSV (freq,dB) ou REW (colunas de medição)")
+            return
+
+        print(f"  Dados importados: {len(measured.data)} pontos ({measured.freq_min:.0f}–{measured.freq_max:.0f} Hz)")
+        print(f"  Faixa: {measured.db_range[0]:.1f}–{measured.db_range[1]:.1f} dB")
+        print()
+
+        filters = generate_peq_filters(measured, target, max_filters=max_filters)
+        print(format_filter_summary(filters))
+        print()
+        print(format_correction_report(measured, target, filters))
+
+        # Exporta
+        rew_path = output_dir / "equalizacao_rew.txt"
+        csv_path = output_dir / "equalizacao_resposta.csv"
+        export_rew_text(filters, str(rew_path), notes=f"Gerado por AuroraCAD — Perfil: {profile.name if profile else 'default'}")
+        export_eq_csv(measured, target, filters, str(csv_path))
+        print(f"\n  Arquivos exportados:")
+        print(f"    REW:   {rew_path}")
+        print(f"    CSV:   {csv_path}")
+        return
+
+    elif sub == "auto":
+        # Gera resposta teórica do driver do satélite
+        print(f"  Gerando equalização automática...")
+        print(f"  Perfil: {profile.name if profile else 'default'}")
+        print(f"  Curva alvo: {target.name}")
+        print()
+
+        from config.profile import build_satellite_spec, build_subwoofer_spec
+
+        # Para cada driver do perfil, gera resposta teórica e equaliza
+        drivers_to_eq = []
+
+        # Satélite
+        sat_driver_key = profile.satellite_driver if profile else "BOMBER6-100-4"
+        if sat_driver_key in DRIVERS:
+            try:
+                sat_spec = build_satellite_spec(profile)
+                sat_vol = sat_spec.net_internal_volume_liters
+            except Exception:
+                sat_vol = 12.5
+            drivers_to_eq.append(("Satélite", sat_driver_key, sat_vol))
+
+        # Subwoofer
+        sub_driver_key = profile.subwoofer_driver if profile else "BOMBER10-4"
+        if sub_driver_key in DRIVERS:
+            try:
+                sub_spec = build_subwoofer_spec(profile)
+                sub_vol = sub_spec.net_chamber_volume_liters
+            except Exception:
+                sub_vol = 29.29
+            drivers_to_eq.append(("Subwoofer", sub_driver_key, sub_vol))
+
+        if not drivers_to_eq:
+            # Fallback: usa BOMBER6-100-4
+            drivers_to_eq.append(("Satélite", "BOMBER6-100-4", 12.5))
+
+        for cab_label, driver_key, volume in drivers_to_eq:
+            driver = DRIVERS[driver_key]
+            print(f"  -- {cab_label} ({driver.name}) - {volume:.1f} L --")
+
+            # Gera resposta teórica
+            box = sealed_box(driver, volume)
+            curve_data = theory_response(box, f_start=20, f_end=20000, points=200)
+            measured_resp = FrequencyResponse(label=f"{cab_label} teórica", data=curve_data)
+
+            filters = generate_peq_filters(measured_resp, target, max_filters=max_filters)
+            print(format_filter_summary(filters))
+            print()
+            print(format_correction_report(measured_resp, target, filters))
+
+            # Exporta
+            safe_label = cab_label.lower().replace(" ", "_")
+            rew_path = output_dir / f"eq_{safe_label}_rew.txt"
+            csv_path = output_dir / f"eq_{safe_label}_resposta.csv"
+            export_rew_text(filters, str(rew_path),
+                            notes=f"AuroraCAD auto — {driver.name} em {volume:.1f}L — {target.name}")
+            export_eq_csv(measured_resp, target, filters, str(csv_path))
+            print(f"  Arquivos: {rew_path}")
+            print()
+
+        print(f"  Equalização concluída. Arquivos em: {output_dir}")
+        return
+
+    elif sub == "export":
+        if not rest:
+            print("  Uso: aurora.py eq export <arquivo> [--format rew|minidsp|txt]")
+            return
+        filepath = rest[0]
+        fmt = "rew"
+        for i, arg in enumerate(rest):
+            if arg in ("--format", "-f") and i + 1 < len(rest):
+                fmt = rest[i + 1].lower()
+
+        from config.profile import build_satellite_spec
+        # Gera automaticamente se não há filtros ainda
+        driver = DRIVERS.get(profile.satellite_driver if profile else "BOMBER6-100-4")
+        try:
+            sat_spec = build_satellite_spec(profile)
+            volume = sat_spec.net_internal_volume_liters
+        except Exception:
+            volume = 12.5
+        if driver:
+            box = sealed_box(driver, volume)
+            curve_data = theory_response(box, f_start=20, f_end=20000, points=200)
+            measured_resp = FrequencyResponse(label="auto", data=curve_data)
+            filters = generate_peq_filters(measured_resp, target, max_filters=max_filters)
+
+            if fmt == "rew":
+                if not filepath.endswith(".txt"):
+                    filepath += ".txt"
+                export_rew_text(filters, filepath)
+            elif fmt == "minidsp":
+                if not filepath.endswith(".csv"):
+                    filepath += ".csv"
+                export_minidsp_csv(filters, filepath)
+            else:
+                if not filepath.endswith(".txt"):
+                    filepath += ".txt"
+                export_peq_text(filters, filepath)
+
+            print(f"  Filtros exportados: {filepath}")
+        return
+
+    elif sub == "report":
+        from config.profile import build_satellite_spec
+        driver = DRIVERS.get(profile.satellite_driver if profile else "BOMBER6-100-4")
+        try:
+            sat_spec = build_satellite_spec(profile)
+            volume = sat_spec.net_internal_volume_liters
+        except Exception:
+            volume = 12.5
+        if driver:
+            box = sealed_box(driver, volume)
+            curve_data = theory_response(box, f_start=20, f_end=20000, points=200)
+            measured_resp = FrequencyResponse(label="teórica", data=curve_data)
+            filters = generate_peq_filters(measured_resp, target, max_filters=max_filters)
+            print(format_correction_report(measured_resp, target, filters))
+        return
+
+    print(f"  Subcomando desconhecido: {sub}")
+    print("  Use: aurora.py eq (sem args) para ver a ajuda")
+
+
 def main():
     parser = build_parser()
     args, extra = parser.parse_known_args()
@@ -1134,6 +1389,8 @@ def main():
         _backup_output(profile_name)
     elif cmd == "optimize":
         _cmd_optimize(args, extra)
+    elif cmd == "eq":
+        _cmd_equalize(args, extra)
 
 
 if __name__ == "__main__":

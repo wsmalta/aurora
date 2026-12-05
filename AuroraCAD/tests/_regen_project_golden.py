@@ -14,6 +14,7 @@ from pathlib import Path
 
 from config.profile import default_profile, build_satellite_spec, build_subwoofer_spec
 from exporters.bom import format_bom_text
+from cut_plan.optimizer import optimize, plan_to_layout
 from exporters.dxf import generate_satellite_dxf, generate_subwoofer_dxf
 from drawings.orthographic import generate_satellite_orthographic, generate_subwoofer_orthographic
 from drawings.sections import generate_satellite_sections, generate_subwoofer_sections
@@ -56,6 +57,20 @@ def regen():
     bom = format_bom_text(sat) + "\n\n" + format_bom_text(sub)
     (GOLDEN_DIR / "bom.txt").write_text(bom, encoding="utf-8")
     print(f"[ok] bom.txt ({len(bom)} chars)")
+
+    # cutplan.json
+    plan = optimize([sat, sat, sub])
+    cutplan = {
+        "total_parts": plan.total_parts,
+        "sheet_count": plan.sheet_count,
+        "utilization": round(float(plan.utilization), 6),
+        "waste_m2": round(float(plan.waste_m2), 4),
+        "sheets": plan_to_layout(plan),
+    }
+    (GOLDEN_DIR / "cutplan.json").write_text(
+        json.dumps(cutplan, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    print(f"[ok] cutplan.json ({plan.total_parts} parts, {plan.sheet_count} sheets)")
 
     # drawings.json
     drawings = {

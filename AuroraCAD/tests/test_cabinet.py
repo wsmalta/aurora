@@ -57,7 +57,7 @@ class TestSubwooferCabinet:
         return SubwooferCabinet()
 
     def test_panel_count(self, cab):
-        assert len(cab.panels) == 13
+        assert len(cab.panels) == 11
 
     def test_chamber_volume(self, cab):
         assert cab.chamber_volume_liters == pytest.approx(30.09, abs=0.1)

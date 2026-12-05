@@ -33,16 +33,16 @@
     "sections": {
       "path": 2,
       "circle": 8,
-      "rect": 46,
-      "line": 126,
-      "text": 52
+      "rect": 44,
+      "line": 138,
+      "text": 55
     },
     "exploded": {
       "path": 2,
       "circle": 13,
-      "rect": 11,
+      "rect": 9,
       "line": 5,
-      "text": 34
+      "text": 32
     }
   }
 }

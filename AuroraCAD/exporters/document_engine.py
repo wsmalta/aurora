@@ -41,7 +41,7 @@ from models.atmos import AtmosCabinet
 from structural.advisor import analyze_cabinet_structure
 from acoustic.crossover import design_crossover
 from exporters.glossary import GLOSSARY_SECTIONS
-from models.lining import lining_cut_plan, format_lining_table, lining_note
+from models.lining import lining_cut_plan, format_lining_table, lining_note, calculate_fiberglass_grams, fiberglass_note
 
 
 def _tweeter_driver_label(profile: ProjectProfile) -> str:
@@ -854,7 +854,8 @@ def build_mem002(profile: ProjectProfile, sat_spec) -> Document:
             ["MDF Ultra Premium", f"{sat_spec.panel:.0f} mm, 760 kg/m³", "Duratex / Berneck", "Classe E1, alta densidade e resistência à umidade."],
             ["MDF Frente Dupla", f"2 × {sat_spec.panel:.0f} mm coladas = {sat_spec.front:.0f} mm", "Duratex / Berneck", "Garante baffle extremamente rígido, ideal para usinagem."],
             ["Cola PVA D3", "Impermeável, classe D3", "Tecbond / Cascola", "Aplicação contínua em todas as juntas para selagem hermética."],
-            ["Manta Acústica", "Poliéster 40 mm", "Sonex / Termicol", "Isolamento interno das paredes para reduzir ondas estacionárias."],
+            ["Manta Acústica", "Poliéster 40 mm", "Sonex / Termicol", "Forro interno das paredes (fundo, laterais, topo/base). Não aplicar na frontal."],
+            ["Fibra Siliconada", "Poliéster siliconada, ~25 g/L", "Sonex / Termicol", "Preenchimento solto interno para amortecimento de ondas estacionárias."],
             ["Primer PU", "Fundo poliuretano", "Sayerlack / Renner", "Para preparação da superfície de MDF antes da pintura."],
             ["Tinta PU", "Preto Acetinado / Fosco", "Sayerlack / Renner", "Pintura de alto acabamento por pulverização com cura de 48h."],
         ],
@@ -881,7 +882,6 @@ def build_mem002(profile: ProjectProfile, sat_spec) -> Document:
         ["Parafusos Woofer/Sub", "Parafuso M6 sextavado (bucha americana)", "Ciser / Tigre", "Fixação dos alto-falantes de graves com bucha americana M6."],
         ["Pinos Guia", "6 mm × 30 mm", "Tigre / Ciser", "Para alinhamento das chapas da frente dupla colada."],
         ["Pés de Borracha", "Diâmetro de 30 mm", "3M / Diversos", "Para amortecimento da base do subwoofer (4 unidades)."],
-        ["Espuma Piramidal", "Espessura de 30 mm", "Sonex / Termicol", "Aplicação parcial interna para otimizar amortecimento."],
     ]
     if getattr(sat_spec, "tweeter_screw_count", 0) > 0:
         ferragens_rows.insert(0, ["Parafusos Tweeter", "Parafuso M4 sextavado", "Ciser / Tigre", "Fixação do tweeter utilizando porca-garra."])
@@ -1136,6 +1136,30 @@ def build_gen003(profile: ProjectProfile, sat_spec, sub_spec) -> Document:
             ["Buchas M6", "Rosca métrica M6 para madeira", "32", "Embutidos no fundo dos baffles de woofers e subwoofers"],
         ]
     )
+
+    # ── Seção 3: Manta e Fibra Siliconada ──
+    doc.heading("3. Manta Acústica e Fibra Siliconada (Sistema Completo)", level=2)
+    sat_vol = float(sat_cab.internal_volume_liters)
+    sub_vol_chamber = float(sub_cab.chamber_volume_liters)
+    sat_fiber_g = calculate_fiberglass_grams(sat_vol)
+    sub_fiber_per_chamber_g = calculate_fiberglass_grams(sub_vol_chamber)
+    sub_fiber_total_g = sub_fiber_per_chamber_g * 2
+    total_fiber_g = sat_fiber_g * 2 + sub_fiber_total_g
+    doc.table(
+        ["Material", "Módulo", "Quantidade", "Detalhes"],
+        [
+            ["Manta de Poliéster 40 mm", "Satélite (2×)", "Recortes por caixa (ver SAT-007)", "Forra interna (fundo, laterais, topo/base). Não aplicar na frontal."],
+            ["Manta de Poliéster 40 mm", "Subwoofer (1×)", "Recortes por câmara (ver SUB-007)", "Forra interna por câmara. Não aplicar na frontal."],
+            ["Fibra Siliconada", "Satélite (2×)", f"≈ {sat_fiber_g} g por caixa ({sat_fiber_g * 2} g total)", f"Volume útil: {sat_vol:.1f} L cada"],
+            ["Fibra Siliconada", "Subwoofer (1×)", f"≈ {sub_fiber_per_chamber_g} g por câmara ({sub_fiber_total_g} g total)", f"Volume por câmara: {sub_vol_chamber:.1f} L"],
+            ["Fibra Siliconada", "TOTAL SISTEMA", f"≈ {total_fiber_g} g ({total_fiber_g / 1000:.2f} kg)", "Regra: ~25 g/L de volume útil"],
+        ]
+    )
+    doc.paragraph(
+        "Nota: A manta é aplicada como forro nas paredes internas (exceto frontal). "
+        "A fibra siliconada é preenchimento solto distribuído no volume restante. "
+        "Ambos são complementares — manta + fibra otimizam a resposta acústica."
+    )
     
     return doc
 
@@ -1278,7 +1302,43 @@ def build_bom_document(prefix: str, cab) -> Document:
     else:
         doc.paragraph("Recortes não disponíveis — spec não encontrada para este gabinete.")
 
-    doc.heading("3. Métricas de Matéria-Prima de Corte", level=2)
+    # ── Seção 3: Fibra Siliconada (preenchimento solto) ──
+    doc.heading("3. Fibra Siliconada (Preenchimento Solto)", level=2)
+    doc.paragraph(
+        "Preenchimento interno com fibra de poliéster siliconada para amortecimento "
+        "de ondas estacionárias. Quantidade calculada pela regra de ~25 g/L de volume útil."
+    )
+    if spec is not None:
+        vol = float(getattr(cab, "internal_volume_liters", 0) or 0)
+        if cab_type == "subwoofer":
+            per_chamber_g = calculate_fiberglass_grams(vol)
+            total_g = per_chamber_g * 2
+            doc.table(
+                ["Parâmetro", "Valor"],
+                [
+                    ["Volume por câmara", f"{vol:.1f} L"],
+                    ["Qtd por câmara", f"≈ {per_chamber_g} g"],
+                    ["Qtd total (2 câmaras)", f"≈ {total_g} g ({total_g / 1000:.2f} kg)"],
+                ],
+                col_aligns=["left", "left"],
+                col_widths=[0.45, 0.55]
+            )
+        else:
+            fiber_g = calculate_fiberglass_grams(vol)
+            doc.table(
+                ["Parâmetro", "Valor"],
+                [
+                    ["Volume útil", f"{vol:.1f} L"],
+                    ["Qtd recomendada", f"≈ {fiber_g} g ({fiber_g / 1000:.2f} kg)"],
+                ],
+                col_aligns=["left", "left"],
+                col_widths=[0.45, 0.55]
+            )
+        doc.paragraph(fiberglass_note(per_chamber=(cab_type == "subwoofer")))
+    else:
+        doc.paragraph("Quantidade não disponível — spec não encontrada para este gabinete.")
+
+    doc.heading("4. Métricas de Matéria-Prima de Corte", level=2)
     doc.table(
         ["Indicador de Matéria-Prima", "Cálculo do Otimizador"],
         [

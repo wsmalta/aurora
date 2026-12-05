@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from drawings.orthographic import DrawingElement
+from drawings.engine import BaseView
 from exporters.output_config import _SVG_FONTS as FONTS
 
 _CIRCLE_FILL = "#f5e6a3"
@@ -7,28 +8,8 @@ _MDF = 18
 
 
 @dataclass
-class ExplodedView:
-    name: str
-    width: float
-    height: float
-    elements: list[DrawingElement] = field(default_factory=list)
-
-    def rect(self, x, y, w, h, **kw):
-        self.elements.append(
-            DrawingElement("rect", {"x": x, "y": y, "width": w, "height": h, **kw})
-        )
-
-    def text(self, x, y, text, **kw):
-        if "data_text_id" not in kw:
-            safe_id = "".join(c if c.isalnum() else "_" for c in str(text)).lower()[:30]
-            kw["data_text_id"] = f"txt_{safe_id}"
-        self.elements.append(DrawingElement("text", {"x": x, "y": y, "text": text, **kw}))
-
-    def line(self, x1, y1, x2, y2, **kw):
-        self.elements.append(DrawingElement("line", {"x1": x1, "y1": y1, "x2": x2, "y2": y2, **kw}))
-
-    def circle(self, cx, cy, r, **kw):
-        self.elements.append(DrawingElement("circle", {"cx": cx, "cy": cy, "r": r, **kw}))
+class ExplodedView(BaseView):
+    """Exploded view — extends BaseView with balloon and assembly_arrow."""
 
     def balloon(self, part_cx, part_cy, bx, by, num, leader=True):
         if leader:
@@ -40,7 +21,6 @@ class ExplodedView:
         self.text(cx, cy + 2.5, str(num), font_size=FONTS.balloon, text_anchor="middle", font_weight="bold", fill="#000")
 
     def assembly_arrow(self, x, y, label: str, direction: str = "down"):
-        """Seta direcional de montagem (como nos manuais JBL/Klipsch)."""
         color = "#34495e"
         if direction == "down":
             self.line(x, y, x, y + 10, stroke=color, stroke_width=0.6)

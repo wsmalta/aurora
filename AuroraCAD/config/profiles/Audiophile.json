@@ -76,7 +76,7 @@
     "brace_window_w": 150,
     "brace_window_h": 35,
     "brace_window_radius": 17.5,
-    "brace_quantity": 4
+    "brace_quantity": 2
   },
   "center": {
     "layout": "side_by_side",

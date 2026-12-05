@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from drawings.orthographic import DrawingElement
+from drawings.engine import BaseView
 from exporters.output_config import _SVG_FONTS as FONTS
 from acoustic.calculator import DRIVERS
 
@@ -8,11 +9,8 @@ _MANTA_T = 7  # espessura visual da manta (40 mm nominal) em todos os cortes
 
 
 @dataclass
-class SectionView:
-    name: str
-    width: float
-    height: float
-    elements: list[DrawingElement] = field(default_factory=list)
+class SectionView(BaseView):
+    """Section view — extends BaseView with translate, hatch, mdf_section, manta_strip and part_id."""
 
     def translate(self, dx=0, dy=0):
         for el in self.elements:
@@ -33,43 +31,8 @@ class SectionView:
             if "y2" in el.props:
                 el.props["y2"] += dy
 
-    def rect(self, x, y, w, h, **kw):
-        self.elements.append(
-            DrawingElement("rect", {"x": x, "y": y, "width": w, "height": h, **kw})
-        )
-
-    def circle(self, cx, cy, r, **kw):
-        self.elements.append(DrawingElement("circle", {"cx": cx, "cy": cy, "r": r, **kw}))
-
-    def line(self, x1, y1, x2, y2, **kw):
-        self.elements.append(DrawingElement("line", {"x1": x1, "y1": y1, "x2": x2, "y2": y2, **kw}))
-
-    def text(self, x, y, text, **kw):
-        if "data_text_id" not in kw:
-            safe_id = "".join(c if c.isalnum() else "_" for c in str(text)).lower()[:30]
-            kw["data_text_id"] = f"txt_{safe_id}"
-        self.elements.append(DrawingElement("text", {"x": x, "y": y, "text": text, **kw}))
-
-    def hatch(self, x, y, w, h, **kw):
-        self.elements.append(
-            DrawingElement("hatch", {"x": x, "y": y, "width": w, "height": h, **kw})
-        )
-
     def mdf_section(self, x, y, w, h):
-        self.elements.append(
-            DrawingElement(
-                "rect",
-                {
-                    "x": x,
-                    "y": y,
-                    "width": w,
-                    "height": h,
-                    "fill": "url(#mdf-hatch)",
-                    "stroke": "#000",
-                    "stroke_width": 0.5,
-                },
-            )
-        )
+        self.rect(x, y, w, h, fill="url(#mdf-hatch)", stroke="#000", stroke_width=0.5)
 
     def dim_h(self, x1, x2, y, label, offset=12, dim_engine=None):
         min_offset = max(offset, 8 + 8)
@@ -103,22 +66,6 @@ class SectionView:
 
     def manta_strip(self, x, y, w, h):
         self.rect(x, y, w, h, fill="#f4d03f", stroke="#d4ac0d", stroke_width=0.6)
-
-    def leader(self, x, y, text, direction="right"):
-        if direction == "right":
-            self.line(x, y, x + 10, y, stroke="#000", stroke_width=0.3)
-            self.text(x + 12, y + 3, text, font_size=FONTS.leader, fill="#333", font_family="Courier New")
-        else:
-            self.line(x, y, x - 10, y, stroke="#000", stroke_width=0.3)
-            self.text(
-                x - 12,
-                y + 3,
-                text,
-                font_size=FONTS.leader,
-                fill="#333",
-                text_anchor="end",
-                font_family="Courier New",
-            )
 
     def part_id(self, cx, cy, code: str, label: str, direction: str = "right"):
         """Identifica um painel no corte com o ID da BOM (ex: P04 → Frente)."""

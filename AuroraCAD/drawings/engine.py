@@ -4,6 +4,9 @@ Provides a DrawingContext that wraps ezdxf with:
   - NBR-compliant layers (from layers.py)
   - A3 title block (from title_block.py)
   - High-level helpers for common CAD entities
+
+Also provides a BaseView class shared by OrthoView, SectionView and ExplodedView,
+eliminating duplicated drawing primitives.
 """
 
 from __future__ import annotations
@@ -12,9 +15,112 @@ from dataclasses import dataclass, field
 from typing import Self, TYPE_CHECKING
 from drawings.layers import LAYERS
 from drawings.title_block import TitleBlockData, draw_title_block
+from exporters.output_config import _SVG_FONTS as FONTS
 
 if TYPE_CHECKING:
-    from drawings.orthographic import OrthoView, DrawingElement
+    from drawings.orthographic import DrawingElement
+
+
+@dataclass
+class BaseView:
+    """Shared drawing primitives for all view types (ortho, sections, exploded).
+
+    Subclasses add domain-specific methods (balloon, part_id, mdf_section, etc.)
+    while the core rect/circle/line/text/dim_h/dim_v/leader/note are reusable.
+    """
+
+    name: str
+    width: float
+    height: float
+    elements: list[DrawingElement] = field(default_factory=list)
+
+    def rect(self, x, y, w, h, **kw):
+        from drawings.orthographic import DrawingElement
+        self.elements.append(
+            DrawingElement("rect", {"x": x, "y": y, "width": w, "height": h, **kw})
+        )
+
+    def circle(self, cx, cy, r, **kw):
+        from drawings.orthographic import DrawingElement
+        self.elements.append(DrawingElement("circle", {"cx": cx, "cy": cy, "r": r, **kw}))
+
+    def line(self, x1, y1, x2, y2, **kw):
+        from drawings.orthographic import DrawingElement
+        self.elements.append(DrawingElement("line", {"x1": x1, "y1": y1, "x2": x2, "y2": y2, **kw}))
+
+    def text(self, x, y, text, **kw):
+        from drawings.orthographic import DrawingElement
+        if "data_text_id" not in kw:
+            fill = kw.get("fill", "#000")
+            if fill == "#d00":
+                kw["data_text_id"] = "dimension"
+                kw["data_text_prop"] = "font_size_dim"
+            else:
+                kw["data_text_id"] = "info"
+                kw["data_text_prop"] = "font_size_info"
+        self.elements.append(DrawingElement("text", {"x": x, "y": y, "text": text, **kw}))
+
+    def centerline(self, x1, y1, x2, y2):
+        self.line(
+            x1, y1, x2, y2,
+            stroke="#999", stroke_dasharray="12,3,2,3", stroke_width=0.25,
+        )
+
+    def dim_h(self, x1, x2, y, label, offset=16, dim_engine=None):
+        if dim_engine:
+            offset = dim_engine.fit_offset_h(x1, x2, y, label, base_offset=offset, font_size=FONTS.dimension)
+        y_line = y + offset
+        self.line(x1, y, x2, y, stroke="#d00", stroke_width=0.3)
+        self.line(x1, y, x1, y_line, stroke="#d00", stroke_width=0.3)
+        self.line(x2, y, x2, y_line, stroke="#d00", stroke_width=0.3)
+        self.line(x1, y_line - 3, x1, y_line + 3, stroke="#d00", stroke_width=0.5)
+        self.line(x2, y_line - 3, x2, y_line + 3, stroke="#d00", stroke_width=0.5)
+        fs = FONTS.dimension
+        cx = (x1 + x2) / 2
+        cy = y_line - 5
+        self.text(cx, cy, label, font_size=fs, fill="#d00", text_anchor="middle", font_family="Courier New")
+
+    def dim_v(self, x, y1, y2, label, offset=16, dim_engine=None):
+        if dim_engine:
+            offset = dim_engine.fit_offset_v(x, y1, y2, label, base_offset=offset, font_size=FONTS.dimension)
+        x_line = x - offset
+        self.line(x, y1, x, y2, stroke="#d00", stroke_width=0.3)
+        self.line(x, y1, x_line, y1, stroke="#d00", stroke_width=0.3)
+        self.line(x, y2, x_line, y2, stroke="#d00", stroke_width=0.3)
+        self.line(x_line - 3, y1, x_line + 3, y1, stroke="#d00", stroke_width=0.5)
+        self.line(x_line - 3, y2, x_line + 3, y2, stroke="#d00", stroke_width=0.5)
+        fs = FONTS.dimension
+        cx = x_line - 10
+        cy = (y1 + y2) / 2 + 3
+        self.text(cx, cy, label, font_size=fs, fill="#d00", text_anchor="end", font_family="Courier New")
+
+    def leader(self, x, y, text, direction="right"):
+        if direction == "right":
+            self.line(x, y, x + 10, y, stroke="#000", stroke_width=0.3)
+            self.text(x + 12, y + 3, text, font_size=FONTS.leader, fill="#333", font_family="Courier New")
+        else:
+            self.line(x, y, x - 10, y, stroke="#000", stroke_width=0.3)
+            self.text(
+                x - 12, y + 3, text,
+                font_size=FONTS.leader, fill="#333", text_anchor="end", font_family="Courier New",
+            )
+
+    def note(self, x, y, text, data_text_id=None, **kw):
+        defaults = {
+            "font_size": FONTS.note,
+            "fill": "#333",
+            "font_family": "Courier New, monospace",
+        }
+        if data_text_id:
+            defaults["data_text_id"] = data_text_id
+        elif "Corte" in text:
+            defaults["data_text_id"] = "note_corte"
+        elif "Usinagem" in text:
+            defaults["data_text_id"] = "note_usinagem"
+        elif "Travessa" in text:
+            defaults["data_text_id"] = "note_travessa"
+        defaults.update(kw)
+        self.text(x, y, text, **defaults)
 
 
 @dataclass
@@ -128,10 +234,10 @@ class DrawingContext:
         self.rect(x, y, w, h, lay="HATCH")
         self.rect(x, y, w, h, lay="CONTORNO")
 
-    # ── Ortho view import ──────────────────────────────────────────────────
+    # ── View import ─────────────────────────────────────────────────────────
 
-    def add_ortho_view(self, view: OrthoView, offset_x: float = 0, offset_y: float = 0) -> None:
-        """Render an OrthoView into the DXF with an (x, y) offset."""
+    def add_view(self, view: BaseView, offset_x: float = 0, offset_y: float = 0) -> None:
+        """Render a BaseView (OrthoView, SectionView, ExplodedView) into the DXF."""
         for el in view.elements:
             p = el.props
             ox = p.get("x", 0) + offset_x
@@ -152,6 +258,10 @@ class DrawingContext:
                     p.get("y2", 0) + offset_y,
                     lay=lay,
                 )
+
+    def add_ortho_view(self, view: BaseView, offset_x: float = 0, offset_y: float = 0) -> None:
+        """Backward-compatible alias for add_view."""
+        self.add_view(view, offset_x, offset_y)
 
     def _svg_to_layer(self, el: DrawingElement) -> str:
         """Map SVG stroke/class attributes to DXF layer names."""

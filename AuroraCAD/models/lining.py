@@ -1,9 +1,9 @@
-"""Lining cut planning — recortes da manta de forramento acústico.
+"""Lining & acoustic filling planning — manta de forramento e fibra siliconada.
 
 Função central reutilizada por:
 - ``report/dossier.py`` (página 7 do Dossiê Consolidado)
 - ``exporters/document_engine.py`` (SAT-007/SUB-007/CEN-007/ATM-007)
-- ``aurora.py info`` (CLI — bloco de conferência rápida)
+- ``aurora.py info`` (CLI — blocos de conferência rápida)
 
 Regras (folga de corte ``m=5 mm`` vs. dimensões internas, padrão do projeto):
 - Fundo:        1 pç  → (L_int − m) × (A_int − m)
@@ -12,6 +12,10 @@ Regras (folga de corte ``m=5 mm`` vs. dimensões internas, padrão do projeto):
 - Subwoofer dual: cálculo é por **câmara** (L = chamber_w − m).
 
 A manta **NÃO** forra o painel frontal — a observação fica junto de cada tabela.
+
+A **fibra siliconada** é preenchimento solto (~25 g/L de volume útil),
+distribuída uniformemente dentro do gabinete. No subwoofer dual, a quantidade
+é informada **por câmara**.
 """
 
 from __future__ import annotations
@@ -31,6 +35,26 @@ LINED_FACES: tuple[str, ...] = (
     "Laterais (Esq/Dir)",
     "Topo / Base",
 )
+
+# ── Fibra siliconada (preenchimento solto) ──────────────────────────
+# Densidade nominal recomendada: 25 g por litro de volume útil.
+FIBER_DENSITY_G_PER_L: float = 25.0
+
+
+def calculate_fiberglass_grams(volume_liters: float) -> int:
+    """Massa recomendada de fibra siliconada em gramas.
+
+    Regra simples: ``volume_L × 25 g/L``.  Arredonda para baixo.
+    """
+    return int(volume_liters * FIBER_DENSITY_G_PER_L)
+
+
+def fiberglass_note(per_chamber: bool = False) -> str:
+    """Nota padrão exibida junto das quantidades de fibra siliconada."""
+    base = f"Densidade recomendada: {FIBER_DENSITY_G_PER_L:.0f} g/L de volume útil."
+    if per_chamber:
+        return base + " No subwoofer dual, a quantidade é por câmara."
+    return base
 
 
 @dataclass(frozen=True)
